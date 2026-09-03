@@ -16,6 +16,18 @@ public sealed class ExceptionHandlingMiddleware(
 		}
 		catch (Exception exception)
 		{
+			// Response.Clear() throws InvalidOperationException once headers are on the
+			// wire - which is exactly what a query-translation failure surfacing mid-write
+			// on a large table response looks like. No envelope can be written at that
+			// point, so log and rethrow instead of throwing from inside the handler.
+			if (context.Response.HasStarted)
+			{
+				logger.LogError(exception,
+					"Response already started; cannot write error envelope for {Method} {Path} ({TraceId})",
+					context.Request.Method, context.Request.Path, context.TraceIdentifier);
+				throw;
+			}
+
 			await HandleAsync(context, exception);
 		}
 	}

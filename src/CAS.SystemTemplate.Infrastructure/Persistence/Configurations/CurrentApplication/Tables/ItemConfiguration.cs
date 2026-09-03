@@ -18,7 +18,7 @@ public class ItemConfiguration : IEntityTypeConfiguration<Item>
 		builder.Property(e => e.UnitPrice).HasColumnType("decimal(18,2)").HasColumnName("unit_price");
 		builder.Property(e => e.Quantity).HasColumnName("quantity");
 		builder.Property(e => e.Status).HasConversion<int>().HasColumnName("status");
-		builder.Property(e => e.IsActive).HasDefaultValue(true).HasColumnName("is_active");
+		builder.Property(e => e.IsActive).HasColumnName("is_active");
 		builder.Property(e => e.CreatedAt).HasColumnType("datetime").HasColumnName("created_at");
 		builder.Property(e => e.CreatedBy).HasMaxLength(50).HasColumnName("created_by");
 		builder.Property(e => e.UpdatedAt).HasColumnType("datetime").HasColumnName("updated_at");

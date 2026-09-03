@@ -41,7 +41,9 @@ public sealed class CategoryService(IUnitOfWork unitOfWork, IQueryExecutor execu
 	public async Task<ApiResponse<CategoryDto>> CreateAsync(
 		CreateCategoryRequest request, CancellationToken ct = default)
 	{
-		if (await Repository.ExistsAsync(c => c.Name == request.Name, ct))
+		// Scoped to active rows, matching the filtered UX_categories_name index, so a
+		// deactivated category does not permanently burn its name.
+		if (await Repository.ExistsAsync(c => c.Name == request.Name && c.IsActive, ct))
 			throw new ConflictException($"A category named '{request.Name}' already exists.");
 
 		var category = new Category
@@ -64,7 +66,8 @@ public sealed class CategoryService(IUnitOfWork unitOfWork, IQueryExecutor execu
 		var category = await Repository.GetByIdAsync(id, ct)
 			?? throw NotFoundException.For(nameof(Category), id);
 
-		if (await Repository.ExistsAsync(c => c.Name == request.Name && c.Id != id, ct))
+		// Scoped to active rows, matching the filtered UX_categories_name index.
+		if (await Repository.ExistsAsync(c => c.Name == request.Name && c.Id != id && c.IsActive, ct))
 			throw new ConflictException($"A category named '{request.Name}' already exists.");
 
 		category.Name = request.Name;

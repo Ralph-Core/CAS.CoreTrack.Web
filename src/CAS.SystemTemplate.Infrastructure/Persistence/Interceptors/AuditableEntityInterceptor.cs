@@ -37,7 +37,9 @@ public sealed class AuditableEntityInterceptor(ICurrentUser currentUser, IDateTi
 				entry.Entity.CreatedBy = user;
 			}
 
-			if (entry.State is EntityState.Added or EntityState.Modified)
+			// Modified only. A row that has never been updated keeps a null UpdatedAt,
+			// so the DTO's nullable updatedAt actually distinguishes the two cases.
+			if (entry.State == EntityState.Modified)
 			{
 				entry.Entity.UpdatedAt = now;
 				entry.Entity.UpdatedBy = user;

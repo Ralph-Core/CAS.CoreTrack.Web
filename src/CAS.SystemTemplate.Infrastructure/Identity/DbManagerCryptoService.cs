@@ -61,6 +61,8 @@ public sealed class DbManagerCryptoService(SuperApplicationDbContext dbContext)
 	{
 		var keyBase64 = dbContext.ApplicationSettings
 			.Where(x => x.Name == KeySettingName && x.IsActive)
+			// Deterministic: two active key rows must not resolve by luck of the query plan.
+			.OrderByDescending(x => x.Id)
 			.Select(x => x.Value)
 			.FirstOrDefault()
 			?? throw new InvalidOperationException(

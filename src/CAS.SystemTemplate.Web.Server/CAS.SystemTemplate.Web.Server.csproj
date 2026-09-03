@@ -6,13 +6,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>CAS.SystemTemplate.Web.Server</RootNamespace>
     <AssemblyName>CAS.SystemTemplate.Web.Server</AssemblyName>
-    <SpaRoot>..\cas.systemtemplate.web.client</SpaRoot>
-    <SpaProxyLaunchCommand>npm run dev</SpaProxyLaunchCommand>
-    <SpaProxyServerUrl>https://localhost:5173</SpaProxyServerUrl>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="FluentValidation.DependencyInjectionExtensions" Version="11.11.0" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="9.0.4" />
     <PackageReference Include="Serilog.AspNetCore" Version="9.0.0" />
     <PackageReference Include="Serilog.Sinks.Console" Version="6.0.0" />

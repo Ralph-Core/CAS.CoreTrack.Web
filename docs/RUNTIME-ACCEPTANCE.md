@@ -98,21 +98,20 @@ plan's placeholder `7001`.
 
 ### Step 5: Create the table
 
-Run against the development application database:
+`db/seed/002_reference_module.sql` is the schema. Run it (after
+`db/seed/001_template_tables.sql`, which it depends on) against the development
+application database:
 
-```sql
-CREATE TABLE categories (
-    id           INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_categories PRIMARY KEY,
-    name         NVARCHAR(150)  NOT NULL,
-    description  NVARCHAR(500)  NULL,
-    is_active    BIT            NOT NULL CONSTRAINT DF_categories_is_active DEFAULT (1),
-    created_at   DATETIME       NOT NULL,
-    created_by   NVARCHAR(50)   NULL,
-    updated_at   DATETIME       NULL,
-    updated_by   NVARCHAR(50)   NULL
-);
-CREATE UNIQUE INDEX UX_categories_name ON categories (name);
+```powershell
+sqlcmd -S <server> -d <database> -i db/seed/001_template_tables.sql
+sqlcmd -S <server> -d <database> -i db/seed/002_reference_module.sql
 ```
+
+The definitions are deliberately **not** repeated here. Two copies of a schema in one
+repository drift, and the copy in a checklist is the one nobody updates — read
+`db/seed/002_reference_module.sql` for the `categories` columns and for
+`UX_categories_name`, which is a **filtered** unique index (`WHERE is_active = 1`) so a
+soft-deleted category does not permanently burn its name.
 
 ### Step 6: Verify CRUD and the envelopes end to end
 
@@ -213,15 +212,78 @@ Expected: `BadRequest` (400) with the field-keyed errors object:
 {"isSuccess":false,"message":"One or more validation errors occurred.","errors":{"Name":["'Name' must not be empty."]}}
 ```
 
+#### Step 6a: Assert the claim names the server actually reads
+
+Do this **before** calling the endpoint. `CurrentUser`
+(`src/CAS.SystemTemplate.Infrastructure/Identity/CurrentUser.cs`) reads exactly three
+claim names — `user_id`, `email`, `permissions` — and reads `permissions` with
+`FindFirst`, which returns only the **first** claim of that name. A token that spells a
+claim differently, omits one, or emits `permissions` as repeated claims instead of one
+comma-joined value produces a 403 that looks identical to a correctly-configured token
+whose holder simply lacks the permission. That ambiguity is why this step exists: decode
+the payload locally and check the literal names, rather than inferring them from a
+status code.
+
 ```powershell
-Invoke-RestMethod -Uri "https://localhost:7013/api/categories" -Headers $headers
+$payload = $env:CAS_TOKEN.Split('.')[1].Replace('-', '+').Replace('_', '/')
+switch ($payload.Length % 4) { 2 { $payload += '==' } 3 { $payload += '=' } }
+$claims = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($payload)) | ConvertFrom-Json
+
+# 1. The three literal names must be present, spelled exactly like this.
+'user_id', 'email', 'permissions' | ForEach-Object {
+  "{0,-12} present={1}" -f $_, ($claims.PSObject.Properties.Name -ccontains $_)
+}
+
+# 2. permissions must be ONE comma-separated string, not repeated claims.
+$claims.permissions.GetType().Name
+$claims.permissions
+$claims.user_id
 ```
 
-Expected: if the token's `permissions` claim contains `category.view`, a 200
-envelope. If it does not, `Forbidden` (403) with
-`"Missing permission 'category.view'."` — **either result verifies the
-filter**; decode the token at jwt.io to see which one to expect before
-running the request.
+Required results — every one of them, not "any of them":
+
+- All three lines from check 1 print `present=True`. A `False` on any line is a **fail**:
+  the identity server is issuing a name this server does not read (`userId`, `sub`,
+  `permission`, `role`, …), and every downstream check in this file will be
+  misleading. Fix the token, not the server.
+- Check 2 prints `String`. If it prints `Object[]`, the identity server emitted
+  `permissions` as **repeated claims** and `FindFirst` is silently discarding all but the
+  first — also a **fail**, and one that leaves most permissions permanently unreadable
+  while the first one appears to work.
+- The printed `$claims.permissions` value is a single comma-separated list, for example
+  `category.view,category.create,item.view`.
+
+Record the printed `user_id` value — Task 12 needs it.
+
+#### Step 6b: A token that HAS `category.view` must return 200
+
+Using a token whose `permissions` value (printed above) contains `category.view`:
+
+```powershell
+$headers = @{ Authorization = "Bearer $env:CAS_TOKEN" }
+(Invoke-RestMethod -Uri "https://localhost:7013/api/categories" -Headers $headers).isSuccess
+```
+
+Required: `True`, from a 200. Anything else is a fail — in particular a 403 here, with
+the claim assertions in 6a passing, means `HasPermissionAttribute` is rejecting a
+permission the token demonstrably carries.
+
+#### Step 6c: A token that LACKS `category.view` must return 403 with the exact message
+
+Using a second token whose `permissions` value does **not** contain `category.view`:
+
+```powershell
+$other = @{ Authorization = "Bearer $env:CAS_TOKEN_NO_CATEGORY_VIEW" }
+try { Invoke-RestMethod -Uri "https://localhost:7013/api/categories" -Headers $other }
+catch { $_.Exception.Response.StatusCode; $_.ErrorDetails.Message }
+```
+
+Required: `Forbidden` (403) and a body whose `message` is exactly
+`"Missing permission 'category.view'."`. A 403 carrying any other message means
+something other than the permission filter rejected the request.
+
+Both 6b and 6c are required. A single request cannot verify the filter, because a 403
+is what both a working filter and a broken claim name produce.
 
 ## Task 11
 
@@ -233,26 +295,16 @@ HTTPS port below is the same real port used for Tasks 8-10, `7013` (from
 
 ### Step 6: Create the table
 
-Run against the development application database:
+Already done if you ran `db/seed/002_reference_module.sql` in Task 9 — the same script
+creates `items`, `IX_items_category_id`, and `FK_items_categories` alongside
+`categories`. If you skipped it, run it now (it is idempotent):
 
-```sql
-CREATE TABLE items (
-    id           INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_items PRIMARY KEY,
-    name         NVARCHAR(200)  NOT NULL,
-    description  NVARCHAR(1000) NULL,
-    category_id  INT            NOT NULL,
-    unit_price   DECIMAL(18,2)  NOT NULL CONSTRAINT DF_items_unit_price DEFAULT (0),
-    quantity     INT            NOT NULL CONSTRAINT DF_items_quantity DEFAULT (0),
-    status       INT            NOT NULL CONSTRAINT DF_items_status DEFAULT (1),
-    is_active    BIT            NOT NULL CONSTRAINT DF_items_is_active DEFAULT (1),
-    created_at   DATETIME       NOT NULL,
-    created_by   NVARCHAR(50)   NULL,
-    updated_at   DATETIME       NULL,
-    updated_by   NVARCHAR(50)   NULL,
-    CONSTRAINT FK_items_categories FOREIGN KEY (category_id) REFERENCES categories (id)
-);
-CREATE INDEX IX_items_category_id ON items (category_id);
+```powershell
+sqlcmd -S <server> -d <database> -i db/seed/002_reference_module.sql
 ```
+
+As in Task 9, the column definitions are not duplicated here; `db/seed/002_reference_module.sql`
+is the single copy.
 
 ### Step 7: Verify paging, sorting, search, and the FK guard
 
@@ -287,7 +339,7 @@ Expected: `recordsTotal` `25`, exactly `10` rows returned, first row's
 sorting, and the projection's join all work server-side.
 
 ```powershell
-# Search
+# Search - own column
 $search = '{"draw":1,"start":0,"length":10,"search":"Item 1"}'
 (Invoke-RestMethod -Method Post -Uri "https://localhost:7013/api/items/table" -Headers $headers `
   -ContentType "application/json" -Body $search).data.recordsFiltered
@@ -295,6 +347,21 @@ $search = '{"draw":1,"start":0,"length":10,"search":"Item 1"}'
 
 Expected: `11` — `Item 1` plus `Item 10` through `Item 19` — and
 `recordsTotal` still `25`.
+
+```powershell
+# Search - navigation property (Category.Name)
+$joined = '{"draw":1,"start":0,"length":10,"search":"Stationery"}'
+(Invoke-RestMethod -Method Post -Uri "https://localhost:7013/api/items/table" -Headers $headers `
+  -ContentType "application/json" -Body $joined).data.recordsFiltered
+```
+
+Expected: `25` — every seeded item belongs to the `Stationery` category, and no item's
+own `Name` or `Description` contains that word, so only the `Category.Name` entry in
+`ItemService.TableOptions.SearchableColumns` can match. Run this one: `Category.Name` is
+the single searchable column that reaches across a join, `CONVENTIONS.md` warns that a
+bad `SearchableColumns` entry compiles cleanly and fails only at query-translation time,
+and the `"Item 1"` probe above never touches it. A 500 here (rather than `25`) is that
+translation failure, and this is the only check in the repository that would catch it.
 
 ```powershell
 # Sort-column injection is ignored, not executed
@@ -349,7 +416,31 @@ Expected:
 - `user_menus` returns `isSuccess: true` with a nested tree structure where child menus appear under `subMenus` and not at the top level.
 - `user_menu_paths` returns `isSuccess: true` with a flat, deduplicated list of paths in the `data` array.
 
-If `verify_token` returns `NotFound` (404), your user has no row in `user_access` for this database — add one (Task 13's seed script includes an example) rather than loosening the check. The system **deliberately** requires an explicit grant in the database; no user gains access by possessing a valid CAS token alone.
+`verify_token` has two distinct failure modes that must not be confused with each other.
+Run Task 10's Step 6a claim decode first, and use the `user_id` value it printed:
+
+- **`Forbidden` (403), message `"The token does not carry a user_id claim."`** — the
+  token has no `user_id` claim under that exact name, or its value is not an integer.
+  This is a **token** problem, not a database one; adding `user_access` rows will not
+  change it. Go back to Step 6a and get the claim name fixed.
+- **`NotFound` (404), message `"User <n> has no active access record in this system."`**
+  — the claim was read fine and `<n>` is its value. Before concluding the grant is
+  missing, confirm `<n>` is the id you expected:
+
+  ```sql
+  SELECT * FROM user_access WHERE user_id = <n> AND is_active = 1;
+  ```
+
+  If that returns a row and the endpoint still 404s, the grant exists and something else
+  is wrong. If it returns nothing **and** `<n>` matches the user you meant to grant, add
+  the row (`db/seed/001_template_tables.sql` has the example `INSERT`, commented out). If
+  `<n>` is *not* the id you expected, the identity server is issuing a `user_id` from a
+  different population than the one `user_access.user_id` references — that is a
+  configuration mismatch to resolve with whoever administers the identity server, not
+  something to paper over by seeding a row for whatever `<n>` happens to be.
+
+Either way, do not loosen the check. The system **deliberately** requires an explicit
+grant in the database; no user gains access by possessing a valid CAS token alone.
 
 ```powershell
 # Unauthenticated

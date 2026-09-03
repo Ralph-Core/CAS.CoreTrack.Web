@@ -27,10 +27,12 @@ public static class QueryableExtensions
 	public static IQueryable<T> ApplySort<T>(
 		this IQueryable<T> query, DataTableRequest request, DataTableOptions options)
 	{
-		var column = request.SortColumn is not null
-		             && options.SortableColumns.Contains(request.SortColumn, StringComparer.OrdinalIgnoreCase)
-			? request.SortColumn
-			: options.DefaultSortColumn;
+		// The string handed to Dynamic LINQ is the server-owned entry from
+		// SortableColumns, never the request's own bytes, so no client-authored text
+		// reaches the parser even after a successful case-insensitive match.
+		var column = options.SortableColumns.FirstOrDefault(
+			c => string.Equals(c, request.SortColumn, StringComparison.OrdinalIgnoreCase))
+			?? options.DefaultSortColumn;
 
 		var direction = string.Equals(request.SortDirection, "desc", StringComparison.OrdinalIgnoreCase)
 			? "desc"
@@ -42,7 +44,9 @@ public static class QueryableExtensions
 	public static IQueryable<T> ApplyPaging<T>(this IQueryable<T> query, DataTableRequest request)
 	{
 		var start = Math.Max(0, request.Start);
-		var length = request.Length is <= 0 or > 500 ? 10 : request.Length;
+		// Over the cap clamps to the cap: a caller asking for 1000 means "as many as
+		// you allow", not "give me the default 10".
+		var length = request.Length <= 0 ? 10 : Math.Min(request.Length, 500);
 		return query.Skip(start).Take(length);
 	}
 }

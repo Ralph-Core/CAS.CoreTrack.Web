@@ -19,8 +19,12 @@ public static class DependencyInjection
 	{
 		// The only secret in configuration. Everything else is resolved from the
 		// super application database at runtime.
-		var superConnectionString = configuration.GetConnectionString("DefaultConnection")
-			?? throw new InvalidOperationException("ConnectionStrings:DefaultConnection is not configured.");
+		// Empty string, not just null: both appsettings files ship the key present and
+		// blank, so a null check alone would let "" reach UseSqlServer, which reports
+		// an opaque argument error instead of the message written for this moment.
+		var superConnectionString = configuration.GetConnectionString("DefaultConnection");
+		if (string.IsNullOrWhiteSpace(superConnectionString))
+			throw new InvalidOperationException("ConnectionStrings:DefaultConnection is not configured.");
 
 		services.AddHttpContextAccessor();
 

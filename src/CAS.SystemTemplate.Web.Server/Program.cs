@@ -10,7 +10,7 @@ builder.Host.UseSerilog((context, configuration) =>
 
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
-builder.Services.AddWebServer(builder.Configuration);
+builder.Services.AddWebServer(builder.Configuration, builder.Environment);
 
 var app = builder.Build();
 

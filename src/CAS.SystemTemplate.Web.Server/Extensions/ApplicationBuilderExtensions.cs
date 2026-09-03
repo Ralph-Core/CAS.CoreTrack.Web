@@ -24,7 +24,8 @@ public static class ApplicationBuilderExtensions
 		app.UseAuthorization();
 
 		app.MapControllers();
-		app.MapFallbackToFile("/index.html");
+		// No SPA fallback on this branch: there is no client project yet. A later
+		// client plan restores the index.html fallback route here.
 
 		return app;
 	}

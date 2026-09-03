@@ -46,7 +46,7 @@ that `Program.cs` calls.
 ```csharp
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
-builder.Services.AddWebServer(builder.Configuration);
+builder.Services.AddWebServer(builder.Configuration, builder.Environment);
 ```
 
 `AddApplication` (`Application/DependencyInjection.cs`) registers the feature services
@@ -90,16 +90,34 @@ before the app will run.
 
 `AddWebServer` (`Web.Server/Extensions/ServiceCollectionExtensions.cs`) registers MVC
 controllers with the validation filter, JSON options (camelCase, nulls omitted,
-reference cycles ignored), JWT bearer authentication against
-`Authentication:Authority`/`Authentication:Audience`, authorization, CORS (only
-`localhost` origins), and Swagger — Swagger generation is registered unconditionally
-but only served in Development (`ApplicationBuilderExtensions.UseWebServerPipeline`).
+reference cycles ignored), an `InvalidModelStateResponseFactory` that re-shapes
+`[ApiController]`'s built-in RFC-7807 model-binding failure into the same `ApiResponse`
+envelope every other error uses, JWT bearer authentication against
+`Authentication:Authority`/`Authentication:Audience`, authorization, CORS, and Swagger —
+Swagger generation is registered unconditionally but only served in Development
+(`ApplicationBuilderExtensions.UseWebServerPipeline`).
+
+CORS is why `AddWebServer` also takes `IWebHostEnvironment`. In Development the policy
+accepts any `localhost` origin (via `Uri.TryCreate`, so a hand-crafted non-URI `Origin`
+header is rejected rather than throwing); in every other environment it accepts exactly
+the origins in the `Cors:AllowedOrigins` configuration array, and no origin at all when
+that array is empty or absent. The permissive predicate must never be registered outside
+Development — a deployed host would otherwise accept cross-origin calls from any page on
+any localhost port of the victim's own machine.
 
 After `builder.Build()`, the pipeline in `UseWebServerPipeline`
 (`Web.Server/Extensions/ApplicationBuilderExtensions.cs`) runs, in order:
 `ExceptionHandlingMiddleware` first (so it wraps everything downstream, including MVC
 filters), then Swagger (Development only), HTTPS redirection, routing, CORS,
-authentication, authorization, controller mapping, and a SPA fallback to `index.html`.
+authentication, authorization, and controller mapping. There is no SPA fallback on this
+branch — no client project exists yet; a later client plan restores it after
+`MapControllers`.
+
+`ExceptionHandlingMiddleware` writes the error envelope only while the response has not
+started. Once headers are on the wire (a query-translation failure surfacing mid-write on
+a large table response, say), `Response.Clear()` would itself throw, so the middleware
+logs the exception and rethrows instead — the connection is already lost at that point
+and there is nothing truthful left to write.
 
 ## Request lifecycle
 

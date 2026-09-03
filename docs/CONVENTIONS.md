@@ -92,7 +92,10 @@ from the request body, a client could supply an arbitrary expression
 (`"Name.Substring(0,1) + \"x\""`, or worse) instead of a column — `ApplySort` guards
 against this by falling back to `DefaultSortColumn` whenever the requested
 `SortColumn` is not in the server's own `SortableColumns` list, so an unrecognised or
-malicious value is silently ignored rather than evaluated.
+malicious value is silently ignored rather than evaluated. Note which string it then
+passes on: `ApplySort` hands Dynamic LINQ the *matched entry from `SortableColumns`*,
+not the request's own text, so even a value that matches case-insensitively contributes
+no client-authored bytes to the parsed expression.
 
 ## `DataTableOptions.SearchableColumns` may name string columns only
 
@@ -106,19 +109,95 @@ columns. Putting a numeric or enum column (a price, a status) in `SearchableColu
 compiles cleanly and then fails the first time a caller actually searches — always
 verify a searchable column's CLR type is `string` before adding it.
 
-## Permissions are `<module>.<action>`; the same string appears in three places
+## Permissions are `<module>.<action>`; the same string appears in two places
 
 `[HasPermission("category.view")]` on the controller action
 (`src/CAS.SystemTemplate.Web.Server/Authorization/HasPermissionAttribute.cs`,
-used in `Controllers/CategoriesController.cs` and `Controllers/ItemsController.cs`),
-the client's `<Can permission="category.view">` gate, and the seeded `system_menus`
-row's associated permission all use the exact same string. `HasPermission` throws
-`ForbiddenException` when `ICurrentUser.HasPermission` returns false, which the
-exception middleware turns into 403. If the three spellings drifted — say
-`category.view` on the server and `categories.view` on the client — the UI element
-would render (the client's own copy of the permission list would say it can) but every
-call it makes would 403, which is a much harder bug to notice than an element that
-simply does not render.
+used in `Controllers/CategoriesController.cs` and `Controllers/ItemsController.cs`) and
+the client's `<Can permission="category.view">` gate use the exact same string — those
+two, and nowhere else. `HasPermission` throws `ForbiddenException` when
+`ICurrentUser.HasPermission` returns false, which the exception middleware turns into
+403. If the two spellings drifted — say `category.view` on the server and
+`categories.view` on the client — the UI element would render (the client's own copy of
+the permission list would say it can) but every call it makes would 403, which is a much
+harder bug to notice than an element that simply does not render.
+
+There is no third place, and in particular **no permission row in this database**.
+Permission strings are issued by the identity server in the token's `permissions` claim,
+comma-separated;
+`src/CAS.SystemTemplate.Infrastructure/Identity/CurrentUser.cs` is the only file in the
+whole repository that names that claim. `user_access` and `system_menus` decide whether
+a user may reach this system at all and which sidebar entries they see — neither has a
+permission column, and granting a `user_access` row grants **no** API permission. Getting
+a new permission string issued is a request to whoever administers the identity server;
+see the README's "Where permission strings come from" section. Searching this
+repository for a seeded permission row is the wrong search: there is nothing to find.
+
+## Create and update return the DTO by re-reading through the projection only when it carries a joined field
+
+`ItemService.CreateAsync`/`UpdateAsync` return `await ReadAsync(id, ct)`, a second
+round trip through `ProjectToType<ItemDto>()`; `CategoryService.CreateAsync`/`UpdateAsync`
+return `category.Adapt<CategoryDto>()` from the tracked entity, with no extra query.
+The difference is not style. `ItemDto` carries `CategoryName`, which lives on the joined
+`categories` row, and `Adapt` can only copy what the tracked `Item` already holds — the
+navigation property was never loaded, so `Adapt` would return an item whose
+`categoryName` is null on every create and update. `CategoryDto` carries nothing from
+another table, so the re-read would buy nothing but a second query. Rule: **re-read
+through the projection when the DTO carries a field from a joined table; `Adapt` the
+tracked entity otherwise.**
+
+## List endpoints return every row; dropdown endpoints return active rows only
+
+`CategoryService.GetAllAsync` has no `IsActive` filter and
+`CategoryService.GetDropDownAsync` has `.Where(c => c.IsActive)`; `ItemService`'s table
+query is likewise unfiltered. This is deliberate on both sides. A list (or DataTable)
+endpoint feeds an admin screen, and an administrator who cannot see a soft-deleted row
+cannot reactivate it — the row would be invisible and permanent. A dropdown feeds a
+picker for a record being created *now*, and offering a deactivated parent there produces
+a new record pointing at something the organisation has retired. Rule: **list endpoints
+return all rows including deactivated ones; dropdown endpoints return active rows only.**
+
+## Soft delete deactivates, and uniqueness is scoped to active rows
+
+`DeleteAsync` on both reference services sets `IsActive = false` and issues no `DELETE`
+— rows are referenced by other tables and by history, so removing one rewrites the past.
+The consequence is that a deactivated row keeps its name, which is why every uniqueness
+guard and every unique index must be scoped to active rows as well:
+`CategoryService.CreateAsync`/`UpdateAsync` check
+`c.Name == request.Name && c.IsActive`, and `UX_categories_name` is created
+`WHERE is_active = 1` in both `db/seed/002_reference_module.sql` and
+`CategoryConfiguration.cs` (`.HasFilter("[is_active] = 1")`). Scope only one of the two
+and the halves disagree: an unfiltered index turns a re-created name into a 500 from
+SQL Server, and an unfiltered guard turns it into a 409 for a category the user cannot
+see. Rule: **deactivate with `IsActive = false`; scope uniqueness guards *and* unique
+indexes to active rows so a deactivated name can be reused.** Do not "reactivate the
+existing row" instead — resurrecting a soft-deleted record with new field values hides
+the history the soft delete existed to keep.
+
+## A create or update naming a missing or inactive foreign key answers 409, not 400
+
+`ItemService.EnsureCategoryExistsAsync` throws `ConflictException` — 409 — when
+`categoryId` matches no active `categories` row, and the FluentValidation rules in
+`ItemValidators.cs` never touch it. The split is by *what went wrong*, not by
+convenience: FluentValidation owns malformed input (a missing name, a negative price)
+and answers 400, because the request itself is unusable. A well-formed request naming a
+category that does not exist or has been deactivated is a conflict with the current
+state of the referenced set — the same request would have succeeded yesterday and may
+succeed again tomorrow — which is what 409 means. Rule: **referential guards throw
+`ConflictException`; validators never query the database.**
+
+## `SystemSetting` and `AuditLog` ship unwired — nothing writes to `audit_logs`
+
+`SystemSetting` and `AuditLog` have entities
+(`src/CAS.SystemTemplate.Domain/Entities/CurrentApplication/Tables/`), configurations,
+`DbSet`s on `CurrentApplicationDbContext`, and tables in
+`db/seed/001_template_tables.sql`. They ship so that a module needing per-tenant settings
+or an audit trail does not re-derive the shape of either. **Nothing in this template
+reads or writes them.** In particular `audit_logs` is empty and stays empty:
+`AuditableEntityInterceptor` stamps the `created_at`/`created_by`/`updated_at`/`updated_by`
+columns on each row, which is a different thing entirely from an audit trail, and no code
+anywhere inserts an `AuditLog`. Do not assume auditing is happening because the table
+exists — if a module needs an audit trail, it must write one.
 
 ## Table and column names are snake_case and set only in `IEntityTypeConfiguration<T>`
 
@@ -133,3 +212,28 @@ attributes, so `Domain` keeps its zero-package-reference rule (no
 `Microsoft.EntityFrameworkCore` attribute types leaking into it) and every mapping
 decision lives in exactly one file per entity, in `Infrastructure`, where a schema
 review can find all of it at once.
+
+## Migrations are design-time only, and go through `CurrentApplicationDbContextFactory`
+
+`db/seed/001_template_tables.sql` and `002_reference_module.sql` are the source of truth
+for the deployed schema. EF Core migrations exist for local development only, and they
+cannot use the app's own startup path: `AddInfrastructure` resolves the
+CurrentApplication connection string out of the super application's `database_connections`
+table before the host is built, so every `dotnet ef` command would otherwise need a
+reachable super application database and a decryptable key row just to scaffold a file.
+`CurrentApplicationDbContextFactory`
+(`src/CAS.SystemTemplate.Infrastructure/Persistence/DbContexts/CurrentApplicationDbContextFactory.cs`)
+is an `IDesignTimeDbContextFactory<CurrentApplicationDbContext>` that reads a plain
+connection string from the `CAS_DESIGN_TIME_CONNECTION` environment variable and throws a
+message naming that variable when it is absent. It is used by tooling only — runtime
+startup is untouched and still fails fast without its database.
+
+```powershell
+$env:CAS_DESIGN_TIME_CONNECTION = "Server=...;Database=...;TrustServerCertificate=True"
+dotnet ef migrations add <Name> `
+  --project src/CAS.SystemTemplate.Infrastructure `
+  --startup-project src/CAS.SystemTemplate.Infrastructure `
+  --context CurrentApplicationDbContext
+```
+
+`--context` is required because this assembly holds two `DbContext`s.

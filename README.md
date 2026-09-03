@@ -38,6 +38,12 @@ not incidental. `Application` never references Entity Framework. See
 ## Prerequisites
 
 - .NET 9 SDK.
+- The EF Core CLI, which `docs/RUNTIME-ACCEPTANCE.md` uses (`dotnet ef dbcontext info`)
+  and which design-time migrations need:
+
+  ```powershell
+  dotnet tool install --global dotnet-ef
+  ```
 - A **super-application** SQL Server database, reachable from this machine, that
   already has:
   - a `database_connections` row with `connection_name = 'System_Template'` and an
@@ -76,6 +82,46 @@ secrets in source control long-term), or via user secrets / an environment varia
   }
 }
 ```
+
+## Configure `Cors:AllowedOrigins`
+
+Outside Development, CORS accepts exactly the origins listed in the `Cors:AllowedOrigins`
+array (`src/CAS.SystemTemplate.Web.Server/appsettings.json`, shipped empty). **A deployed
+project must populate it** with the full origins of the sites that call this API:
+
+```json
+{
+  "Cors": {
+    "AllowedOrigins": [ "https://app.example.com", "https://admin.example.com" ]
+  }
+}
+```
+
+An empty or absent array allows no cross-origin caller at all — deliberately, so a
+project that forgets this setting fails visibly in the browser rather than silently
+shipping a permissive policy. In Development only, any `http(s)://localhost:<port>`
+origin is accepted, which is what lets the SPA dev server talk to the API without
+configuration.
+
+## Where permission strings come from
+
+`[HasPermission("category.view")]` checks the `permissions` claim of the CAS bearer
+token — a single comma-separated string, read in
+`src/CAS.SystemTemplate.Infrastructure/Identity/CurrentUser.cs`. **Permission strings are
+issued by the identity server** (`Authentication:Authority`); they are not stored in this
+project's database and there is nothing to seed.
+
+`user_access` and `system_menus` are a different mechanism and govern the **sidebar and
+system access** only: `user_access` says whether a user may reach this system at all
+(`verify_token` 404s without a row), and `system_menus` says which menu entries their
+access type sees. Neither table has a permission column, and **granting a `user_access`
+row grants no API permission whatsoever** — a user with a `user_access` row but no
+`item.create` in their token still gets 403 from `POST /api/items`.
+
+So the path from "valid CAS token" to "token containing `item.create`" does not run
+through this repository: ask whoever administers the identity server to have the
+permission issued for the relevant role, then re-issue the token. Until they do, the
+endpoint 403s no matter what this database contains.
 
 ## Database setup
 

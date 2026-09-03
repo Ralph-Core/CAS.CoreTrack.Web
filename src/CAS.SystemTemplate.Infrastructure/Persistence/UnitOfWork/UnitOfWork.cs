@@ -30,12 +30,14 @@ public sealed class UnitOfWork(CurrentApplicationDbContext db, IUserAccessReposi
 		// inside it — reopening on retry is the whole point.
 		var strategy = db.Database.CreateExecutionStrategy();
 
-		await strategy.ExecuteAsync(async () =>
+		// The token-taking overload, so a cancelled request actually stops the retry
+		// loop instead of running it to completion.
+		await strategy.ExecuteAsync(async token =>
 		{
-			await using var transaction = await db.Database.BeginTransactionAsync(ct);
+			await using var transaction = await db.Database.BeginTransactionAsync(token);
 			await action();
-			await db.SaveChangesAsync(ct);
-			await transaction.CommitAsync(ct);
-		});
+			await db.SaveChangesAsync(token);
+			await transaction.CommitAsync(token);
+		}, ct);
 	}
 }

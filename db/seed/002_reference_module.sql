@@ -14,8 +14,13 @@ CREATE TABLE categories (
     updated_by   NVARCHAR(50)   NULL
 );
 
+-- Filtered to active rows: a category is soft-deleted (is_active = 0) and keeps its
+-- name, so an unfiltered unique index would permanently burn that name for a row
+-- the user can no longer see. CategoryService's uniqueness guard is scoped to match.
+-- On a database created before this change, drop the unfiltered index first --
+-- the guard below is a no-op while an index of that name already exists.
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'UX_categories_name')
-CREATE UNIQUE INDEX UX_categories_name ON categories (name);
+CREATE UNIQUE INDEX UX_categories_name ON categories (name) WHERE is_active = 1;
 
 IF OBJECT_ID('items', 'U') IS NULL
 CREATE TABLE items (
