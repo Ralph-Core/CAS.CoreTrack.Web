@@ -188,3 +188,101 @@ envelope. If it does not, `Forbidden` (403) with
 `"Missing permission 'category.view'."` — **either result verifies the
 filter**; decode the token at jwt.io to see which one to expect before
 running the request.
+
+## Task 11
+
+These checks require the `items` table to exist in the development
+application database (with `categories` already present from Task 9) and a
+valid bearer token issued by the configured `Authentication:Authority`. The
+HTTPS port below is the same real port used for Tasks 8-10, `7013` (from
+`launchSettings.json`, profile `https`), not the plan's placeholder `7001`.
+
+### Step 6: Create the table
+
+Run against the development application database:
+
+```sql
+CREATE TABLE items (
+    id           INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_items PRIMARY KEY,
+    name         NVARCHAR(200)  NOT NULL,
+    description  NVARCHAR(1000) NULL,
+    category_id  INT            NOT NULL,
+    unit_price   DECIMAL(18,2)  NOT NULL CONSTRAINT DF_items_unit_price DEFAULT (0),
+    quantity     INT            NOT NULL CONSTRAINT DF_items_quantity DEFAULT (0),
+    status       INT            NOT NULL CONSTRAINT DF_items_status DEFAULT (1),
+    is_active    BIT            NOT NULL CONSTRAINT DF_items_is_active DEFAULT (1),
+    created_at   DATETIME       NOT NULL,
+    created_by   NVARCHAR(50)   NULL,
+    updated_at   DATETIME       NULL,
+    updated_by   NVARCHAR(50)   NULL,
+    CONSTRAINT FK_items_categories FOREIGN KEY (category_id) REFERENCES categories (id)
+);
+CREATE INDEX IX_items_category_id ON items (category_id);
+```
+
+### Step 7: Verify paging, sorting, search, and the FK guard
+
+```powershell
+dotnet run --project src/CAS.SystemTemplate.Web.Server
+```
+
+In a second shell, seed a category and 25 items:
+
+```powershell
+$headers = @{ Authorization = "Bearer $env:CAS_TOKEN" }
+$cat = (Invoke-RestMethod -Method Post -Uri "https://localhost:7013/api/categories" -Headers $headers `
+  -ContentType "application/json" -Body '{"name":"Stationery"}').data
+
+1..25 | ForEach-Object {
+  Invoke-RestMethod -Method Post -Uri "https://localhost:7013/api/items" -Headers $headers `
+    -ContentType "application/json" `
+    -Body (@{ name = "Item $_"; categoryId = $cat.id; unitPrice = $_; quantity = $_; status = 2 } | ConvertTo-Json)
+} | Out-Null
+```
+
+```powershell
+# Paging and sorting
+$body = '{"draw":1,"start":0,"length":10,"sortColumn":"UnitPrice","sortDirection":"desc"}'
+$page = Invoke-RestMethod -Method Post -Uri "https://localhost:7013/api/items/table" -Headers $headers `
+  -ContentType "application/json" -Body $body
+$page.data.recordsTotal; $page.data.data.Count; $page.data.data[0].unitPrice; $page.data.data[0].categoryName
+```
+
+Expected: `recordsTotal` `25`, exactly `10` rows returned, first row's
+`unitPrice` is `25`, and `categoryName` is `"Stationery"` — proving paging,
+sorting, and the projection's join all work server-side.
+
+```powershell
+# Search
+$search = '{"draw":1,"start":0,"length":10,"search":"Item 1"}'
+(Invoke-RestMethod -Method Post -Uri "https://localhost:7013/api/items/table" -Headers $headers `
+  -ContentType "application/json" -Body $search).data.recordsFiltered
+```
+
+Expected: `11` — `Item 1` plus `Item 10` through `Item 19` — and
+`recordsTotal` still `25`.
+
+```powershell
+# Sort-column injection is ignored, not executed
+$evil = '{"draw":1,"start":0,"length":5,"sortColumn":"Name.Substring(0,1) + \"x\""}'
+(Invoke-RestMethod -Method Post -Uri "https://localhost:7013/api/items/table" -Headers $headers `
+  -ContentType "application/json" -Body $evil).data.data[0].name
+```
+
+Expected: a 200 sorted by `Name` (the default) — **not** a 500, and not an
+evaluated expression. This is the specific assertion that proves the
+server-owned `SortableColumns` list actually defends the dynamic-LINQ parser:
+an unrecognised `sortColumn` must fall back to `DefaultSortColumn` rather than
+being passed through to `System.Linq.Dynamic.Core`.
+
+```powershell
+# FK guard
+try {
+  Invoke-RestMethod -Method Post -Uri "https://localhost:7013/api/items" -Headers $headers `
+    -ContentType "application/json" -Body '{"name":"Orphan","categoryId":999999,"unitPrice":1,"quantity":1,"status":1}'
+} catch { $_.Exception.Response.StatusCode; $_.ErrorDetails.Message }
+```
+
+Expected: `Conflict` (409) and
+`"Category 999999 does not exist or is inactive."` — not a SQL FK violation
+surfacing as a 500.
