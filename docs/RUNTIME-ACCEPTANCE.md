@@ -52,3 +52,100 @@ dotnet ef dbcontext info --project src/CAS.SystemTemplate.Infrastructure --start
 ```
 
 Expected: context information printed with no model errors. A failure here means a configuration in Task 5 disagrees with the database.
+
+## Task 9
+
+These checks require the `categories` table to exist in the development
+application database and, for every endpoint except the deliberately
+unauthenticated probe, a valid bearer token issued by the configured
+`Authentication:Authority`. The HTTPS port below is the same real port used
+for Task 8, `7013` (from `launchSettings.json`, profile `https`), not the
+plan's placeholder `7001`.
+
+### Step 5: Create the table
+
+Run against the development application database:
+
+```sql
+CREATE TABLE categories (
+    id           INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_categories PRIMARY KEY,
+    name         NVARCHAR(150)  NOT NULL,
+    description  NVARCHAR(500)  NULL,
+    is_active    BIT            NOT NULL CONSTRAINT DF_categories_is_active DEFAULT (1),
+    created_at   DATETIME       NOT NULL,
+    created_by   NVARCHAR(50)   NULL,
+    updated_at   DATETIME       NULL,
+    updated_by   NVARCHAR(50)   NULL
+);
+CREATE UNIQUE INDEX UX_categories_name ON categories (name);
+```
+
+### Step 6: Verify CRUD and the envelopes end to end
+
+```powershell
+dotnet run --project src/CAS.SystemTemplate.Web.Server
+```
+
+In a second shell:
+
+```powershell
+$headers = @{ Authorization = "Bearer $env:CAS_TOKEN" }
+$base = "https://localhost:7013/api/categories"
+
+# Create
+$created = Invoke-RestMethod -Method Post -Uri $base -Headers $headers `
+  -ContentType "application/json" -Body '{"name":"Office Supplies","description":"Pens and paper"}'
+$created | ConvertTo-Json -Depth 4
+```
+
+Expected: `isSuccess: true`, `message: "Category created."`, `data.id` populated,
+and **`data.createdAt` set to the current Philippine time** even though no
+service code in `CategoryService.CreateAsync` sets `CreatedAt` — the value
+must come from `AuditableEntityInterceptor` alone. This is the specific
+assertion that proves the audit interceptor works: `CategoryService` never
+assigns `CreatedAt`/`CreatedBy`, so a correct timestamp here is only possible
+if the interceptor stamped the tracked entity before `SaveChangesAsync`
+persisted it.
+
+```powershell
+# Conflict
+try {
+  Invoke-RestMethod -Method Post -Uri $base -Headers $headers `
+    -ContentType "application/json" -Body '{"name":"Office Supplies"}'
+} catch { $_.Exception.Response.StatusCode; $_.ErrorDetails.Message }
+```
+
+Expected: `Conflict` (409) and
+`{"isSuccess":false,"message":"A category named 'Office Supplies' already exists."}`.
+
+```powershell
+# Not found
+try { Invoke-RestMethod -Uri "$base/999999" -Headers $headers }
+catch { $_.Exception.Response.StatusCode; $_.ErrorDetails.Message }
+```
+
+Expected: `NotFound` (404) and `"Category with id 999999 was not found."`.
+
+```powershell
+# Update, dropdown, soft delete
+Invoke-RestMethod -Method Put -Uri "$base/$($created.data.id)" -Headers $headers `
+  -ContentType "application/json" -Body '{"name":"Office Supplies","description":"Updated","isActive":true}'
+Invoke-RestMethod -Uri "$base/dropdown" -Headers $headers | ConvertTo-Json
+Invoke-RestMethod -Method Delete -Uri "$base/$($created.data.id)" -Headers $headers
+Invoke-RestMethod -Uri "$base/dropdown" -Headers $headers | ConvertTo-Json
+```
+
+Expected: the update response's `data.updatedAt` is newer than `data.createdAt`
+(again stamped only by the interceptor); the first dropdown call's `data`
+array contains an entry for `{"id": <created id>, "name": "Office Supplies"}`;
+after the delete call returns `{"isSuccess": true, "message": "Category deactivated."}`,
+the second dropdown call's `data` array does **not** contain that category,
+while a subsequent `GET /api/categories` still returns the row with
+`isActive: false`.
+
+```powershell
+# Unauthenticated
+try { Invoke-RestMethod -Uri $base } catch { $_.Exception.Response.StatusCode }
+```
+
+Expected: `Unauthorized` (401).
