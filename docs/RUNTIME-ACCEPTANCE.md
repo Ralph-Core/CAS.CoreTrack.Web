@@ -149,3 +149,42 @@ try { Invoke-RestMethod -Uri $base } catch { $_.Exception.Response.StatusCode }
 ```
 
 Expected: `Unauthorized` (401).
+
+## Task 10
+
+These checks require a valid bearer token issued by the configured
+`Authentication:Authority`. The HTTPS port below is the same real port used
+for Tasks 8 and 9, `7013` (from `launchSettings.json`, profile `https`), not
+the plan's placeholder `7001`.
+
+### Step 6: Verify validation and permissions
+
+```powershell
+dotnet run --project src/CAS.SystemTemplate.Web.Server
+```
+
+In a second shell:
+
+```powershell
+$headers = @{ Authorization = "Bearer $env:CAS_TOKEN" }
+try {
+  Invoke-RestMethod -Method Post -Uri "https://localhost:7013/api/categories" -Headers $headers `
+    -ContentType "application/json" -Body '{"name":"","description":null}'
+} catch { $_.Exception.Response.StatusCode; $_.ErrorDetails.Message }
+```
+
+Expected: `BadRequest` (400) with the field-keyed errors object:
+
+```json
+{"isSuccess":false,"message":"One or more validation errors occurred.","errors":{"Name":["'Name' must not be empty."]}}
+```
+
+```powershell
+Invoke-RestMethod -Uri "https://localhost:7013/api/categories" -Headers $headers
+```
+
+Expected: if the token's `permissions` claim contains `category.view`, a 200
+envelope. If it does not, `Forbidden` (403) with
+`"Missing permission 'category.view'."` — **either result verifies the
+filter**; decode the token at jwt.io to see which one to expect before
+running the request.

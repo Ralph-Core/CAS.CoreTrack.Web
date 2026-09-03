@@ -15,6 +15,7 @@ public static class ServiceCollectionExtensions
 				// Keeps non-nullable strings from being treated as implicitly [Required],
 				// so optional DTO fields can be null.
 				options.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true;
+				options.Filters.Add<Filters.ValidationFilter>();
 			})
 			.AddJsonOptions(options =>
 			{
