@@ -286,3 +286,40 @@ try {
 Expected: `Conflict` (409) and
 `"Category 999999 does not exist or is inactive."` — not a SQL FK violation
 surfacing as a 500.
+
+## Task 12
+
+These checks require a valid bearer token issued by the configured
+`Authentication:Authority`, and a `user_access` row in the development
+application database linking the token's `user_id` claim to this system. The
+HTTPS port below is the same real port used for Tasks 8-11, `7013` (from
+`launchSettings.json`, profile `https`), not the plan's placeholder `7001`.
+
+### Step 4: Verify token verification and menu endpoints
+
+```powershell
+dotnet run --project src/CAS.SystemTemplate.Web.Server
+```
+
+In a second shell:
+
+```powershell
+$headers = @{ Authorization = "Bearer $env:CAS_TOKEN" }
+Invoke-RestMethod -Uri "https://localhost:7013/api/authentication/verify_token" -Headers $headers | ConvertTo-Json -Depth 4
+Invoke-RestMethod -Uri "https://localhost:7013/api/authentication/user_menus" -Headers $headers | ConvertTo-Json -Depth 6
+Invoke-RestMethod -Uri "https://localhost:7013/api/authentication/user_menu_paths" -Headers $headers | ConvertTo-Json
+```
+
+Expected:
+- `verify_token` returns `isSuccess: true` with your own `userId`, `fullName`, and `accessType` in the `data` envelope.
+- `user_menus` returns `isSuccess: true` with a nested tree structure where child menus appear under `subMenus` and not at the top level.
+- `user_menu_paths` returns `isSuccess: true` with a flat, deduplicated list of paths in the `data` array.
+
+If `verify_token` returns `NotFound` (404), your user has no row in `user_access` for this database — add one (Task 13's seed script includes an example) rather than loosening the check. The system **deliberately** requires an explicit grant in the database; no user gains access by possessing a valid CAS token alone.
+
+```powershell
+# Unauthenticated
+try { Invoke-RestMethod -Uri "https://localhost:7013/api/authentication/verify_token" } catch { $_.Exception.Response.StatusCode }
+```
+
+Expected: `Unauthorized` (401).
