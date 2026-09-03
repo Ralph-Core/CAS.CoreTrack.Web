@@ -1,17 +1,20 @@
+using CAS.SystemTemplate.Application;
+using CAS.SystemTemplate.Infrastructure;
+using CAS.SystemTemplate.Web.Server.Extensions;
+using Serilog;
+
 var builder = WebApplication.CreateBuilder(args);
 
-// Add services to the container.
+builder.Host.UseSerilog((context, configuration) =>
+	configuration.ReadFrom.Configuration(context.Configuration));
 
-builder.Services.AddControllers();
+builder.Services.AddApplication();
+builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddWebServer(builder.Configuration);
 
 var app = builder.Build();
 
-// Configure the HTTP request pipeline.
-
-app.UseHttpsRedirection();
-
-app.UseAuthorization();
-
-app.MapControllers();
+app.UseSerilogRequestLogging();
+app.UseWebServerPipeline();
 
 app.Run();
