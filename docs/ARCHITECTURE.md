@@ -1,0 +1,147 @@
+# Architecture
+
+## Reference graph
+
+```
+Domain            --> (nothing)
+Application       --> Domain
+Infrastructure     --> Domain, Application
+Web.Server         --> Application, Infrastructure
+```
+
+`CAS.SystemTemplate.Domain` has zero project references and zero package references.
+It holds entities (`Entities/`), the `IAuditableEntity` marker
+(`Common/IAuditableEntity.cs`), and enums (`Enums/`) — plain C#, nothing that
+depends on how it is persisted or served. This is enforced, not incidental: a
+`[Column]`/`[Table]` attribute or an EF Core package reference here would mean
+persistence concerns had leaked into the one project every other project depends on.
+
+`CAS.SystemTemplate.Application` references `Domain` only. It holds the feature
+services (`Features/Categories/`, `Features/Items/`, `Features/Authentication/`), the
+cross-cutting contracts every service is written against (`Common/Interfaces/`), and
+the shared response/paging models (`Common/Models/`). It has no Entity Framework
+package reference — see `docs/CONVENTIONS.md` for why, and how services materialise
+queries through `IQueryExecutor` instead.
+
+`CAS.SystemTemplate.Infrastructure` references `Domain` and `Application`. It provides
+the concrete implementations of every interface `Application` declares: EF Core
+`DbContext`s and `IEntityTypeConfiguration<T>` mappings (`Persistence/`), the generic
+repository and unit of work (`Persistence/Repositories/`, `Persistence/UnitOfWork/`),
+the audit interceptor (`Persistence/Interceptors/`), the dynamic-LINQ DataTable builder
+(`Persistence/DataTableBuilder.cs`), and identity/crypto services
+(`Identity/`). `DependencyInjection.cs` wires all of it into `IServiceCollection` via
+`AddInfrastructure`.
+
+`CAS.SystemTemplate.Web.Server` references `Application` and `Infrastructure`. It is
+the ASP.NET Core host: controllers (`Controllers/`), the exception middleware
+(`Middleware/`), the permission attribute and validation filter
+(`Authorization/`, `Filters/`), and the two composition extensions
+(`Extensions/ServiceCollectionExtensions.cs`, `Extensions/ApplicationBuilderExtensions.cs`)
+that `Program.cs` calls.
+
+## Startup sequence
+
+`Program.cs` does three things before building the host, in this order:
+
+```csharp
+builder.Services.AddApplication();
+builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddWebServer(builder.Configuration);
+```
+
+`AddApplication` (`Application/DependencyInjection.cs`) registers the feature services
+and FluentValidation validators — no configuration needed, nothing it does can fail at
+this point.
+
+`AddInfrastructure` (`Infrastructure/DependencyInjection.cs`) is where the one secret in
+`appsettings` — `ConnectionStrings:DefaultConnection`, the super-application database —
+is read and used immediately, before the DI container exists to hand it out:
+
+1. Read `ConnectionStrings:DefaultConnection`. This is the **super-application**
+   database connection string — the one and only plaintext secret this template needs
+   in configuration. If it is missing, `AddInfrastructure` throws immediately: there is
+   no fallback connection string and none should be added.
+2. Register `SuperApplicationDbContext` against that connection string.
+3. Call `CurrentApplicationConnectionStringResolver.Resolve(superConnectionString)`
+   (`Infrastructure/Identity/CurrentApplicationConnectionStringResolver.cs`). This runs
+   **before** the DI container is built, so it constructs its own throwaway
+   `SuperApplicationDbContext` by hand rather than resolving one. It queries
+   `database_connections` for the active row whose `connection_name` matches the
+   constant `CurrentApplicationConnectionStringResolver.ConnectionName` (`"System_Template"`
+   — a literal `init-project.mjs` rewrites when this template is cloned for a new
+   project), and decrypts the `encrypted_connection_string` column via
+   `DbManagerCryptoService.DecryptIfEncrypted`. The AES key itself is not in
+   configuration either — it is the `DbManagerEncryptionKey` row in the super
+   application's `application_settings` table, loaded lazily so resolving the crypto
+   service doesn't hit the database until something actually needs to decrypt.
+4. Register `CurrentApplicationDbContext` — the actual client/tenant database this
+   instance of the template serves — against the connection string decrypted in step 3,
+   with `AuditableEntityInterceptor` attached and SQL retry-on-failure enabled.
+5. Register `ICurrentUser`, `IDateTimeProvider`, `IQueryExecutor`, `IDataTableBuilder`,
+   `IUserAccessRepository`, and `IUnitOfWork`.
+
+This ordering means the application **cannot start** without a reachable
+super-application database that already has a `System_Template` row in
+`database_connections` and a `DbManagerEncryptionKey` row in `application_settings`.
+That is deliberate: there is deliberately no fallback connection string, no in-memory
+provider, and no try/catch around this resolver to paper over its absence — see
+`docs/RUNTIME-ACCEPTANCE.md` for what a developer with a real environment must supply
+before the app will run.
+
+`AddWebServer` (`Web.Server/Extensions/ServiceCollectionExtensions.cs`) registers MVC
+controllers with the validation filter, JSON options (camelCase, nulls omitted,
+reference cycles ignored), JWT bearer authentication against
+`Authentication:Authority`/`Authentication:Audience`, authorization, CORS (only
+`localhost` origins), and Swagger — Swagger generation is registered unconditionally
+but only served in Development (`ApplicationBuilderExtensions.UseWebServerPipeline`).
+
+After `builder.Build()`, the pipeline in `UseWebServerPipeline`
+(`Web.Server/Extensions/ApplicationBuilderExtensions.cs`) runs, in order:
+`ExceptionHandlingMiddleware` first (so it wraps everything downstream, including MVC
+filters), then Swagger (Development only), HTTPS redirection, routing, CORS,
+authentication, authorization, controller mapping, and a SPA fallback to `index.html`.
+
+## Request lifecycle
+
+A request to, say, `POST /api/categories` flows:
+
+1. **Controller** (`CategoriesController.Create`) — `[Authorize]` (from
+   `ApiControllerBase`) and `[HasPermission("category.create")]` gate the action;
+   `[FromBody] CreateCategoryRequest` binds the payload. The action body is one line:
+   call the service, wrap the result in `Ok(...)`. No `try`/`catch`, no envelope
+   construction — see `docs/CONVENTIONS.md`.
+2. **Filters**, in the order ASP.NET Core runs them for this pipeline:
+   - `HasPermissionAttribute`'s `PermissionFilter` (`Authorization/HasPermissionAttribute.cs`)
+     is an `IAuthorizationFilter` — it runs before model binding completes action
+     execution, and throws `ForbiddenException` if `ICurrentUser.HasPermission` is false.
+   - `ValidationFilter` (`Filters/ValidationFilter.cs`) is a global `IAsyncActionFilter`
+     — it looks up an `IValidator<T>` for each bound action argument and, if one is
+     registered (FluentValidation validators from `AddApplication`), runs it and throws
+     `ValidationException` on failure. Exists so no controller or service needs to ask
+     "is this valid" itself.
+3. **Service** (`CategoryService.CreateAsync`, `Application/Features/Categories/CategoryService.cs`)
+   holds the actual business rule (the uniqueness check that raises `ConflictException`),
+   builds the `Category` entity, and calls the unit of work.
+4. **Unit of work** (`Infrastructure/Persistence/UnitOfWork/UnitOfWork.cs`) —
+   `Repository<Category>().AddAsync(...)` stages the add against the tracked
+   `CurrentApplicationDbContext`; `SaveChangesAsync` commits it.
+5. **Interceptor** (`AuditableEntityInterceptor`,
+   `Infrastructure/Persistence/Interceptors/AuditableEntityInterceptor.cs`) runs inside
+   `SaveChangesAsync`, before the SQL is sent: it walks every tracked `IAuditableEntity`
+   and stamps `CreatedAt`/`CreatedBy` (added rows) and `UpdatedAt`/`UpdatedBy`
+   (added or modified rows) from `ICurrentUser.UserId` and `IDateTimeProvider.Now`.
+6. Any exception raised anywhere in steps 1-5 unwinds past the filters and the
+   controller action back to `ExceptionHandlingMiddleware`
+   (`Web.Server/Middleware/ExceptionHandlingMiddleware.cs`), which is why it must be
+   registered first in the pipeline — it maps the exception type to an HTTP status and
+   an `ApiResponse`/`ApiResponse<T>` envelope (`NotFoundException` → 404,
+   `ValidationException` → 400 with field errors, `ForbiddenException` → 403,
+   `ConflictException` → 409, anything else → 500 with a trace-id reference, logging the
+   full exception server-side only).
+
+A read path that uses server-side paging (`POST /api/items/table`) is the same shape
+through steps 1-2, then the service calls `IDataTableBuilder.BuildAsync`
+(`Infrastructure/Persistence/DataTableBuilder.cs`), which counts, filters
+(`QueryableExtensions.ApplySearch`), sorts (`ApplySearch`/`ApplySort`, guarded by the
+server-owned `DataTableOptions` — see `docs/CONVENTIONS.md`), pages, and projects
+through `IQueryExecutor` — no interceptor involved, since nothing is written.

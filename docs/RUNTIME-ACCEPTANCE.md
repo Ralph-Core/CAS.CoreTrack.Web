@@ -5,6 +5,40 @@ implementation environment (no reachable super-application SQL Server, no
 issued bearer token) and must be run by a developer with access to a real
 environment before the corresponding task is considered fully accepted.
 
+**What this file is.** Every task from Task 8 onward left behind at least one check
+that needed a running app talking to a real database and, for anything but the
+unauthenticated health probe, a real bearer token — none of which existed in the
+environment these tasks were implemented in. Rather than claim those checks passed,
+each task recorded exactly what to run and what to expect here, so nothing gets
+silently skipped. A section below being unchecked does not mean the corresponding
+feature is untested in principle — it means the check is written down and waiting for
+someone with a real environment to run it once.
+
+**What you must supply before running anything in this file:**
+
+- A super-application connection string in
+  `src/CAS.SystemTemplate.Web.Server/appsettings.Development.json`
+  (`ConnectionStrings:DefaultConnection`) — see the README's "Configure
+  `ConnectionStrings:DefaultConnection`" section.
+- A `database_connections` row in that super-application database with
+  `connection_name = 'System_Template'`, `is_active = 1`, and an encrypted connection
+  string pointing at the client/tenant application database this template will serve.
+- An `application_settings` row named `DbManagerEncryptionKey` in the same
+  super-application database — a base64-encoded 32-byte AES key, used to decrypt the
+  connection string above. Both of these exist and are read by
+  `CurrentApplicationConnectionStringResolver` before the DI container is built; see
+  `docs/ARCHITECTURE.md`'s "Startup sequence".
+- A bearer token issued by the `Authentication:Authority` configured in
+  `src/CAS.SystemTemplate.Web.Server/appsettings.json`, for every check below except
+  `GET /api/health` (the one `[AllowAnonymous]` endpoint).
+
+**Run the sections in task order** — Task 8, then 9, then 10, 11, 12, 13. Later
+sections assume tables and rows earlier sections created (Task 9's `categories` table
+before Task 11's `items` checks; `001_template_tables.sql` before
+`002_reference_module.sql`; a granted `user_access` row before Task 12's
+`verify_token` check), and re-running an earlier section after a later one is not
+guaranteed to still make sense against whatever state the later section left behind.
+
 ## Task 8
 
 These checks require a reachable super-application database (for
@@ -323,3 +357,64 @@ try { Invoke-RestMethod -Uri "https://localhost:7013/api/authentication/verify_t
 ```
 
 Expected: `Unauthorized` (401).
+
+## Task 13
+
+These checks require the same super-application database, client application
+database, and bearer token as Tasks 8-12 (see this file's preamble), plus
+`db/seed/001_template_tables.sql` and `db/seed/002_reference_module.sql` having been
+run against the client application database. The HTTPS port below is the same real
+port used for Tasks 8-12, `7013` (from `launchSettings.json`, profile `https`), not the
+plan's placeholder `7001`.
+
+### Step 6, item 1: Verify the Swagger surface
+
+```powershell
+dotnet run --project src/CAS.SystemTemplate.Web.Server
+```
+
+In a second shell, or a browser, open `https://localhost:7013/swagger`.
+
+Expected: the endpoint list contains exactly four controllers' worth of operations —
+**health** (`GET /api/health`), **categories** (`CategoriesController`'s six actions),
+**items** (`ItemsController`'s five actions), and **authentication**
+(`AuthenticationController`'s `verify_token`/`user_menus`/`user_menu_paths`) — and
+nothing else. In particular, `GET /api/health/boom` must **not** appear: Task 13
+removed the `Boom` action from `HealthController` (it existed only to prove the
+exception middleware end to end during Task 8; a route that throws on purpose must not
+ship).
+
+### Step 6, item 2: Verify `/api/health/boom` now 404s
+
+```powershell
+try { Invoke-RestMethod https://localhost:7013/api/health/boom } catch { $_.Exception.Response.StatusCode }
+```
+
+Expected: `NotFound` (404) — routing itself rejects the request because the action no
+longer exists, which is a different code path from Task 8's check (which hit the
+now-deleted action and got a 500 from `ExceptionHandlingMiddleware`). Confirm
+`GET /api/health` (no `/boom`) still returns its success envelope unchanged.
+
+### Step 6, item 5: Verify `002_reference_module.sql` is idempotent
+
+Against the client application database:
+
+```sql
+DROP TABLE items;
+DROP TABLE categories;
+```
+
+Then, twice in a row:
+
+```powershell
+sqlcmd -S <server> -d <database> -i db/seed/002_reference_module.sql
+sqlcmd -S <server> -d <database> -i db/seed/002_reference_module.sql
+```
+
+Expected: both runs succeed with no error. The first run creates `categories`,
+`items`, their indexes, and the two `system_menus` rows (`/categories`, `/items`); the
+second run's `IF OBJECT_ID(...) IS NULL` / `IF NOT EXISTS (SELECT 1 FROM sys.indexes
+WHERE name = ...)` / `IF NOT EXISTS (SELECT 1 FROM system_menus WHERE menu_path = ...)`
+guards make every statement a no-op the second time — row counts in `categories`,
+`items`, and `system_menus` after the second run must equal the row counts after the
+first run.

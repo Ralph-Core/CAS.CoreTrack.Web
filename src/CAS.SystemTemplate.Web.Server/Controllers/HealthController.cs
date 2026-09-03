@@ -12,9 +12,4 @@ public class HealthController(IDateTimeProvider clock) : ApiControllerBase
 	[AllowAnonymous]
 	public ActionResult<ApiResponse<object>> Get() =>
 		Ok(ApiResponses.Ok<object>(new { status = "ok", serverTime = clock.Now }));
-
-	/// <summary>Deliberately throws, so the error envelope can be verified end to end.</summary>
-	[HttpGet("boom")]
-	[AllowAnonymous]
-	public ActionResult Boom() => throw new NotImplementedException("verification only");
 }
