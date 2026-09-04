@@ -1,0 +1,21 @@
+using FluentValidation;
+
+namespace CAS.SystemTemplate.Application.Features.__Entities__;
+
+public sealed class Create__Entity__RequestValidator : AbstractValidator<Create__Entity__Request>
+{
+	public Create__Entity__RequestValidator()
+	{
+		RuleFor(x => x.Name).NotEmpty().MaximumLength(150);
+		RuleFor(x => x.Description).MaximumLength(500);
+	}
+}
+
+public sealed class Update__Entity__RequestValidator : AbstractValidator<Update__Entity__Request>
+{
+	public Update__Entity__RequestValidator()
+	{
+		RuleFor(x => x.Name).NotEmpty().MaximumLength(150);
+		RuleFor(x => x.Description).MaximumLength(500);
+	}
+}

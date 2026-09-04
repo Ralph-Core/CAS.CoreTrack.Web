@@ -1,0 +1,42 @@
+using CAS.SystemTemplate.Application.Common.Models;
+using CAS.SystemTemplate.Application.Features.__Entities__;
+using CAS.SystemTemplate.Web.Server.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace CAS.SystemTemplate.Web.Server.Controllers;
+
+[Route("api/__entities__")]
+public class __Entities__Controller(I__Entity__Service service) : ApiControllerBase
+{
+	[HttpGet]
+	[HasPermission("__permission__.view")]
+	public async Task<ActionResult<ApiResponse<List<__Entity__Dto>>>> GetAll(CancellationToken ct) =>
+		Ok(await service.GetAllAsync(ct));
+
+	[HttpGet("dropdown")]
+	[HasPermission("__permission__.view")]
+	public async Task<ActionResult<ApiResponse<List<DropDownDto>>>> GetDropDown(CancellationToken ct) =>
+		Ok(await service.GetDropDownAsync(ct));
+
+	[HttpGet("{id:int}")]
+	[HasPermission("__permission__.view")]
+	public async Task<ActionResult<ApiResponse<__Entity__Dto>>> GetById(int id, CancellationToken ct) =>
+		Ok(await service.GetByIdAsync(id, ct));
+
+	[HttpPost]
+	[HasPermission("__permission__.create")]
+	public async Task<ActionResult<ApiResponse<__Entity__Dto>>> Create(
+		[FromBody] Create__Entity__Request request, CancellationToken ct) =>
+		Ok(await service.CreateAsync(request, ct));
+
+	[HttpPut("{id:int}")]
+	[HasPermission("__permission__.edit")]
+	public async Task<ActionResult<ApiResponse<__Entity__Dto>>> Update(
+		int id, [FromBody] Update__Entity__Request request, CancellationToken ct) =>
+		Ok(await service.UpdateAsync(id, request, ct));
+
+	[HttpDelete("{id:int}")]
+	[HasPermission("__permission__.delete")]
+	public async Task<ActionResult<ApiResponse>> Delete(int id, CancellationToken ct) =>
+		Ok(await service.DeleteAsync(id, ct));
+}
