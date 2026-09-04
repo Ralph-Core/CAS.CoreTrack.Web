@@ -3,6 +3,7 @@ import { DashboardLayout } from "@app/layouts/DashboardLayout";
 import { AuthGuard } from "@app/routes/AuthGuard";
 import { PermissionGuard } from "@app/routes/PermissionGuard";
 import { ROUTES } from "@app/routes/routes.config";
+import CategoriesPage from "@features/categories/pages/CategoriesPage";
 
 export const router = createBrowserRouter(
   [
@@ -15,7 +16,7 @@ export const router = createBrowserRouter(
             { path: ROUTES.dashboard, element: <Navigate to={ROUTES.categories} replace /> },
             {
               element: <PermissionGuard permission="category.view" />,
-              children: [{ path: ROUTES.categories, element: <div>Categories</div> }],
+              children: [{ path: ROUTES.categories, element: <CategoriesPage /> }],
             },
             {
               element: <PermissionGuard permission="item.view" />,
