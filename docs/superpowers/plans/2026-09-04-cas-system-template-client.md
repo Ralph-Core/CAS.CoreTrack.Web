@@ -6,7 +6,7 @@
 
 **Architecture:** Vite + React 18 + TypeScript, organised as `app/` (shell: providers, routes, layouts), `features/<name>/` (vertical slices), and `shared/` (the machinery every feature composes). Server state lives in TanStack Query and is reached only through two factories — `createCrudApi` and `createCrudQueries` — so a feature declares its resource and gets typed hooks with cache invalidation already wired. MSW mock handlers let the whole client run, render, and be clicked through with no backend at all.
 
-**Tech Stack:** Vite 6, React 18, TypeScript 5, Tailwind + shadcn/ui (Radix), TanStack Query 5, TanStack Table 8, react-hook-form + yup, axios, zustand (UI state only), lucide-react, date-fns, sonner, MSW 2.
+**Tech Stack:** React 19.2.8, Vite 8.2.2, TypeScript 6.0.2, ESLint 10, Tailwind + shadcn/ui (Radix), TanStack Query 5, TanStack Table 8, react-hook-form + yup, axios, zustand (UI state only), lucide-react, date-fns, sonner, MSW 2.
 
 **Spec:** `docs/superpowers/specs/2026-09-03-cas-system-template-design.md` — section 8 is the client design; sections 2 and 5 bind the whole template.
 
