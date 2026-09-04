@@ -46,7 +46,7 @@ const kebabPrefix = lowerPrefix.replace(/\./g, "-"); // cas-payroll
 const basePath = `/${lowerPrefix.replace(/\./g, "/")}/`; // /cas/payroll/
 const spacedName = prefix.split(".").join(" ");    // CAS Payroll
 
-if (prefix === "CAS.SystemTemplate") {
+if (lowerPrefix === "cas.systemtemplate") {
   fail("That is the template's own name. Choose the name of your new system.");
 }
 
