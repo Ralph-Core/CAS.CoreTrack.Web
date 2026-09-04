@@ -8,7 +8,7 @@ import { ApiError } from "@shared/api/httpClient";
 import { categoryQueries } from "@features/categories/queries";
 import { itemQueries } from "@features/items/queries";
 import { itemDefaults, itemSchema, type ItemFormValues } from "@features/items/schema";
-import { ITEM_STATUS_LABELS, type ItemDto, type ItemStatusValue } from "@features/items/types";
+import { ITEM_STATUS_LABELS, type ItemDto } from "@features/items/types";
 
 interface ItemFormDialogProps {
   open: boolean;
@@ -41,17 +41,11 @@ export function ItemFormDialog({ open, item, onClose }: ItemFormDialogProps) {
   async function onSubmit(values: ItemFormValues) {
     try {
       if (item) {
-        // yup's .oneOf() narrows the runtime check but not NumberSchema's inferred type,
-        // so `status` comes back as `number` here — safe to assert since the schema
-        // already restricts it to ItemStatus's members.
-        await update.mutateAsync({
-          id: item.id,
-          payload: { ...values, status: values.status as ItemStatusValue },
-        });
+        await update.mutateAsync({ id: item.id, payload: values });
         toast.success("Item updated.");
       } else {
         const { isActive: _ignored, ...payload } = values;
-        await create.mutateAsync({ ...payload, status: payload.status as ItemStatusValue });
+        await create.mutateAsync(payload);
         toast.success("Item created.");
       }
       onClose();

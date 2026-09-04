@@ -1,5 +1,5 @@
 import * as yup from "yup";
-import { ItemStatus } from "@features/items/types";
+import { ItemStatus, type ItemStatusValue } from "@features/items/types";
 
 /** Mirrors CreateItemRequestValidator / UpdateItemRequestValidator on the server. */
 export const itemSchema = yup.object({
@@ -9,7 +9,7 @@ export const itemSchema = yup.object({
   unitPrice: yup.number().typeError("Unit price must be a number.").min(0, "Unit price cannot be negative.").required(),
   quantity: yup.number().typeError("Quantity must be a number.").min(0, "Quantity cannot be negative.").required(),
   status: yup
-    .number()
+    .number<ItemStatusValue>()
     .oneOf([ItemStatus.Draft, ItemStatus.Active, ItemStatus.Discontinued], "Select a status.")
     .required(),
   isActive: yup.boolean().required(),
