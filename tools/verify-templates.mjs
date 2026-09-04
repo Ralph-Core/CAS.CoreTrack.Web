@@ -24,7 +24,7 @@
  * Refuses to run on a dirty tree: it generates and deletes files, and must
  * never be able to destroy uncommitted work.
  */
-import { execFileSync } from "node:child_process";
+import { execFileSync, execSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -36,13 +36,13 @@ const client = path.join(root, "src", "cas.systemtemplate.web.client");
 // npm is npm.cmd (a batch file) on Windows. execFileSync launches processes
 // directly with no shell, so a batch file can't run at all there: even
 // naming "npm.cmd" explicitly fails with EINVAL, because a .cmd needs cmd.exe
-// to interpret it and nothing here provides that. Running the npm command
-// through a shell fixes both problems at once - cmd.exe both supplies the
-// PATHEXT resolution and interprets the batch file - and is harmless on
-// POSIX, where it just runs "npm ..." via /bin/sh. dotnet and git are real
-// executables (.exe) everywhere and need no such thing.
+// to interpret it and nothing here provides that. execSync always goes
+// through a shell (cmd.exe on Windows, /bin/sh on POSIX), which both
+// supplies PATHEXT resolution and interprets the batch file. The command
+// string is built only from literals this file controls (never from
+// argv/env), so there is no injection surface despite the shell.
 function runNpm(args, cwd) {
-  return execFileSync("npm", args, { cwd, encoding: "utf8", stdio: "pipe", shell: true });
+  return execSync(["npm", ...args].join(" "), { cwd, encoding: "utf8", stdio: "pipe" });
 }
 
 // A probe name that cannot collide with a real or plausible module, and is
