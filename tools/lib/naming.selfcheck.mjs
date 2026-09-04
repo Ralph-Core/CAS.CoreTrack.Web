@@ -28,6 +28,11 @@ check("entityUpperSnake", invoice.entityUpperSnake, "INVOICE");
 check("route", invoice.route, "/invoices");
 check("permissionPrefix", invoice.permissionPrefix, "invoice");
 
+const purchaseOrder = deriveNames("PurchaseOrder");
+check("PurchaseOrder entityUpperSnake", purchaseOrder.entityUpperSnake, "PURCHASE_ORDER");
+check("PurchaseOrder entitiesSnake", purchaseOrder.entitiesSnake, "purchase_orders");
+check("PurchaseOrder route", purchaseOrder.route, "/purchaseOrders");
+
 const category = deriveNames("Category");
 check("Category plural", category.Entities, "Categories");
 check("Category route", category.route, "/categories");
