@@ -1,3 +1,11 @@
+import { RouterProvider } from "react-router-dom";
+import { AppProviders } from "@app/providers/AppProviders";
+import { router } from "@app/routes/router";
+
 export default function App() {
-  return <div className="p-8 text-lg">CAS System Template</div>;
+  return (
+    <AppProviders>
+      <RouterProvider router={router} />
+    </AppProviders>
+  );
 }
