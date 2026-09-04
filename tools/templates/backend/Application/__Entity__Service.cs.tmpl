@@ -41,6 +41,8 @@ public sealed class __Entity__Service(IUnitOfWork unitOfWork, IQueryExecutor exe
 	public async Task<ApiResponse<__Entity__Dto>> CreateAsync(
 		Create__Entity__Request request, CancellationToken ct = default)
 	{
+		// Scoped to active rows, matching the filtered UX___entities_snake___name index, so a
+		// deactivated __entity__ does not permanently burn its name.
 		if (await Repository.ExistsAsync(e => e.Name == request.Name && e.IsActive, ct))
 			throw new ConflictException($"A __entity__ named '{request.Name}' already exists.");
 
@@ -64,6 +66,7 @@ public sealed class __Entity__Service(IUnitOfWork unitOfWork, IQueryExecutor exe
 		var entity = await Repository.GetByIdAsync(id, ct)
 			?? throw NotFoundException.For(nameof(__Entity__), id);
 
+		// Scoped to active rows, matching the filtered UX___entities_snake___name index.
 		if (await Repository.ExistsAsync(e => e.Name == request.Name && e.Id != id && e.IsActive, ct))
 			throw new ConflictException($"A __entity__ named '{request.Name}' already exists.");
 

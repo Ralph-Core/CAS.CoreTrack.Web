@@ -20,6 +20,8 @@ public class __Entity__Configuration : IEntityTypeConfiguration<__Entity__>
 		builder.Property(e => e.UpdatedAt).HasColumnType("datetime").HasColumnName("updated_at");
 		builder.Property(e => e.UpdatedBy).HasMaxLength(50).HasColumnName("updated_by");
 
+		// Filtered to active rows so a deactivated name can be reused; the guard in
+		// __Entity__Service.CreateAsync/UpdateAsync is scoped to match.
 		builder.HasIndex(e => e.Name)
 			.IsUnique()
 			.HasFilter("[is_active] = 1")
