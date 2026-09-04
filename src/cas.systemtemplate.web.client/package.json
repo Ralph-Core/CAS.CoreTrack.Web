@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint . --max-warnings 0",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc -b --noEmit",
     "preview": "vite preview",
     "gen:api-types": "openapi-typescript https://localhost:7013/swagger/v1/swagger.json -o src/shared/types/api.generated.ts",
     "create:module": "node ../../tools/generate-module.mjs",
