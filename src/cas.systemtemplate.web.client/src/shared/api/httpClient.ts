@@ -5,13 +5,18 @@ import type { ApiResponse } from "@shared/types/api.types";
 
 /** Every failed call surfaces as this, so callers never branch on axios internals. */
 export class ApiError extends Error {
+  readonly status: number;
+  readonly errors?: Record<string, string[]>;
+
   constructor(
     message: string,
-    public readonly status: number,
-    public readonly errors?: Record<string, string[]>,
+    status: number,
+    errors?: Record<string, string[]>,
   ) {
     super(message);
     this.name = "ApiError";
+    this.status = status;
+    this.errors = errors;
   }
 
   /** True when the server returned a field-keyed validation envelope (400). */
