@@ -39,6 +39,8 @@ export function MenuProvider({ children }: { children: ReactNode }) {
   );
 }
 
+// Colocated with MenuProvider deliberately — see the identical note in AuthProvider.tsx.
+// eslint-disable-next-line react-refresh/only-export-components
 export function useMenus(): MenuContextValue {
   return useContext(MenuContext);
 }

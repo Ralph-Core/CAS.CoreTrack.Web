@@ -6,8 +6,10 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "lint": "eslint .",
-    "preview": "vite preview"
+    "lint": "eslint . --max-warnings 0",
+    "typecheck": "tsc --noEmit",
+    "preview": "vite preview",
+    "gen:api-types": "openapi-typescript https://localhost:7013/swagger/v1/swagger.json -o src/shared/types/api.generated.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.9.1",

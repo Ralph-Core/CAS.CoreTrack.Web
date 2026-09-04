@@ -37,6 +37,11 @@ export function DataTable<TData>({
   onSearchChange, onSort, onPageChange,
   emptyMessage = "No records found.",
 }: DataTableProps<TData>) {
+  // TanStack Table's useReactTable returns functions that close over internal state and
+  // cannot be safely auto-memoized, so the React Compiler lint rule skips optimizing this
+  // component. That is the compiler correctly declining to memoize an incompatible API,
+  // not a bug to fix.
+  // eslint-disable-next-line react-hooks/incompatible-library
   const table = useReactTable({ data, columns, getCoreRowModel: getCoreRowModel(), manualPagination: true, manualSorting: true, manualFiltering: true, pageCount: Math.ceil(total / pageSize) });
 
   const from = total === 0 ? 0 : (page - 1) * pageSize + 1;

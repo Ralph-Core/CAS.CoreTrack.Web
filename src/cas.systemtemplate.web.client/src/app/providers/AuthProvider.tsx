@@ -51,12 +51,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
+// The provider and its hook are deliberately colocated — react-refresh's
+// only-export-components rule wants a file to export components only, but
+// splitting the hook into its own file would separate it from the context it
+// closes over for no reader benefit.
+// eslint-disable-next-line react-refresh/only-export-components
 export function useAuth(): AuthContextValue {
   const context = useContext(AuthContext);
   if (!context) throw new Error("useAuth must be used inside <AuthProvider>.");
   return context;
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function redirectToIdentityServer(): void {
   if (IDENTITY_URL) window.location.href = IDENTITY_URL;
 }

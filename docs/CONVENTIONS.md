@@ -257,3 +257,90 @@ that is a deliberate addition, not a configuration change: an authorization hand
 global filter that resolves the caller's `user_access` row once per request (caching it in
 `HttpContext.Items`) and runs before `PermissionFilter`. It costs one database round-trip
 per request, which is why the template does not impose it on every project by default.
+
+## Client conventions
+
+These rules govern `src/cas.systemtemplate.web.client/`, taken from the `categories`
+and `items` reference modules in `src/features/`. As with the backend rules above, a
+later plan's code generator is written against this section — the rules stated here
+become the rules every generated client module follows.
+
+### Features reach the API only through `createCrudApi` + `createCrudQueries`
+
+`createCrudApi` (`src/shared/api/crudFactory.ts`) turns one resource name into a typed
+`getAll`/`getById`/`getDropDown`/`getTable`/`create`/`update`/`remove` surface;
+`createCrudQueries` (`src/shared/api/queryFactory.ts`) wraps that surface in TanStack
+Query hooks whose mutations already invalidate the resource's whole key space on
+success. A feature's `api.ts` and `queries.ts` are each one function call — see
+`src/features/categories/api.ts` and `queries.ts`. A hand-written `axios` call in a
+feature bypasses that invalidation wiring: a create would resolve successfully but
+leave the on-screen list stale, because nothing told TanStack Query the cached list
+query is now out of date.
+
+### No component reads `res.data.data`
+
+`request<T>` (`src/shared/api/httpClient.ts`) is the single interceptor that unwraps
+the server's `ApiResponse<T>` envelope and returns `T` — callers get the payload
+directly, never the envelope. A component or hook that unwraps a second time (`res.data
+.data`, or checking `.isSuccess` itself) has coupled itself to the envelope's shape;
+if that shape changes, every place that duplicated the unwrapping needs to change with
+it, instead of the one interceptor.
+
+### A list page is composition, not logic
+
+`CategoriesPage.tsx` and `ItemsPage.tsx` are each `PageHeader` + `DataTable` + a form
+dialog + `ConfirmDialog`, wired together with a couple of `useState`/`useDisclosure`
+calls — nothing else. Both are held to a target of **100 lines or fewer**
+(`wc -l src/features/categories/pages/CategoriesPage.tsx` /
+`.../items/pages/ItemsPage.tsx`). Logic that would push a page past that — a derived
+filter, a multi-step confirmation, anything beyond wiring — belongs in the feature's
+`components/` or a hook, not inline in the page. A page that accretes logic stops being
+the thing a developer can read top-to-bottom to understand what the screen does.
+
+### Permission strings are duplicated deliberately
+
+`[HasPermission("category.view")]` on the server and `<Can permission="category.view">`
+/ `PermissionGuard` on the client spell the identical string, in exactly two places —
+see this file's backend section, "Permissions are `<module>.<action>`". They must never
+drift: `<Can>` decides whether an element renders using the client's own copy of the
+token's permissions, and the server decides whether the call it makes succeeds using
+its copy of the same claim. If the two spellings disagree, the UI element still renders
+(the client's check passes) but every call it makes 403s — a far harder bug to notice
+than an element that simply never appears, because nothing on screen suggests the
+button is wired to a permission at all.
+
+### Server-side tables pass `sortKeyFor`
+
+`ItemsPage.tsx` passes `<DataTable sortKeyFor={(columnId) => ITEM_SORT_KEYS[columnId]}
+.../>`, mapping each table column id to the server's `SortableColumns` entry
+(`ITEM_SORT_KEYS` in `src/features/items/components/columns.tsx`). A column absent from
+that map is unsortable by design: `QueryableExtensions.ApplySort` on the server rejects
+any `sortColumn` not in its own `SortableColumns` list and falls back to
+`DefaultSortColumn` silently (see this file's "DataTable sortable and searchable column
+names" rule) — so a client that let a user click a column not in the map would produce
+a sort request that quietly does nothing, with no error to explain why. `CategoriesPage`
+skips `sortKeyFor` because it fetches the full list client-side and never sends a sort
+request to the server at all.
+
+### Client validation mirrors the server's validators and is never trusted
+
+`categorySchema` / `itemSchema` (`src/features/*/schema.ts`) are `yup` schemas that
+restate the same rules as `CreateCategoryRequestValidator` /
+`CreateItemRequestValidator` on the server — same required fields, same length limits,
+same numeric bounds. The server validates every request regardless of what the client
+checked; `yup` exists only to give a user immediate feedback without a round trip. When
+the server rejects a request anyway (a 400 with field-keyed errors, or a race the
+client-side check could not see), `CategoryFormDialog.tsx` / `ItemFormDialog.tsx` map
+each server error back onto the matching form field via `form.setError`, and toast
+anything that does not map to a field the form has. Never treat a passing client-side
+schema as a reason to skip handling that 400 path.
+
+### Mocks are development-only
+
+`src/main.tsx`'s `enableMocking` starts the MSW worker only when `import.meta.env.DEV
+&& import.meta.env.VITE_ENABLE_MOCKS === "true"`. `import.meta.env.DEV` is `false` in a
+production build regardless of what `VITE_ENABLE_MOCKS` is set to, so a production
+build cannot ship a fake API even if that env var leaks into it. The mocked run is
+useful for developing UI in isolation, but it verifies composition and wiring only —
+never the real contract; only `docs/RUNTIME-ACCEPTANCE.md`'s "Client" section, run
+against the real .NET API, verifies the contract itself.

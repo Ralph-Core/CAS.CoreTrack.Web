@@ -10,8 +10,11 @@ async function enableMocking() {
 
   const { worker } = await import("./mocks/browser");
   const { MOCK_TOKEN } = await import("./mocks/fixtures");
-  const { setToken } = await import("@shared/lib/storage");
-  setToken(MOCK_TOKEN);
+  const { getToken, setToken } = await import("@shared/lib/storage");
+  // Only seed the token when none is present. Writing it unconditionally on every
+  // reload made the signed-out path untestable in mock mode: clearing the token and
+  // reloading just restored it, so the app could never show as signed out.
+  if (!getToken()) setToken(MOCK_TOKEN);
   await worker.start({
     onUnhandledRequest: "bypass",
     // The site is served under vite.config.ts's `base` (e.g. /cas/systemtemplate/),

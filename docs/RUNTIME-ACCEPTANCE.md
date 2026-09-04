@@ -509,3 +509,60 @@ WHERE name = ...)` / `IF NOT EXISTS (SELECT 1 FROM system_menus WHERE menu_path 
 guards make every statement a no-op the second time — row counts in `categories`,
 `items`, and `system_menus` after the second run must equal the row counts after the
 first run.
+
+## Client
+
+Everything above this section runs against the .NET API directly and needed no
+browser. These checks are the client's counterpart: they need the real backend, not
+MSW, because a mocked run only proves the client's own composition and wiring — it
+cannot prove the client agrees with the server's actual contract (response shapes,
+status codes, sort/search behaviour). Run the sections above first, so `categories` and
+`items` are seeded and a granted `user_access` row exists, then:
+
+```powershell
+dotnet run --project src/CAS.SystemTemplate.Web.Server
+```
+
+In a second shell, from `src/cas.systemtemplate.web.client`, with `VITE_ENABLE_MOCKS`
+**unset** in `.env` (not `true` — a mocked run cannot exercise any of the checks
+below):
+
+```powershell
+npm run dev
+```
+
+Open `http://localhost:5173/` in a browser signed out (no token in `localStorage`) and
+confirm each of the following:
+
+- **Sign-in redirects to the identity server.** Loading the app with no valid token
+  sends the browser to `VITE_IDENTITY_URL` (`redirectToIdentityServer` in
+  `src/app/providers/AuthProvider.tsx`), not to a client-rendered login form — this
+  template has none.
+- **`verify_token` populates the header.** After a valid token is present
+  (`localStorage`'s `accessToken`, set by whatever the identity server redirects back
+  with), reload and confirm `Header.tsx` shows the signed-in user's name — proving
+  `AuthProvider`'s call to `GET /api/authentication/verify_token` succeeded and
+  populated `useAuth().user`, not just that a token exists.
+- **The sidebar is built from the server's menus.** `Sidebar.tsx` renders whatever
+  `GET /api/authentication/user_menus` returns for this user — confirm the entries
+  match what Task 12's runtime check printed for the same token, not a hard-coded
+  route list. A user with a different `user_access` grant should see a different menu.
+- **Categories CRUD round-trips.** On `/categories`: create a category, confirm it
+  appears in the table without a manual refresh (proving `createCrudQueries`'
+  invalidation actually fires against the real API, not just against MSW's in-memory
+  store); edit it and confirm the change persists across a reload; deactivate it and
+  confirm it drops out of the `ItemFormDialog` category dropdown (`getDropDown` — active
+  rows only) while still appearing in the Categories table itself (`getAll` — all rows,
+  per this file's "list endpoints return every row" rule).
+- **The Items table's paging, sorting, and search match the server's counts.** On
+  `/items`, seed enough rows to span more than one page (reuse Task 11's seeding
+  script), then compare what the UI shows against what Task 11's direct API calls
+  returned for the same data: the total row count, the first page's contents, a column
+  sort (particularly one server-translated across the `Category.Name` join), and a
+  search hit count. A mismatch here means the client's `DataTableRequest` construction
+  (`useDataTable`) or its `sortKeyFor` map disagrees with the server's
+  `SortableColumns`/`SearchableColumns`, not that the server itself is wrong — Task 11's
+  section already confirmed the server side of the same checks.
+
+Confirm the browser console shows no errors and no React warnings while doing all of
+the above.
