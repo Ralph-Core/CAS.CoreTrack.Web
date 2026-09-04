@@ -108,8 +108,29 @@ const candidates = [
 ];
 const targets = candidates.filter((relative) => existsSync(path.join(root, relative)));
 
-if (targets.length === 0) {
-  fail(`No files found for module "${names.Entity}". Nothing to remove.`);
+// A partial match (some but not all of the 5 candidates exist) is not a
+// smaller version of "nothing found" below - it is the signature of a
+// --plural mismatch. generate-module.mjs always writes all five together, so
+// in a genuine removal they are either all present or all absent. The
+// Domain/Infrastructure paths are derived from the singular Entity and are
+// plural-independent, while the Application/Controller/client paths are
+// derived from Entities (plural) - so omitting --plural on removal after
+// generating with one matches the first two and misses the rest, which
+// point at folders that were never the right ones. Deleting just the
+// matched half would strand the rest of the module (service, controller,
+// client feature, ROUTES key) referencing an entity that no longer exists.
+// Refuse instead of guessing the right plural.
+if (targets.length > 0 && targets.length < candidates.length) {
+  const missing = candidates.filter((relative) => !targets.includes(relative));
+  fail(
+    `Found ${targets.length} of ${candidates.length} expected paths for module "${names.Entity}" ` +
+      `with plural "${names.Entities}" - refusing to remove a partial match:\n\n` +
+      `  Found:\n${targets.map((f) => `    ${f}`).join("\n")}\n\n` +
+      `  Missing:\n${missing.map((f) => `    ${f}`).join("\n")}\n\n` +
+      `A --plural mismatch is the most likely cause: this module was probably generated ` +
+      `with a --plural override that wasn't passed here. Re-run with the same --plural ` +
+      `value used at generation time. Nothing has been deleted.`,
+  );
 }
 
 const seedDir = path.join(root, "db", "seed");
@@ -194,9 +215,29 @@ if (markerIndex !== -1) {
   routeBlockEnd = lineEnd(routerSource, i); // through the trailing "}," line
 }
 
+// A truly-nothing-to-do exit must check all three places this module can
+// leave a trace, not just the file targets. Checking targets alone means a
+// module whose files were deleted out from under this script (e.g.
+// `git clean -fd src db`, which removes the untracked generated files but
+// leaves the tracked router.tsx/routes.config.tsx edits in place) reports
+// "nothing to remove" and exits before ever looking at either router file -
+// leaving the ROUTES key and guarded route stranded with no file behind
+// them, and no tool able to fix it (generate-module.mjs then refuses too,
+// since the ROUTES entry is still there).
+if (targets.length === 0 && !routesConfigHasEntry && markerIndex === -1) {
+  fail(
+    `No files, ROUTES entry, or router block found for module "${names.Entity}". ` +
+      `Nothing to remove.`,
+  );
+}
+
 // ---------- report the plan ----------
 
-console.log(`\n  Will delete:\n${targets.map((t) => `    ${t}`).join("\n")}`);
+if (targets.length > 0) {
+  console.log(`\n  Will delete:\n${targets.map((t) => `    ${t}`).join("\n")}`);
+} else {
+  console.log(`\n  No files found for module "${names.Entity}" - only router edits remain.`);
+}
 console.log(
   `\n  Will edit:\n` +
     `    src/cas.systemtemplate.web.client/src/app/routes/routes.config.tsx\n` +

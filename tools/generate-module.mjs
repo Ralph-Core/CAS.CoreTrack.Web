@@ -153,6 +153,27 @@ if (routesConfigSource.includes(`${names.entities}:`)) {
   fail(`ROUTES already has a "${names.entities}" entry. Remove the module first.`);
 }
 
+// Mirrors router.tsx's own sentinel handling just below: a bare "} as const;"
+// is not a stable anchor for a non-global String.replace. It matches the
+// FIRST such closer in the file - so a second "as const" object declared
+// above ROUTES (PUBLIC_PATHS, say) silently steals the insert - and it does
+// nothing at all, with exit 0, if this file happens to be formatted without
+// the trailing semicolon (Prettier's semi: false, or a trailing "satisfies"
+// clause). A sentinel comment that lives permanently inside the ROUTES
+// object itself can't be mistaken for another object and doesn't depend on
+// whatever text follows the closing brace.
+const routesSentinelText = "generate-module inserts ROUTES entries above this line";
+const routesSentinelRe = new RegExp(`^([ \\t]*)// ${routesSentinelText}`, "m");
+const routesSentinelMatch = routesConfigSource.match(routesSentinelRe);
+if (!routesSentinelMatch) {
+  fail(
+    `routes.config.tsx is missing the sentinel comment the generator inserts ROUTES entries above:\n` +
+      `    // ${routesSentinelText}\n` +
+      `Add it as its own line directly above the closing "}" of the ROUTES object in ` +
+      `src/app/routes/routes.config.tsx.`,
+  );
+}
+
 // The route array's exact bracket/comma nesting is not a stable target for a
 // regex - any reformat of router.tsx silently breaks it, leaving a generated
 // module with no route and no error. Instead we anchor on a sentinel comment
@@ -183,10 +204,19 @@ write(sqlTarget, readFileSync(path.join(toolsDir, "templates", "sql", "module.sq
 
 // ---------- router patches ----------
 
+const routesIndent = routesSentinelMatch[1];
 const routesConfig = routesConfigSource.replace(
-  /\n\} as const;/,
-  `\n  ${names.entities}: "${names.route}",\n} as const;`,
+  routesSentinelRe,
+  `${routesIndent}${names.entities}: "${names.route}",\n${routesIndent}// ${routesSentinelText}`,
 );
+// Belt and suspenders: the sentinel-anchored replace above cannot silently
+// no-op the way the old bare "} as const;" replace could, but verify the
+// content actually changed rather than trusting it blindly, since a future
+// edit to this replace is exactly the kind of change this whole fix is
+// guarding against.
+if (routesConfig === routesConfigSource) {
+  fail(`Failed to patch routes.config.tsx: the sentinel replace produced no change.`);
+}
 writeFileSync(routesConfigPath, routesConfig);
 
 const importLine = `import ${names.Entities}Page from "@features/${names.entities}/pages/${names.Entities}Page";\n`;
