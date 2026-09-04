@@ -5,8 +5,10 @@
  *   node tools/init-project.mjs CAS.Payroll.Web
  *
  * Rewrites every template token, renames the projects and the solution, drops
- * the planning history, and deletes itself. Refuses to run on a dirty tree so a
- * partial rename can always be undone with `git checkout .`.
+ * the planning history, and deletes itself. Refuses to run on a dirty tree so an
+ * interruption can always be recovered: `git checkout .` alone undoes a content-only
+ * interruption, but an interruption during the rename phase also leaves orphaned
+ * (untracked) renamed copies behind — recover with `git checkout . && git clean -fd`.
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -32,7 +34,7 @@ if (!raw) {
       "  e.g. node tools/init-project.mjs CAS.Payroll.Web",
   );
 }
-if (!/^[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)+$/.test(raw)) {
+if (!/^[A-Z][A-Za-z0-9]*(\.[A-Z][A-Za-z0-9]*)+$/.test(raw)) {
   fail(`Project name must be dot-separated PascalCase, e.g. CAS.Payroll.Web. Got: "${raw}"`);
 }
 
@@ -58,8 +60,9 @@ if (!existsSync(path.join(root, "CAS.SystemTemplate.Web.sln"))) {
 }
 if (git("status", "--porcelain").trim() !== "") {
   fail(
-    "Working tree is dirty. Commit or stash first so a partial rename can be\n" +
-      "  undone with `git checkout .`.",
+    "Working tree is dirty. Commit or stash first: an interruption partway through\n" +
+      "  is recovered with `git checkout .`, but if it happens during the rename phase\n" +
+      "  that also leaves orphaned copies you must remove with `git clean -fd`.",
   );
 }
 
@@ -77,6 +80,13 @@ const replacements = [
 
 const BINARY = new Set([".png", ".jpg", ".jpeg", ".gif", ".ico", ".svg", ".woff", ".woff2", ".ttf", ".pdf", ".mp4"]);
 
+// Cheap extension denylist first; then sniff the rest so a future tracked binary
+// (.xlsx, .dll, .otf, .zip, ...) that happens to contain one of the tokens as a
+// clean byte sequence is skipped instead of silently corrupted.
+function looksBinary(buffer) {
+  return buffer.subarray(0, 8000).includes(0);
+}
+
 const tracked = git("ls-files").split("\n").map((line) => line.trim()).filter(Boolean);
 
 let filesChanged = 0;
@@ -86,7 +96,10 @@ for (const relative of tracked) {
   if (BINARY.has(path.extname(relative).toLowerCase())) continue;
 
   const absolute = path.join(root, relative);
-  const before = readFileSync(absolute, "utf8");
+  const buffer = readFileSync(absolute);
+  if (looksBinary(buffer)) continue;
+
+  const before = buffer.toString("utf8");
   let after = before;
   for (const [from, to] of replacements) after = after.split(from).join(to);
 
