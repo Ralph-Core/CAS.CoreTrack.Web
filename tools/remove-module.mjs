@@ -69,6 +69,22 @@ try {
   fail(error.message);
 }
 
+// Category and Item are the template's hand-authored reference modules - every
+// template file under tools/templates was derived from them, and they live at
+// exactly the paths this script's naming convention would target. Matched on
+// the derived Entity (not the raw argument or the plural), so --plural cannot
+// be used to route around the check: deriveNames always sets Entity to the
+// literal singular input, regardless of any --plural override.
+const RESERVED_ENTITIES = ["Category", "Item"];
+if (RESERVED_ENTITIES.includes(names.Entity)) {
+  fail(
+    `"${names.Entity}" is one of the template's reference modules ` +
+      `(${RESERVED_ENTITIES.join(", ")}) and cannot be removed by this script.\n` +
+      `  The generator and every template file were derived from these two modules.\n` +
+      `  If you genuinely need to remove it, delete its files by hand.`,
+  );
+}
+
 // ---------- targets: must match generate-module.mjs's write list path-for-path ----------
 //
 // generate-module.mjs writes 14 files:
@@ -108,6 +124,10 @@ const seedFile = readdirSync(seedDir).find((f) => f.endsWith(`_${names.entities}
 
 const routesConfigPath = path.join(client, "src/app/routes/routes.config.tsx");
 const routesConfigSource = readFileSync(routesConfigPath, "utf8");
+const routesEntryText = `${names.entities}: "${names.route}",`;
+const routesConfigHasEntry = routesConfigSource
+  .split("\n")
+  .some((line) => line.trim() === routesEntryText);
 
 const routerPath = path.join(client, "src/app/routes/router.tsx");
 const routerSource = readFileSync(routerPath, "utf8");
@@ -193,10 +213,28 @@ if (markerIndex === -1) {
       `router.tsx will only have its import line (if any) removed.`,
   );
 }
+// Loud by design, matching the router.tsx path above: a silent no-op here
+// would leave a stale ROUTES key with nothing telling the operator it happened.
+if (!routesConfigHasEntry) {
+  console.warn(
+    `\n  Warning: routes.config.tsx has no entry matching:\n    ${routesEntryText}\n` +
+      `  (already removed, or hand-edited?) It will be left untouched.`,
+  );
+}
 
 // ---------- confirm ----------
 
 if (!force) {
+  // rl.question() on a non-TTY stdin with nothing piped in never settles -
+  // Node's unsettled-await safety net eventually force-exits (with an internal
+  // warning and exit code 13) instead of reaching our own "Cancelled." path.
+  // Fail fast and readably instead of silently hanging toward that exit.
+  if (!process.stdin.isTTY) {
+    fail(
+      "Refusing to prompt for confirmation: stdin is not a TTY.\n" +
+        "  Re-run with --force to confirm non-interactively.",
+    );
+  }
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   const answer = await rl.question(`\n  Type "${names.Entity}" to confirm: `);
   rl.close();
@@ -215,7 +253,7 @@ writeFileSync(
   routesConfigPath,
   routesConfigSource
     .split("\n")
-    .filter((line) => line.trim() !== `${names.entities}: "${names.route}",`)
+    .filter((line) => line.trim() !== routesEntryText)
     .join("\n"),
 );
 
