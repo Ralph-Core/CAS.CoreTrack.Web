@@ -1,0 +1,66 @@
+import { useEffect } from "react";
+import { useForm } from "react-hook-form";
+import { yupResolver } from "@hookform/resolvers/yup";
+import { toast } from "sonner";
+import { FormDialog } from "@shared/components/common/FormDialog";
+import { TextAreaField, TextField } from "@shared/components/common/fields";
+import { ApiError } from "@shared/api/httpClient";
+import { applyServerErrors } from "@shared/lib/applyServerErrors";
+import { __entity__Queries } from "@features/__entities__/queries";
+import { __entity__Defaults, __entity__Schema, type __Entity__FormValues } from "@features/__entities__/schema";
+import type { __Entity__Dto } from "@features/__entities__/types";
+
+interface __Entity__FormDialogProps {
+  open: boolean;
+  __entity__: __Entity__Dto | undefined;
+  onClose: () => void;
+}
+
+export function __Entity__FormDialog({ open, __entity__, onClose }: __Entity__FormDialogProps) {
+  const form = useForm<__Entity__FormValues>({
+    resolver: yupResolver(__entity__Schema),
+    defaultValues: __entity__Defaults,
+  });
+
+  const create = __entity__Queries.useCreate();
+  const update = __entity__Queries.useUpdate();
+
+  useEffect(() => {
+    form.reset(
+      __entity__
+        ? { name: __entity__.name, description: __entity__.description ?? "", isActive: __entity__.isActive }
+        : __entity__Defaults,
+    );
+  }, [__entity__, open, form]);
+
+  async function onSubmit(values: __Entity__FormValues) {
+    try {
+      if (__entity__) {
+        await update.mutateAsync({ id: __entity__.id, payload: values });
+        toast.success("__Entity__ updated.");
+      } else {
+        // isActive is an update-only field; the server sets it to true on create.
+        const { isActive: _ignored, ...payload } = values;
+        await create.mutateAsync(payload);
+        toast.success("__Entity__ created.");
+      }
+      onClose();
+    } catch (error) {
+      if (applyServerErrors(form, Object.keys(__entity__Schema.fields), error)) return;
+      toast.error(error instanceof ApiError ? error.message : "Something went wrong.");
+    }
+  }
+
+  return (
+    <FormDialog
+      open={open}
+      title={__entity__ ? "Edit __entity__" : "New __entity__"}
+      form={form}
+      onSubmit={onSubmit}
+      onClose={onClose}
+    >
+      <TextField name="name" label="Name" />
+      <TextAreaField name="description" label="Description" />
+    </FormDialog>
+  );
+}

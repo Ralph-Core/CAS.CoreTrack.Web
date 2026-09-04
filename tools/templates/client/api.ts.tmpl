@@ -1,0 +1,6 @@
+import { createCrudApi } from "@shared/api/crudFactory";
+import type { Create__Entity__Request, __Entity__Dto, Update__Entity__Request } from "@features/__entities__/types";
+
+export const __entities__Api = createCrudApi<__Entity__Dto, Create__Entity__Request, Update__Entity__Request>(
+  "__entities__",
+);

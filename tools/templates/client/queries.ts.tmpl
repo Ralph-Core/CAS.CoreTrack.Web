@@ -1,0 +1,8 @@
+import { createCrudQueries } from "@shared/api/queryFactory";
+import { __entities__Api } from "@features/__entities__/api";
+import type { Create__Entity__Request, __Entity__Dto, Update__Entity__Request } from "@features/__entities__/types";
+
+export const __entity__Queries = createCrudQueries<__Entity__Dto, Create__Entity__Request, Update__Entity__Request>(
+  "__entities__",
+  __entities__Api,
+);
