@@ -2,7 +2,7 @@ import { HttpResponse, http } from "msw";
 import type { ApiResponse, DataTableRequest, DataTableResponse } from "@shared/types/api.types";
 import type { CategoryDto } from "@features/categories/types";
 import type { ItemDto } from "@features/items/types";
-import { mockCategories, mockItems, mockMenus, mockUser } from "./fixtures";
+import { MOCK_ROLE, mockCategories, mockItems, mockMenus, mockUser } from "./fixtures";
 
 function ok<T>(data: T, message = ""): ApiResponse<T> {
   return { isSuccess: true, message, data };
@@ -19,6 +19,24 @@ let nextCategoryId = categories.length + 1;
 let nextItemId = items.length + 1;
 
 export const handlers = [
+  // Permission denial. The server's [HasPermission] attribute throws ForbiddenException,
+  // which ExceptionHandlingMiddleware turns into a 403 carrying the same ApiResponse
+  // envelope as every other failure — so the client's ApiError path is identical to any
+  // other error, and this is the shape it sees.
+  //
+  // Registered only for the reduced-permission fixture role (VITE_MOCK_ROLE=readonly).
+  // MSW matches in declaration order, so while that role is active this answers every
+  // POST /api/categories; in the default role it is not in the list at all and cannot
+  // shadow the real create handler. Reaching it takes a call the UI does not offer —
+  // <Can permission="category.create"> already hides the button — so use the devtools
+  // console or a temporarily removed <Can> gate to exercise it.
+  ...(MOCK_ROLE === "readonly"
+    ? [
+        http.post("/api/categories", () =>
+          HttpResponse.json(fail("Missing permission 'category.create'."), { status: 403 })),
+      ]
+    : []),
+
   http.get("/api/health", () =>
     HttpResponse.json(ok({ status: "ok", serverTime: new Date().toISOString() }))),
 

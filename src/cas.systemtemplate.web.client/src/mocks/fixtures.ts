@@ -1,3 +1,4 @@
+import { decodeToken } from "@shared/lib/jwt";
 import type { CategoryDto } from "@features/categories/types";
 import type { ItemDto } from "@features/items/types";
 
@@ -8,10 +9,36 @@ function encodeSegment(value: object): string {
   return btoa(JSON.stringify(value)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-export const MOCK_PERMISSIONS = [
-  "category.view", "category.create", "category.edit", "category.delete",
-  "item.view", "item.create", "item.edit", "item.delete",
-].join(",");
+/**
+ * Two fixture roles, because a single all-permissions token leaves the client's
+ * permission-denial code unexecuted: `<Can>`'s fallback branch and
+ * `PermissionGuard`'s message branch only render for a user who lacks something.
+ *
+ * `readonly` deliberately omits `item.view` as well as every write permission, so a
+ * mocked run exercises both denial shapes at once — Categories renders with its
+ * create/edit/delete controls hidden (`<Can>`), and /items renders PermissionGuard's
+ * "You do not have permission to view this page." instead of the page (`PermissionGuard`).
+ * Add "item.view" to this array if you want both pages to render read-only instead.
+ */
+export const MOCK_ROLE_PERMISSIONS = {
+  full: [
+    "category.view", "category.create", "category.edit", "category.delete",
+    "item.view", "item.create", "item.edit", "item.delete",
+  ],
+  readonly: ["category.view"],
+} as const;
+
+export type MockRole = keyof typeof MOCK_ROLE_PERMISSIONS;
+
+/** Selected by VITE_MOCK_ROLE; anything but "readonly" (including unset) means full. */
+export const MOCK_ROLE: MockRole =
+  import.meta.env.VITE_MOCK_ROLE === "readonly" ? "readonly" : "full";
+
+/** Comma-separated, exactly as the identity server issues the `permissions` claim. */
+export const MOCK_PERMISSIONS = MOCK_ROLE_PERMISSIONS[MOCK_ROLE].join(",");
+
+/** Marks a token as one this file issued. A real token has a real signature here. */
+const MOCK_SIGNATURE = "mock-signature-not-verified-by-the-client";
 
 export const MOCK_TOKEN = [
   encodeSegment({ alg: "RS256", typ: "JWT" }),
@@ -21,8 +48,20 @@ export const MOCK_TOKEN = [
     permissions: MOCK_PERMISSIONS,
     exp: Math.floor(Date.now() / 1000) + 60 * 60 * 8,
   }),
-  "mock-signature-not-verified-by-the-client",
+  MOCK_SIGNATURE,
 ].join(".");
+
+/**
+ * True for a token this file issued whose `permissions` claim no longer matches the
+ * current VITE_MOCK_ROLE — a leftover from the previous role. Without this, changing
+ * VITE_MOCK_ROLE would appear to do nothing, because `main.tsx` seeds a token only when
+ * localStorage has none. Anything with a different signature segment is treated as a
+ * real token and is never reported stale, so it is never clobbered.
+ */
+export function isStaleFixtureToken(token: string): boolean {
+  if (token.split(".")[2] !== MOCK_SIGNATURE) return false;
+  return decodeToken(token)?.permissions !== MOCK_PERMISSIONS;
+}
 
 export const mockUser = {
   userId: 1,

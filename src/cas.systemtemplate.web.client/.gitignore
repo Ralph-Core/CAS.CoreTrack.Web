@@ -13,6 +13,10 @@ dist-ssr
 *.local
 
 .env
+# Vite loads .env.[mode] ahead of .env, so a committed .env.development would
+# silently override every documented .env setting. Keep local overrides in
+# .env.development.local (matched by *.local above) instead.
+.env.development
 !.env.example
 
 # Editor directories and files

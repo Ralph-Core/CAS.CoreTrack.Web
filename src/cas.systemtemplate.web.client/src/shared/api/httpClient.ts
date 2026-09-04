@@ -64,7 +64,17 @@ httpClient.interceptors.response.use(
  */
 export async function request<T>(config: AxiosRequestConfig): Promise<T> {
   const response = await httpClient.request<ApiResponse<T>>(config);
-  return response.data.data as T;
+  // A success envelope with no `data` would otherwise be cast to T and handed to the
+  // caller as `undefined` — the one place `strict` is defeated in the whole spine, and
+  // a crash somewhere far from its cause. Every endpoint routed through `request<T>`
+  // promises a payload; one that legitimately has none belongs in `requestVoid`.
+  if (response.data.data === undefined) {
+    throw new ApiError(
+      response.data.message || "The server returned a success response with no data.",
+      response.status,
+    );
+  }
+  return response.data.data;
 }
 
 /** For endpoints that return ApiResponse with no payload (DELETE). */

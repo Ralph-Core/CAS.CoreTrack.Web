@@ -64,7 +64,7 @@ export default function ItemsPage() {
       <ConfirmDialog
         open={pendingDelete !== undefined}
         title="Deactivate item?"
-        description={`"${pendingDelete?.name}" will no longer appear in active listings.`}
+        description={`"${pendingDelete?.name}" will be marked inactive and hidden from pickers. It stays in this table, flagged Inactive, and existing references keep it.`}
         confirmLabel="Deactivate"
         isPending={remove.isPending}
         onConfirm={confirmDelete}

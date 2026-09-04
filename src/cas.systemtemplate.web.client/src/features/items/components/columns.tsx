@@ -34,6 +34,22 @@ export function itemColumns(
       cell: ({ row }) => <Badge variant="outline">{ITEM_STATUS_LABELS[row.original.status]}</Badge>,
     },
     {
+      // Mirrors the Categories module's soft-delete indicator. Without it, deactivating
+      // an item looks like a no-op: the list endpoint returns deactivated rows too
+      // (see CONVENTIONS.md's "List endpoints return every row"), so the row stays put
+      // and only this badge shows that anything happened. Headed "Active" rather than
+      // "Status" because Items already has a domain Status column above.
+      // Absent from ITEM_SORT_KEYS on purpose: IsActive is not in the server's
+      // SortableColumns, so the column renders unsortable.
+      accessorKey: "isActive",
+      header: "Active",
+      cell: ({ row }) => (
+        <Badge variant={row.original.isActive ? "default" : "secondary"}>
+          {row.original.isActive ? "Active" : "Inactive"}
+        </Badge>
+      ),
+    },
+    {
       id: "actions",
       header: "",
       cell: ({ row }) => (

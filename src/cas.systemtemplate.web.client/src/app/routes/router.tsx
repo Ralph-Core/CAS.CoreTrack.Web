@@ -29,5 +29,10 @@ export const router = createBrowserRouter(
     },
     { path: "*", element: <div className="p-8">Page not found.</div> },
   ],
-  { basename: "/cas/systemtemplate" },
+  // Derived from vite.config.ts's `base`, not repeated here: `base` is the documented
+  // rename token, so a project generated from this template rewrites one string and the
+  // router follows. A hard-coded copy would keep pointing at the template's path and
+  // every route would 404, with no build or type error to catch it. React Router
+  // accepts BASE_URL's trailing slash.
+  { basename: import.meta.env.BASE_URL },
 );

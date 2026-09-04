@@ -49,6 +49,51 @@ Mocking is dev-only and gated behind `import.meta.env.DEV && VITE_ENABLE_MOCKS =
 "true"` in `src/main.tsx` — a production build cannot ship a fake API even if the env
 var leaks into it, because `import.meta.env.DEV` is `false` in that build.
 
+### Which env file wins
+
+Vite loads `.env.[mode]` **after** `.env`, and `.env.[mode].local` after that — later
+files win. That precedence is why this template tracks **no** `.env.development`: a
+committed one setting `VITE_ENABLE_MOCKS=true` overrides whatever you put in `.env`, so
+the "Real API" mode above and `docs/RUNTIME-ACCEPTANCE.md`'s client checklist would both
+run entirely against MSW while looking, from the terminal, exactly like a real-API run.
+
+| File | Tracked? | What it is for |
+| --- | --- | --- |
+| `.env.example` | yes | The template to copy. Never read by Vite. |
+| `.env` | no (`.gitignore`) | Your settings. This is the file both modes above mean. |
+| `.env.development.local` | no (`*.local`) | Optional local override for `npm run dev` only. Create it with `VITE_ENABLE_MOCKS=true` to get mocks out of the box without editing `.env`. |
+| `.env.development` | no — **ignored on purpose** | Do not create one. It would override `.env` for every developer, not just you. |
+
+**If your checkout predates this change**, `.env.development` may still be on disk and
+still tracked in your index. Delete it — `git rm --cached
+src/cas.systemtemplate.web.client/.env.development` and remove the file — or every
+"real API" run you do is silently a mocked one.
+
+### Mock permission roles
+
+`MOCK_TOKEN` (`src/mocks/fixtures.ts`) normally carries all eight permission strings,
+which means the client's permission-*denial* code never runs in a mocked session. Set
+`VITE_MOCK_ROLE=readonly` (in `.env.development.local` or `.env`) to seed the reduced
+fixture token instead — it carries `category.view` only:
+
+- `/categories` renders, with its New / edit / deactivate controls hidden — `<Can>`'s
+  fallback branch (`src/shared/components/common/Can.tsx`).
+- `/items` renders "You do not have permission to view this page." instead of the page —
+  `PermissionGuard`'s message branch (`src/app/routes/PermissionGuard.tsx`).
+- `POST /api/categories` answers 403 with the server's envelope
+  (`{ isSuccess: false, message: "Missing permission 'category.create'." }`), so the
+  403 path is reachable from the devtools console even though no button offers it. Add
+  `"item.view"` to `MOCK_ROLE_PERMISSIONS.readonly` if you would rather have both pages
+  render read-only.
+
+Changing `VITE_MOCK_ROLE` takes effect on the next reload: `main.tsx` replaces a stored
+fixture token whose permissions no longer match the selected role, and leaves any
+non-fixture token alone.
+
+The remaining denial path, `httpClient`'s 401 → `clearToken()` → identity redirect, has
+no mock handler by design — trigger it by putting an expired or garbage token in
+`localStorage`'s `accessToken` and reloading.
+
 ## Commands
 
 ```
@@ -78,7 +123,7 @@ hand-written file, not the other way around.
 ```
 src/
   app/
-    layouts/       AuthLayout, DashboardLayout, Header, Sidebar
+    layouts/        DashboardLayout, Header, Sidebar
     providers/      AppProviders, AuthProvider, MenuProvider, QueryProvider
     routes/         AuthGuard, PermissionGuard, router, routes.config
   features/
@@ -92,7 +137,7 @@ src/
       ui/             shadcn CLI output — generated, not authored (see below)
     config/         API base URLs and routes
     hooks/          useDataTable, useDebounce, useDisclosure, usePermission
-    lib/            cn, jwt, storage
+    lib/            cn, jwt, storage, applyServerErrors
     types/          api.types.ts (hand-written) / api.generated.ts (generated)
 ```
 
@@ -110,10 +155,13 @@ adapt. A module is seven files:
    hooks with cache invalidation already wired.
 4. **`schema.ts`** — a `yup` schema mirroring the server's FluentValidation rules, for
    immediate feedback only (the server validates regardless).
-5. **`components/columns.tsx`** + **`components/<Entity>FormDialog.tsx`** — table
-   columns and the create/edit dialog, built from `<DataTable>`, `<FormDialog>`, and the
-   field components in `shared/components/common/fields/`.
-6. **`pages/<Entity>Page.tsx`** — composes `PageHeader` + `DataTable` + the form dialog
+5. **`components/columns.tsx`** — the table's `ColumnDef` list, including the
+   Active/Inactive badge that makes a soft delete visible (both reference modules have
+   one; a module without it looks like deactivating does nothing).
+6. **`components/<Entity>FormDialog.tsx`** — the create/edit dialog, built from
+   `<FormDialog>` and the field components in `shared/components/common/fields/`, with
+   `applyServerErrors` for the server's 400 path.
+7. **`pages/<Entity>Page.tsx`** — composes `PageHeader` + `DataTable` + the form dialog
    + `ConfirmDialog`. Keep it under 100 lines; if it grows past that, the extra logic
    belongs in `components/` or a hook, not the page.
 
@@ -151,11 +199,41 @@ point at real, already-existing directories and are harmless, but nobody deliber
 chose them for this project. Worth knowing before a future `shadcn add` writes a
 generated hook into `shared/hooks/` unprompted.
 
-`next-themes` is a dependency here only because the shadcn-generated `sonner.tsx` toast
-component imports its `useTheme`. There is no `<ThemeProvider>` in this template — it
-was dropped as YAGNI since nothing reads a theme — so `useTheme` falls back to
-`"system"`, which is correct behaviour for toasts but leaves `next-themes` an unused
-dependency until a future module adds an actual theme toggle.
+### The generated set is a starter palette
+
+`card.tsx`, `checkbox.tsx`, and `dropdown-menu.tsx` are generated but imported by
+nothing. That is deliberate: they are the pieces a first real module reaches for
+soonest (a summary card, a bulk-select column, a row action menu), and having them
+already generated and already matching `components.json`'s style keeps the first
+module's diff about the module. **Do not delete them as dead code.** Everything else
+under `ui/` is in use. When you need one that is not here, add it on demand:
+`npx shadcn@3.8.5 add <component>`.
+
+There is no `<ThemeProvider>` and no `sonner.tsx` wrapper: `AppProviders.tsx` renders
+`<Toaster>` from the `sonner` package directly, so the generated wrapper — and the
+`next-themes` dependency it was the only importer of — were both removed. If a future
+module adds a real theme toggle, regenerate the wrapper then.
+
+## Deliberately unused
+
+A template carries a little slack that a product does not. These are known-unused and
+are not oversights — a `depcheck` or "remove dead exports" sweep that deletes them is
+removing something the next module was meant to find already there.
+
+- **`zustand` and `date-fns`** are on the project's dependency baseline but imported by
+  nothing yet. Both reference modules keep all their state in TanStack Query and
+  component `useState`, and neither formats a date beyond echoing the server's string —
+  so neither dependency has found its first caller. They stay because the baseline is
+  what generated projects inherit, and adding a store or a date format later should not
+  be a dependency decision.
+- **`useDataTable`'s `onPageSizeChange`** (`src/shared/hooks/useDataTable.ts`) is
+  returned but unused: `DataTable` currently renders a fixed page size. It is the hook's
+  API surface, not the reference module's.
+- **`usePermission`'s `hasAny`** (`src/shared/hooks/usePermission.ts`) is likewise
+  exported but uncalled — both reference modules gate on exactly one permission at a
+  time. A screen reachable by either of two permissions is the case it exists for.
+- **`card.tsx`, `checkbox.tsx`, `dropdown-menu.tsx`** under
+  `src/shared/components/ui/` — see "The generated set is a starter palette" above.
 
 ## Testing
 

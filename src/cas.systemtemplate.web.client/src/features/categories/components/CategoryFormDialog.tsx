@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { FormDialog } from "@shared/components/common/FormDialog";
 import { TextAreaField, TextField } from "@shared/components/common/fields";
 import { ApiError } from "@shared/api/httpClient";
+import { applyServerErrors } from "@shared/lib/applyServerErrors";
 import { categoryQueries } from "@features/categories/queries";
 import { categoryDefaults, categorySchema, type CategoryFormValues } from "@features/categories/schema";
 import type { CategoryDto } from "@features/categories/types";
@@ -38,28 +39,14 @@ export function CategoryFormDialog({ open, category, onClose }: CategoryFormDial
         await update.mutateAsync({ id: category.id, payload: values });
         toast.success("Category updated.");
       } else {
-        await create.mutateAsync({ name: values.name, description: values.description });
+        // isActive is an update-only field; the server sets it to true on create.
+        const { isActive: _ignored, ...payload } = values;
+        await create.mutateAsync(payload);
         toast.success("Category created.");
       }
       onClose();
     } catch (error) {
-      // Map the server's field-keyed 400 back onto the form; anything else is a toast.
-      if (error instanceof ApiError && error.isValidation) {
-        const schemaFields = new Set(Object.keys(categorySchema.fields));
-        const unmapped: string[] = [];
-        Object.entries(error.errors ?? {}).forEach(([field, messages]) => {
-          const bridged = field.charAt(0).toLowerCase() + field.slice(1);
-          // A key the form has no field for (model-level error, or a mismatch) must still
-          // reach the user — silently dropping it leaves the dialog open with no explanation.
-          if (schemaFields.has(bridged)) {
-            form.setError(bridged as keyof CategoryFormValues, { message: messages[0] });
-          } else {
-            unmapped.push(...messages);
-          }
-        });
-        if (unmapped.length > 0) toast.error(unmapped.join(" "));
-        return;
-      }
+      if (applyServerErrors(form, Object.keys(categorySchema.fields), error)) return;
       toast.error(error instanceof ApiError ? error.message : "Something went wrong.");
     }
   }

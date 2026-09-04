@@ -330,10 +330,25 @@ restate the same rules as `CreateCategoryRequestValidator` /
 same numeric bounds. The server validates every request regardless of what the client
 checked; `yup` exists only to give a user immediate feedback without a round trip. When
 the server rejects a request anyway (a 400 with field-keyed errors, or a race the
-client-side check could not see), `CategoryFormDialog.tsx` / `ItemFormDialog.tsx` map
-each server error back onto the matching form field via `form.setError`, and toast
-anything that does not map to a field the form has. Never treat a passing client-side
-schema as a reason to skip handling that 400 path.
+client-side check could not see), both dialogs hand the error to `applyServerErrors`
+(`src/shared/lib/applyServerErrors.ts`), which maps each server error back onto the
+matching form field via `form.setError` and toasts anything that does not map to a
+field the form has. That helper is shared rather than copied per feature for the same
+reason `FormDialog` is: it is the single place the PascalCase-to-camelCase bridge and
+the unmapped-key fallback are decided, so a new module cannot get either subtly wrong
+by re-deriving them. A dialog's whole error path is one call plus a fallback toast.
+Never treat a passing client-side schema as a reason to skip handling that 400 path.
+
+### The soft-delete indicator is part of a module, not a decoration
+
+Both reference modules' `columns.tsx` carry an `isActive` Active/Inactive badge, and
+both `ConfirmDialog`s say the row will be *deactivated and hidden from pickers* rather
+than that it disappears. This follows directly from the backend rules above: soft delete
+sets `IsActive = false` and list endpoints return every row, so after a "delete" the row
+is still there. Without the badge the operation looks like a no-op and the user clicks
+it again; with confirm copy promising the row will vanish, the UI is simply lying about
+what the server does. Rule: **a module whose entity has `IsActive` shows it in the table
+and says "deactivate" in the confirmation.**
 
 ### Mocks are development-only
 
@@ -344,3 +359,25 @@ build cannot ship a fake API even if that env var leaks into it. The mocked run 
 useful for developing UI in isolation, but it verifies composition and wiring only —
 never the real contract; only `docs/RUNTIME-ACCEPTANCE.md`'s "Client" section, run
 against the real .NET API, verifies the contract itself.
+
+`VITE_MOCK_ROLE=readonly` swaps the seeded fixture token for one carrying
+`category.view` only, so `<Can>`'s fallback and `PermissionGuard`'s message branch
+actually render under mocks; see the client README's "Mock permission roles".
+
+**Where the mocks are more permissive than the server.** `src/mocks/handlers.ts` gets
+every *shape* right — the `ApiResponse` envelope, the `DataTableResponse` counts, the
+field-keyed 400 — but three error branches the server does enforce are unreachable
+under it, so a mocked run cannot prove the client handles them:
+
+- **Category update does not check for a duplicate name.** `CategoryService.UpdateAsync`
+  409s when another *active* row already has the name; the mock accepts it.
+- **Item update does not require an active category.** `ItemService.UpdateAsync` runs
+  `EnsureCategoryExistsAsync` on update as well as create and 409s; the mock's `PUT
+  /api/items/:id` looks the category up without an `IsActive` filter and never rejects.
+- **Category delete never 404s.** The mock maps over its array, so deleting an id that
+  does not exist succeeds silently; the server throws `NotFoundException`.
+
+The create paths for both resources *do* mock their 409s, so the conflict shape itself
+is exercised. Do not read the gaps above as "the mocks are wrong" — read them as the
+reason `RUNTIME-ACCEPTANCE.md`'s client section exists, and do not assume mock parity is
+total when adding a branch that depends on one of them.
