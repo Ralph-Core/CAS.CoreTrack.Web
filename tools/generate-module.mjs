@@ -69,6 +69,7 @@ function render(text) {
     .split("__entities__").join(names.entities)
     .split("__Entity__").join(names.Entity)
     .split("__entity__").join(names.entity)
+    .split("__ENTITY_UPPER__").join(names.entityUpperSnake)
     .split("__permission__").join(names.permissionPrefix)
     .split("__route__").join(names.route);
 }

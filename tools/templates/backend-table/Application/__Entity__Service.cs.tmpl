@@ -1,0 +1,109 @@
+using CAS.SystemTemplate.Application.Common.Exceptions;
+using CAS.SystemTemplate.Application.Common.Interfaces;
+using CAS.SystemTemplate.Application.Common.Models;
+using CAS.SystemTemplate.Domain.Entities.CurrentApplication.Tables;
+using Mapster;
+
+namespace CAS.SystemTemplate.Application.Features.__Entities__;
+
+public sealed class __Entity__Service(
+	IUnitOfWork unitOfWork,
+	IQueryExecutor executor,
+	IDataTableBuilder dataTable) : I__Entity__Service
+{
+	private IGenericRepository<__Entity__> Repository => unitOfWork.Repository<__Entity__>();
+
+	/// <summary>Server-owned. These names reach Dynamic LINQ, so they never come from the client.
+	/// SearchableColumns may name string columns only — see docs/CONVENTIONS.md.</summary>
+	private static readonly DataTableOptions TableOptions = new()
+	{
+		DefaultSortColumn = "Name",
+		SortableColumns = ["Name", "IsActive", "CreatedAt"],
+		SearchableColumns = ["Name", "Description"]
+	};
+
+	public async Task<ApiResponse<DataTableResponse<__Entity__Dto>>> GetTableAsync(
+		DataTableRequest request, CancellationToken ct = default)
+	{
+		var result = await dataTable.BuildAsync<__Entity__, __Entity__Dto>(
+			Repository.Query(), request, TableOptions, ct);
+
+		return ApiResponses.Ok(result);
+	}
+
+	public async Task<ApiResponse<__Entity__Dto>> GetByIdAsync(int id, CancellationToken ct = default)
+	{
+		var data = await executor.FirstOrDefaultAsync(
+			Repository.Query().Where(e => e.Id == id).ProjectToType<__Entity__Dto>(), ct)
+			?? throw NotFoundException.For(nameof(__Entity__), id);
+
+		return ApiResponses.Ok(data);
+	}
+
+	public async Task<ApiResponse<List<DropDownDto>>> GetDropDownAsync(CancellationToken ct = default)
+	{
+		var data = await executor.ToListAsync(
+			Repository.Query()
+				.Where(e => e.IsActive)
+				.OrderBy(e => e.Name)
+				.Select(e => new DropDownDto(e.Id, e.Name)), ct);
+
+		return ApiResponses.Ok(data);
+	}
+
+	public async Task<ApiResponse<__Entity__Dto>> CreateAsync(
+		Create__Entity__Request request, CancellationToken ct = default)
+	{
+		// Scoped to active rows, matching the filtered UX___entities_snake___name index, so a
+		// deactivated __entity__ does not permanently burn its name.
+		if (await Repository.ExistsAsync(e => e.Name == request.Name && e.IsActive, ct))
+			throw new ConflictException($"A __entity__ named '{request.Name}' already exists.");
+
+		var entity = new __Entity__
+		{
+			Name = request.Name,
+			Description = request.Description,
+			IsActive = true
+		};
+
+		// CreatedAt/CreatedBy are stamped by AuditableEntityInterceptor.
+		await Repository.AddAsync(entity, ct);
+		await unitOfWork.SaveChangesAsync(ct);
+
+		return ApiResponses.Ok(entity.Adapt<__Entity__Dto>(), "__Entity__ created.");
+	}
+
+	public async Task<ApiResponse<__Entity__Dto>> UpdateAsync(
+		int id, Update__Entity__Request request, CancellationToken ct = default)
+	{
+		var entity = await Repository.GetByIdAsync(id, ct)
+			?? throw NotFoundException.For(nameof(__Entity__), id);
+
+		// Scoped to active rows, matching the filtered UX___entities_snake___name index.
+		if (await Repository.ExistsAsync(e => e.Name == request.Name && e.Id != id && e.IsActive, ct))
+			throw new ConflictException($"A __entity__ named '{request.Name}' already exists.");
+
+		entity.Name = request.Name;
+		entity.Description = request.Description;
+		entity.IsActive = request.IsActive;
+
+		Repository.Update(entity);
+		await unitOfWork.SaveChangesAsync(ct);
+
+		return ApiResponses.Ok(entity.Adapt<__Entity__Dto>(), "__Entity__ updated.");
+	}
+
+	public async Task<ApiResponse> DeleteAsync(int id, CancellationToken ct = default)
+	{
+		var entity = await Repository.GetByIdAsync(id, ct)
+			?? throw NotFoundException.For(nameof(__Entity__), id);
+
+		// Soft delete: rows may be referenced by other records.
+		entity.IsActive = false;
+
+		Repository.Update(entity);
+		await unitOfWork.SaveChangesAsync(ct);
+
+		return ApiResponses.Ok("__Entity__ deactivated.");
+	}
+}

@@ -68,6 +68,7 @@ export function deriveNames(input, pluralOverride) {
     Entities,                                // Invoices
     entities: lowerFirst(Entities),          // invoices
     entitiesSnake: toSnake(Entities),        // invoices
+    entityUpperSnake: toSnake(Entity).toUpperCase(), // INVOICE
     route: `/${lowerFirst(Entities)}`,       // /invoices
     permissionPrefix: lowerFirst(Entity),    // invoice
   });

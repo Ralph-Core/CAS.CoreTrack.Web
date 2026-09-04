@@ -24,6 +24,7 @@ check("entity", invoice.entity, "invoice");
 check("Entities", invoice.Entities, "Invoices");
 check("entities", invoice.entities, "invoices");
 check("entitiesSnake", invoice.entitiesSnake, "invoices");
+check("entityUpperSnake", invoice.entityUpperSnake, "INVOICE");
 check("route", invoice.route, "/invoices");
 check("permissionPrefix", invoice.permissionPrefix, "invoice");
 

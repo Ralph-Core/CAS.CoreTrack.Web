@@ -1,0 +1,55 @@
+import type { ColumnDef } from "@tanstack/react-table";
+import { Pencil, Trash2 } from "lucide-react";
+import { Badge } from "@shared/components/ui/badge";
+import { Button } from "@shared/components/ui/button";
+import { Can } from "@shared/components/common/Can";
+import type { __Entity__Dto } from "@features/__entities__/types";
+
+/** Maps a column id to the server's SortableColumns entry. A column absent from
+ *  this map renders unsortable by design — the server rejects unknown sort
+ *  columns and falls back silently, so a control that did nothing would be worse. */
+export const __ENTITY_UPPER___SORT_KEYS: Record<string, string> = {
+  name: "Name",
+  isActive: "IsActive",
+};
+
+export function __entity__Columns(
+  onEdit: (__entity__: __Entity__Dto) => void,
+  onDelete: (__entity__: __Entity__Dto) => void,
+): ColumnDef<__Entity__Dto, unknown>[] {
+  return [
+    { accessorKey: "name", header: "Name" },
+    {
+      accessorKey: "description",
+      header: "Description",
+      cell: ({ row }) => row.original.description ?? <span className="text-muted-foreground">—</span>,
+    },
+    {
+      accessorKey: "isActive",
+      header: "Status",
+      cell: ({ row }) => (
+        <Badge variant={row.original.isActive ? "default" : "secondary"}>
+          {row.original.isActive ? "Active" : "Inactive"}
+        </Badge>
+      ),
+    },
+    {
+      id: "actions",
+      header: "",
+      cell: ({ row }) => (
+        <div className="flex justify-end gap-1">
+          <Can permission="__permission__.edit">
+            <Button variant="ghost" size="icon" onClick={() => onEdit(row.original)} aria-label="Edit">
+              <Pencil className="h-4 w-4" />
+            </Button>
+          </Can>
+          <Can permission="__permission__.delete">
+            <Button variant="ghost" size="icon" onClick={() => onDelete(row.original)} aria-label="Deactivate">
+              <Trash2 className="h-4 w-4" />
+            </Button>
+          </Can>
+        </div>
+      ),
+    },
+  ];
+}

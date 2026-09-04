@@ -1,0 +1,14 @@
+using CAS.SystemTemplate.Application.Common.Models;
+
+namespace CAS.SystemTemplate.Application.Features.__Entities__;
+
+public interface I__Entity__Service
+{
+	Task<ApiResponse<DataTableResponse<__Entity__Dto>>> GetTableAsync(
+		DataTableRequest request, CancellationToken ct = default);
+	Task<ApiResponse<__Entity__Dto>> GetByIdAsync(int id, CancellationToken ct = default);
+	Task<ApiResponse<List<DropDownDto>>> GetDropDownAsync(CancellationToken ct = default);
+	Task<ApiResponse<__Entity__Dto>> CreateAsync(Create__Entity__Request request, CancellationToken ct = default);
+	Task<ApiResponse<__Entity__Dto>> UpdateAsync(int id, Update__Entity__Request request, CancellationToken ct = default);
+	Task<ApiResponse> DeleteAsync(int id, CancellationToken ct = default);
+}
