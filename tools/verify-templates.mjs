@@ -28,6 +28,7 @@ import { execFileSync, execSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { deriveNames } from "./lib/naming.mjs";
 
 const toolsDir = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(toolsDir, "..");
@@ -48,8 +49,16 @@ function runNpm(args, cwd) {
 // A probe name that cannot collide with a real or plausible module, and is
 // not one of the reserved reference modules (Category, Item) that
 // remove-module.mjs refuses to delete by name.
+//
+// naming.mjs is the single source of truth for every derived form of this
+// name - no other script may derive names by hand, generate-module.mjs and
+// remove-module.mjs both call deriveNames() rather than, say, lowercasing a
+// literal. This script follows the same rule: names.entities below is
+// "templateProbes" (camelCase, capital P), not "templateprobes" - getting
+// that wrong only fails loudly on a case-sensitive filesystem, since NTFS
+// resolves the wrong-cased path anyway.
 const PROBE = "TemplateProbe";
-const probes = "templateprobes";
+const names = deriveNames(PROBE);
 
 let failures = 0;
 function check(label, condition, detail = "") {
@@ -80,7 +89,7 @@ if (run("git", ["status", "--porcelain"]).trim() !== "") {
  * remove-module.mjs deliberately never deletes a generated seed script (a
  * numbered db/seed/NNN_*.sql may already have run against a real database,
  * so only a human who knows that database's state should remove it) - the
- * leftover db/seed/NNN_templateprobes.sql, via `git clean` on the seed
+ * leftover db/seed/NNN_templateProbes.sql, via `git clean` on the seed
  * directory. remove-module.mjs is best-effort here (it can itself fail, e.g.
  * if generate-module.mjs never got far enough to write anything); the git
  * reset that follows is the real guarantee and is what makes this function
@@ -133,27 +142,45 @@ function verifyShape(withTable) {
 
     // Conventions a compiler cannot see.
     const controller = readFileSync(
-      path.join(root, `src/CAS.SystemTemplate.Web.Server/Controllers/${PROBE}sController.cs`),
+      path.join(root, `src/CAS.SystemTemplate.Web.Server/Controllers/${names.Entities}Controller.cs`),
       "utf8",
     );
     check(`[${shape}] controller has no try/catch`, !/\btry\b/.test(controller));
-    check(`[${shape}] controller declares permissions`, controller.includes(`HasPermission("templateProbe.view")`));
+
+    // All four CRUD verbs, not just "view": that attribute alone appearing
+    // once would let a regression that strips [HasPermission] from Create,
+    // Update or Delete pass silently under a single check labeled
+    // "declares permissions".
+    const permissionVerbs = ["view", "create", "edit", "delete"];
+    const missingPermissions = permissionVerbs.filter(
+      (verb) => !controller.includes(`HasPermission("${names.permissionPrefix}.${verb}")`),
+    );
+    check(
+      `[${shape}] controller declares view/create/edit/delete permissions`,
+      missingPermissions.length === 0,
+      missingPermissions.length > 0
+        ? `missing HasPermission for: ${missingPermissions.map((v) => `${names.permissionPrefix}.${v}`).join(", ")}`
+        : "",
+    );
 
     const service = readFileSync(
-      path.join(root, `src/CAS.SystemTemplate.Application/Features/${PROBE}s/${PROBE}Service.cs`),
+      path.join(root, `src/CAS.SystemTemplate.Application/Features/${names.Entities}/${names.Entity}Service.cs`),
       "utf8",
     );
     check(`[${shape}] service uses the generic repository`, service.includes("unitOfWork.Repository<"));
     check(`[${shape}] service sets no timestamps`, !/CreatedAt\s*=|UpdatedAt\s*=/.test(service));
     check(`[${shape}] service uses no direct clock`, !/DateTime\.(Now|UtcNow)/.test(service));
 
-    const api = readFileSync(path.join(client, `src/features/${probes}/api.ts`), "utf8");
+    const api = readFileSync(path.join(client, `src/features/${names.entities}/api.ts`), "utf8");
     check(`[${shape}] client api uses the factory`, api.includes("createCrudApi<"));
 
-    const queries = readFileSync(path.join(client, `src/features/${probes}/queries.ts`), "utf8");
+    const queries = readFileSync(path.join(client, `src/features/${names.entities}/queries.ts`), "utf8");
     check(`[${shape}] client queries use the factory`, queries.includes("createCrudQueries<"));
 
-    const page = readFileSync(path.join(client, `src/features/${probes}/pages/${PROBE}sPage.tsx`), "utf8");
+    const page = readFileSync(
+      path.join(client, `src/features/${names.entities}/pages/${names.Entities}Page.tsx`),
+      "utf8",
+    );
     const lineCount = page.split("\n").length;
     check(`[${shape}] page is ${lineCount} lines (<= 100)`, lineCount <= 100);
     check(`[${shape}] page does not unwrap the envelope`, !page.includes("data.data"));
@@ -161,7 +188,7 @@ function verifyShape(withTable) {
     const configuration = readFileSync(
       path.join(
         root,
-        `src/CAS.SystemTemplate.Infrastructure/Persistence/Configurations/CurrentApplication/Tables/${PROBE}Configuration.cs`,
+        `src/CAS.SystemTemplate.Infrastructure/Persistence/Configurations/CurrentApplication/Tables/${names.Entity}Configuration.cs`,
       ),
       "utf8",
     );
