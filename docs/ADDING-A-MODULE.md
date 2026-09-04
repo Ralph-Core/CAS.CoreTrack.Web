@@ -1,0 +1,242 @@
+# Adding a module
+
+This is the walkthrough for adding a feature to a project built from this template —
+a new database table with a full CRUD screen behind it. Read `docs/CONVENTIONS.md`
+first if you have not: this generator produces code that follows those rules, and
+the rest of this document assumes you know why they exist.
+
+## The one command
+
+```powershell
+node tools/generate-module.mjs Invoice
+```
+
+`<Entity>` is PascalCase, singular, no spaces or punctuation (`Invoice`, not
+`invoice` or `Sales Invoice`). This writes 14 files across all four backend layers
+and the client, patches the two client router files, and emits one SQL script. Also
+available from the client directory as `npm run create:module -- Invoice` (it forwards
+its arguments to the same script — note the `--` before the entity name).
+
+Two flags:
+
+- **`--plural=<Plural>`** — for an irregular plural the built-in pluraliser gets
+  wrong, or where the plural equals the singular and the generator would otherwise
+  refuse (an "uncountable" name like `Equipment`). `pluralize()`
+  (`tools/lib/naming.mjs`) only handles `-y` → `-ies`, sibilant → `-es`, and the
+  default `-s` — anything else needs the override:
+
+  ```powershell
+  node tools/generate-module.mjs Person --plural=People
+  ```
+
+- **`--table`** — see "Which shape: default or `--table`" below.
+
+  ```powershell
+  node tools/generate-module.mjs Shipment --table
+  ```
+
+### Naming: PascalCase in, camelCase route, snake_case table
+
+A multi-word entity name is derived consistently but **not identically** across
+layers. For `PurchaseOrder`:
+
+| What | Value |
+| --- | --- |
+| C# class / files | `PurchaseOrder`, `PurchaseOrderService`, … |
+| Client feature folder | `src/features/purchaseOrders/` (camelCase) |
+| Route | `/purchaseOrders` (camelCase) |
+| Permission prefix | `purchaseOrder.*` (camelCase singular) |
+| SQL table name | `purchase_orders` (snake_case, set in `PurchaseOrderConfiguration.cs`) |
+| Generated seed filename | `db/seed/NNN_purchaseOrders.sql` (camelCase — the *filename*, not the table it creates) |
+
+The table itself is always snake_case (`purchase_orders`), regardless of what the
+route or folder look like. Do not assume the seed filename tells you the table
+name — open the file if you need it.
+
+## What the 14 files are
+
+Backend, one file per layer plus a controller:
+
+| File | Layer |
+| --- | --- |
+| `src/CAS.SystemTemplate.Domain/Entities/CurrentApplication/Tables/<Entity>.cs` | Domain — the entity |
+| `src/CAS.SystemTemplate.Infrastructure/Persistence/Configurations/CurrentApplication/Tables/<Entity>Configuration.cs` | Infrastructure — `IEntityTypeConfiguration<T>`, table/column names, the filtered unique index |
+| `src/CAS.SystemTemplate.Application/Features/<Entities>/<Entity>Dtos.cs` | Application — `<Entity>Dto`, `Create<Entity>Request`, `Update<Entity>Request` |
+| `src/CAS.SystemTemplate.Application/Features/<Entities>/<Entity>Validators.cs` | Application — FluentValidation for the two requests |
+| `src/CAS.SystemTemplate.Application/Features/<Entities>/I<Entity>Service.cs` | Application — the service interface |
+| `src/CAS.SystemTemplate.Application/Features/<Entities>/<Entity>Service.cs` | Application — the service implementation |
+| `src/CAS.SystemTemplate.Web.Server/Controllers/<Entities>Controller.cs` | Web.Server — the controller, one `[HasPermission]` per action |
+
+Client, all under `src/features/<entities>/` (camelCase folder):
+
+| File | Purpose |
+| --- | --- |
+| `types.ts` | DTO and request shapes, hand-written to match the server |
+| `api.ts` | one line: `createCrudApi<TDto, TCreate, TUpdate>("<entities>")` |
+| `queries.ts` | one line: `createCrudQueries("<entities>", api)` — typed TanStack Query hooks with cache invalidation wired |
+| `schema.ts` | `yup` schema mirroring the server's FluentValidation rules |
+| `components/columns.tsx` | the table's `ColumnDef` list, including the Active/Inactive badge |
+| `components/<Entity>FormDialog.tsx` | the create/edit dialog |
+| `pages/<Entities>Page.tsx` | composes `PageHeader` + `DataTable` + the form dialog + `ConfirmDialog`, kept to 100 lines or fewer |
+
+Plus one SQL script, **not** one of the 14: `db/seed/NNN_<entities>.sql`, numbered
+one past the highest existing `db/seed/NNN_*.sql` file.
+
+The generator also patches two files it does not create: it adds a `ROUTES` entry
+to `src/app/routes/routes.config.tsx` and a permission-guarded route to
+`src/app/routes/router.tsx`.
+
+## Which shape: default or `--table`
+
+The default shape fetches the whole list once (`GetAllAsync`) and filters it in the
+browser — this is what `Categories` does. Reach for `--table` when the list needs
+server-side paging, sorting, or search instead — what `Items` does: the service
+exposes `GetTableAsync(DataTableRequest)`, backed by a `DataTableOptions` with
+`SortableColumns`/`SearchableColumns`, and the client page uses `useDataTable` with
+a `sortKeyFor` map. Choose `--table` when you expect enough rows that shipping the
+full list to the browser stops being reasonable, or when you already know the list
+needs a search box; choose the default otherwise — it's less code and no less
+correct for a short list.
+
+Both shapes write the same 14 file paths, just from different templates
+(`tools/templates/backend` / `tools/templates/client` vs.
+`tools/templates/backend-table` / `tools/templates/client-table`); `remove-module.mjs`
+does not need to know which shape you generated.
+
+### `SearchableColumns` may name string columns only
+
+If you generated with `--table`, look at the `TableOptions` in
+`<Entity>Service.cs`:
+
+```csharp
+private static readonly DataTableOptions TableOptions = new()
+{
+	DefaultSortColumn = "Name",
+	SortableColumns = ["Name", "IsActive", "CreatedAt"],
+	SearchableColumns = ["Name", "Description"]
+};
+```
+
+`SortableColumns` can name any column — `OrderBy` translates non-string members
+fine. `SearchableColumns` cannot: `ApplySearch` emits
+`{col} != null and {col}.Contains(@0)` with no `.ToString()` call, and EF Core
+throws **at query-translation time, not at compile time**, the first time someone
+actually searches a numeric, boolean, or enum column added there. `IsActive` is
+sortable above but deliberately absent from `SearchableColumns` for exactly this
+reason. If you add a field and want it searchable, confirm its CLR type is
+`string` before adding it to that list — see `docs/CONVENTIONS.md`'s
+"`DataTableOptions.SearchableColumns` may name string columns only".
+
+## What the generator does not do
+
+Three things a first-time user gets stuck on, because each one *looks* like it
+should have been automatic:
+
+1. **The generated SQL is not run for you.** `db/seed/NNN_<entities>.sql` is
+   written to disk only. Run it yourself against the **client/tenant application
+   database** (see the root README's "Database setup") before the module's
+   endpoints have a table to read or write:
+
+   ```powershell
+   sqlcmd -S <server> -d <database> -i db/seed/NNN_<entities>.sql
+   ```
+
+2. **No permission is issued by generating the module.** `[HasPermission("<entity>.view")]`
+   (and `.create`/`.edit`/`.delete`) checks the `permissions` claim of the bearer
+   token, which comes from the identity server — never from anything in this
+   repository or its database. **Until someone with access to the identity server
+   issues `<entity>.view`/`.create`/`.edit`/`.delete` for the relevant role and the
+   user re-authenticates, every one of this module's endpoints answers 403,
+   regardless of what the database contains or what `user_access` says.** There is
+   no seed step that fixes this — see the root README's "Where permission strings
+   come from" and `docs/CONVENTIONS.md`'s "Permissions are `<module>.<action>`".
+
+3. **No DI registration is written, and none is needed.** `AddApplication()`
+   discovers every `Features/*Service` with a matching `I<Name>Service` by
+   convention and registers it — there is no line to add, and no file to open for
+   this step. If you go looking for where the new service gets registered, this is
+   why you will not find one: the generator does not skip writing it, there simply
+   isn't one to write.
+
+The generator's own closing output restates the first two as a numbered "Next"
+list; treat it as the checklist, not just a log line.
+
+## Adding a field
+
+The generator produces exactly three fields: `Name` (`string`, required, max 150),
+`Description` (`string?`, optional, max 500), `IsActive` (`bool`). It does not
+accept a field list — a generator that guesses at an entity's shape produces code
+you would have to delete, so anything beyond those three is a manual edit you make
+after generating. Make the edit in this order, and each step explains why it comes
+before the next:
+
+1. **Entity** (`src/CAS.SystemTemplate.Domain/Entities/CurrentApplication/Tables/<Entity>.cs`)
+   — add the property. Nothing downstream can reference a field that doesn't exist
+   here yet.
+2. **Configuration** (`.../Infrastructure/Persistence/Configurations/.../<Entity>Configuration.cs`)
+   — map it: `builder.Property(e => e.NewField).HasColumnName("new_field")…`, plus
+   `HasMaxLength`/`IsRequired` as needed. The entity has no persistence attributes
+   (see `docs/CONVENTIONS.md`'s snake_case rule), so until this step EF does not
+   know the column exists, and nothing after this step will compile or query
+   correctly without it.
+3. **DTO** (`<Entity>Dtos.cs`) — add the field to `<Entity>Dto` and to
+   `Create<Entity>Request`/`Update<Entity>Request` as appropriate. The service and
+   controller already move whole DTOs and requests around; they need the field on
+   the type before they can carry it.
+4. **Validator** (`<Entity>Validators.cs`) — add a `RuleFor` for the new field on
+   whichever request(s) carry it. This is server-side and authoritative — it runs
+   whether or not the client bothered to check anything.
+5. **Schema** (`src/features/<entities>/schema.ts`) — mirror the same rule in the
+   `yup` schema. This is for immediate feedback only; it is never trusted on its
+   own (see `docs/CONVENTIONS.md`'s "Client validation mirrors the server's
+   validators and is never trusted").
+6. **Form field** (`components/<Entity>FormDialog.tsx`) — add the input, wired to
+   the schema field added in the previous step. The schema has to exist first or
+   there is nothing for the field to validate against.
+7. **Column** (`components/columns.tsx`) — add it to the table if it should be
+   visible in the list. This is last because it is the one step with no
+   correctness dependency on anything else — the module works end-to-end without
+   it, it is purely "can the user see it in the grid."
+
+If you generated with `--table` and the new field should be sortable or
+searchable, also add it to `SortableColumns`/`SearchableColumns` in the service's
+`TableOptions` — see "`SearchableColumns` may name string columns only" above
+before adding it there.
+
+Remember the corresponding SQL: add the column to `db/seed/NNN_<entities>.sql`
+yourself (or write a follow-up migration/script, per your project's own
+convention) before step 2 will have anything to query against in a real database.
+
+## Removing a module
+
+```powershell
+node tools/remove-module.mjs Invoice
+```
+
+Prompts for confirmation (type the entity name to confirm) unless you pass
+`--force`; when stdin is not a TTY (a script, CI, a non-interactive terminal) it
+refuses outright rather than hanging, and tells you to pass `--force`. Deletes the
+same 14 files `generate-module.mjs` wrote and un-patches `routes.config.tsx` and
+`router.tsx`.
+
+It deliberately does **not** delete the generated seed SQL
+(`db/seed/NNN_<entities>.sql`): that script may already have run against a real
+database, and deleting the file would not undo the table it created — it would
+just make the numbering lie about what has and hasn't been applied. If you are
+removing a module that was never deployed, delete that file yourself.
+
+`Category` and `Item` cannot be removed by this script — they are the reference
+modules every template file was derived from — the script refuses with an
+explanation if you try.
+
+## Verifying the templates still work
+
+`node tools/verify-templates.mjs` generates a throwaway probe module in both
+shapes, builds the backend and type-checks the client with it present, asserts a
+set of conventions a compiler can't see (no `try`/`catch` in the controller, all
+four `[HasPermission]` verbs present, no hand-set timestamps, the client uses the
+CRUD factories, the page stays within 100 lines, and more), then removes the probe
+and confirms the tree is clean again. Run it after changing anything the templates
+depend on — `createCrudApi`, `IQueryExecutor`, `DataTableOptions`, `AddApplication`'s
+discovery convention, etc. — because that is exactly the drift this script exists
+to catch; see `docs/CONVENTIONS.md`'s "Generated modules" section.

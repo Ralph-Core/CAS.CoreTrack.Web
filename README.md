@@ -15,9 +15,13 @@ src/
 db/
   seed/                               idempotent SQL, see "Database setup" below
 docs/
+  ADDING-A-MODULE.md                  walkthrough for scaffolding a new module
   ARCHITECTURE.md                     reference graph, startup sequence, request lifecycle
   CONVENTIONS.md                      the rules every module in this template follows
   RUNTIME-ACCEPTANCE.md               manual verification checklist for a real environment
+tools/
+  init-project.mjs, generate-module.mjs, remove-module.mjs, verify-templates.mjs
+  templates/                          source of truth for a generated module's shape
 ```
 
 ## Reference graph
@@ -34,6 +38,52 @@ Domain  -->  (nothing)
 `Domain` has zero project references and zero package references — this is enforced,
 not incidental. `Application` never references Entity Framework. See
 `docs/ARCHITECTURE.md` for what each project may and may not do, and why.
+
+## Creating a new system from this template
+
+This repository is the template, not a project — turn it into one, once, from the
+repository root:
+
+```powershell
+node tools/init-project.mjs CAS.Payroll.Web
+```
+
+This rewrites every occurrence of the template's name (`CAS.SystemTemplate`, the API
+title, the client's npm package name, `cas.systemtemplate.web.client`, the
+`/cas/systemtemplate/` base path) to the equivalents derived from the name you gave it,
+renames the four backend project folders/`.csproj` files, the client folder, and the
+`.sln` file, then **deletes `docs/superpowers/` and itself** (`tools/init-project.mjs`)
+— there is no "run it twice" or "undo" beyond `git checkout .` immediately after.
+
+It refuses to run on anything but a clean working tree, and only once — it looks for
+`CAS.SystemTemplate.Web.sln` and stops if that file is already gone. Commit or stash
+first: an interruption during the content-rewrite phase is recovered with
+`git checkout .`, but an interruption during the rename phase also leaves orphaned
+(untracked) renamed copies behind, recovered with `git checkout . && git clean -fd`.
+
+It does **not** touch `launchSettings.json` ports — two projects on one machine need
+different ports and the script cannot know which are free. Change them yourself if
+they collide with something else running locally.
+
+## Tooling
+
+Four scripts under `tools/`, all run with `node`:
+
+- **`tools/init-project.mjs <Company.Product.Web>`** — one-time instantiation described
+  above. Destructive and self-deleting; do not run it a second time or against a dirty
+  tree.
+- **`tools/generate-module.mjs <Entity> [--plural=X] [--table]`** — scaffolds a new
+  CRUD module across all four backend layers and the client, plus one SQL script. Also
+  `npm run create:module` from the client directory.
+- **`tools/remove-module.mjs <Entity> [--plural=X] [--force]`** — the inverse of the
+  above; leaves the generated seed SQL in place. Also `npm run delete:module`.
+- **`tools/verify-templates.mjs`** — the anti-drift check: generates a probe module in
+  both shapes, builds and type-checks with it present, asserts template conventions,
+  then removes it and confirms a clean tree. Also `npm run verify:templates`.
+
+See `docs/ADDING-A-MODULE.md` for the full module-authoring walkthrough — the one
+command, what the 14 generated files are, what the generator does not do, and how to
+add a field beyond the generated `Name`/`Description`/`IsActive`.
 
 ## Prerequisites
 
@@ -174,6 +224,11 @@ strings follow `<module>.<action>`, and table/column names are snake_case set on
 `IEntityTypeConfiguration<T>`. `Features/Categories/` and `Features/Items/` are the
 reference implementations of every one of these rules — copy their shape, not just
 their intent.
+
+Then read `docs/ADDING-A-MODULE.md` for the actual walkthrough: run
+`node tools/generate-module.mjs <Entity>` rather than copying `Categories`/`Items` by
+hand — the generator produces exactly the shape these conventions describe, and
+`npm run verify:templates` is what keeps it that way.
 
 ## First-run verification
 

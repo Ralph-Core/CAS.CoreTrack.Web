@@ -143,9 +143,16 @@ src/
 
 ## Adding a module
 
-Copy `src/features/categories/` — it is the smaller of the two reference modules
-(client-side list rather than server-side paging) and therefore the faster template to
-adapt. A module is seven files:
+Don't copy `src/features/categories/` or `src/features/items/` by hand — run the
+generator from the repository root instead:
+
+```
+node tools/generate-module.mjs Invoice
+```
+
+(or `npm run create:module -- Invoice` from this directory). It writes the client
+side of a module as seven files under `src/features/<entities>/`, alongside the
+matching backend files and one SQL script, and patches the router:
 
 1. **`types.ts`** — the DTO and request shapes, hand-written to match the server
    (header comment explains why).
@@ -162,15 +169,19 @@ adapt. A module is seven files:
    `<FormDialog>` and the field components in `shared/components/common/fields/`, with
    `applyServerErrors` for the server's 400 path.
 7. **`pages/<Entity>Page.tsx`** — composes `PageHeader` + `DataTable` + the form dialog
-   + `ConfirmDialog`. Keep it under 100 lines; if it grows past that, the extra logic
-   belongs in `components/` or a hook, not the page.
+   + `ConfirmDialog`. Kept to 100 lines or fewer; if it grows past that, the extra
+   logic belongs in `components/` or a hook, not the page.
 
-If the list needs server-side paging/sorting/search instead of a client-side filter,
-copy `src/features/items/` instead — it additionally uses `useDataTable` and a
-`sortKeyFor` map from column id to the server's `SortableColumns` entries.
+Pass `--table` instead of the default shape for server-side paging/sorting/search —
+what `src/features/items/` does, with `useDataTable` and a `sortKeyFor` map from
+column id to the server's `SortableColumns` entries — rather than a client-side
+filter over the full list, what `src/features/categories/` does.
 
-See `docs/CONVENTIONS.md`'s "Client conventions" section for the rules both modules
-follow and why.
+See `docs/ADDING-A-MODULE.md` at the repository root for the full walkthrough — what
+the generator does not do (run the SQL, get permissions issued, register anything in
+DI), and how to add a field beyond the generated `Name`/`Description`/`IsActive`. See
+`docs/CONVENTIONS.md`'s "Client conventions" section for the rules both reference
+modules follow and why.
 
 ## shadcn/ui components
 

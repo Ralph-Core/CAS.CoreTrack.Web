@@ -258,6 +258,31 @@ global filter that resolves the caller's `user_access` row once per request (cac
 `HttpContext.Items`) and runs before `PermissionFilter`. It costs one database round-trip
 per request, which is why the template does not impose it on every project by default.
 
+## Generated modules
+
+`node tools/generate-module.mjs <Entity>` is the default way to add a module — not a
+convenience alongside hand-copying `Categories`/`Items`, but the intended path. It
+writes files derived from `tools/templates/`, which is the source of truth for a
+module's shape: every rule stated in this document, on both the backend and the
+client, is encoded there as a template, not just as prose here.
+
+That has a direct consequence for anyone changing a convention rather than following
+one. **A change to a convention means changing the templates too**, and
+`npm run verify:templates` (`tools/verify-templates.mjs`) is what catches the
+omission: it generates a probe module from the current templates, in both shapes,
+and builds and type-checks it against today's shared machinery. Change
+`createCrudApi`'s signature, rename `IQueryExecutor`, or add a rule to this document
+without touching the matching template, and this is the check that fails — loudly,
+before a real project generates a module from a template that quietly no longer
+matches what this file says. See `docs/ADDING-A-MODULE.md` for the full walkthrough.
+
+The templates deliberately generate only `Name`, `Description`, and `IsActive`. A
+generator that guessed at an entity's real fields would produce code the developer
+has to delete rather than code the developer keeps — there is no reasonable
+inference from an entity name like `Invoice` to the fields it actually needs.
+`docs/ADDING-A-MODULE.md`'s "Adding a field" section states the order additional
+fields are added in by hand, and why that order.
+
 ## Client conventions
 
 These rules govern `src/cas.systemtemplate.web.client/`, taken from the `categories`
