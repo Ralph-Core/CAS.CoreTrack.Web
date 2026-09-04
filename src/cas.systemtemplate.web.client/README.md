@@ -55,7 +55,7 @@ var leaks into it, because `import.meta.env.DEV` is `false` in that build.
 npm run dev            # start the Vite dev server on :5173
 npm run build           # tsc -b, then vite build
 npm run typecheck       # tsc --noEmit
-npm run lint             # eslint . --max-warnings 0
+npm run lint            # eslint . --max-warnings 0
 npm run gen:api-types   # regenerate src/shared/types/api.generated.ts from the live API
 ```
 
@@ -100,7 +100,7 @@ src/
 
 Copy `src/features/categories/` — it is the smaller of the two reference modules
 (client-side list rather than server-side paging) and therefore the faster template to
-adapt. A module is six files:
+adapt. A module is seven files:
 
 1. **`types.ts`** — the DTO and request shapes, hand-written to match the server
    (header comment explains why).

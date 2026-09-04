@@ -11,9 +11,12 @@ async function enableMocking() {
   const { worker } = await import("./mocks/browser");
   const { MOCK_TOKEN } = await import("./mocks/fixtures");
   const { getToken, setToken } = await import("@shared/lib/storage");
-  // Only seed the token when none is present. Writing it unconditionally on every
-  // reload made the signed-out path untestable in mock mode: clearing the token and
-  // reloading just restored it, so the app could never show as signed out.
+  // Only seed the token when none is present, so an externally-set real token
+  // (or one you've deliberately corrupted/expired to test the signed-out path)
+  // is never clobbered on reload. Note: an absent token is still re-seeded here
+  // by design, so clearing it and reloading does NOT demonstrate the signed-out
+  // path — that requires a present-but-invalid/expired token, or running with
+  // VITE_ENABLE_MOCKS unset.
   if (!getToken()) setToken(MOCK_TOKEN);
   await worker.start({
     onUnhandledRequest: "bypass",
