@@ -53,10 +53,9 @@ export const handlers = [
     const created: CategoryDto = {
       id: nextCategoryId++,
       name: body.name,
-      description: body.description ?? null,
+      ...(body.description ? { description: body.description } : {}),
       isActive: true,
       createdAt: new Date().toISOString(),
-      updatedAt: null,
     };
     categories = [...categories, created];
     return HttpResponse.json(ok(created, "Category created."));
@@ -97,7 +96,17 @@ export const handlers = [
     }
     const recordsFiltered = rows.length;
 
-    const column = (body.sortColumn ?? "Name") as keyof ItemDto;
+    // The server's SortableColumns are PascalCase C# property names (they feed a
+    // dynamic-LINQ parser); ItemDto's keys are camelCase, so the incoming column
+    // name must be mapped before indexing.
+    const SORT_KEYS: Record<string, keyof ItemDto> = {
+      Name: "name",
+      UnitPrice: "unitPrice",
+      Quantity: "quantity",
+      Status: "status",
+      CreatedAt: "createdAt",
+    };
+    const column = SORT_KEYS[body.sortColumn ?? "Name"] ?? "name";
     rows = [...rows].sort((a, b) => {
       const left = a[column];
       const right = b[column];
@@ -137,7 +146,6 @@ export const handlers = [
       categoryName: category.name,
       isActive: true,
       createdAt: new Date().toISOString(),
-      updatedAt: null,
     };
     items = [...items, created];
     return HttpResponse.json(ok(created, "Item created."));
