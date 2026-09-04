@@ -33,11 +33,17 @@ const toolsDir = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(toolsDir, "..");
 const client = path.join(root, "src", "cas.systemtemplate.web.client");
 
-// npm is npm.cmd on Windows, and execFileSync launches processes directly
-// (no shell), so it never consults PATHEXT the way a typed command would -
-// passing the bare string "npm" throws ENOENT on every Windows machine.
-// dotnet and git are real executables (.exe) everywhere and need no mapping.
-const npmCmd = process.platform === "win32" ? "npm.cmd" : "npm";
+// npm is npm.cmd (a batch file) on Windows. execFileSync launches processes
+// directly with no shell, so a batch file can't run at all there: even
+// naming "npm.cmd" explicitly fails with EINVAL, because a .cmd needs cmd.exe
+// to interpret it and nothing here provides that. Running the npm command
+// through a shell fixes both problems at once - cmd.exe both supplies the
+// PATHEXT resolution and interprets the batch file - and is harmless on
+// POSIX, where it just runs "npm ..." via /bin/sh. dotnet and git are real
+// executables (.exe) everywhere and need no such thing.
+function runNpm(args, cwd) {
+  return execFileSync("npm", args, { cwd, encoding: "utf8", stdio: "pipe", shell: true });
+}
 
 // A probe name that cannot collide with a real or plausible module, and is
 // not one of the reserved reference modules (Category, Item) that
@@ -119,7 +125,7 @@ function verifyShape(withTable) {
     }
 
     try {
-      run(npmCmd, ["run", "typecheck"], client);
+      runNpm(["run", "typecheck"], client);
       check(`[${shape}] generated client type-checks`, true);
     } catch (error) {
       check(`[${shape}] generated client type-checks`, false, String(error.stdout ?? error.message).slice(-1500));
