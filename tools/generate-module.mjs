@@ -153,26 +153,63 @@ if (routesConfigSource.includes(`${names.entities}:`)) {
   fail(`ROUTES already has a "${names.entities}" entry. Remove the module first.`);
 }
 
-// Mirrors router.tsx's own sentinel handling just below: a bare "} as const;"
-// is not a stable anchor for a non-global String.replace. It matches the
-// FIRST such closer in the file - so a second "as const" object declared
-// above ROUTES (PUBLIC_PATHS, say) silently steals the insert - and it does
-// nothing at all, with exit 0, if this file happens to be formatted without
-// the trailing semicolon (Prettier's semi: false, or a trailing "satisfies"
-// clause). A sentinel comment that lives permanently inside the ROUTES
-// object itself can't be mistaken for another object and doesn't depend on
-// whatever text follows the closing brace.
-const routesSentinelText = "generate-module inserts ROUTES entries above this line";
-const routesSentinelRe = new RegExp(`^([ \\t]*)// ${routesSentinelText}`, "m");
-const routesSentinelMatch = routesConfigSource.match(routesSentinelRe);
-if (!routesSentinelMatch) {
+// The insert used to be a bare, non-global String.replace on "\n} as const;" -
+// an anchor that (a) matches the FIRST such closer in the file, so a second
+// "as const" object declared above ROUTES (PUBLIC_PATHS, say) silently steals
+// the insert, and (b) is a silent no-op, with exit 0, when this file happens
+// to be formatted without the trailing semicolon (Prettier's semi: false, or
+// a trailing "satisfies" clause). Fix both by locating ROUTES's own closing
+// brace with brace-depth counting from its declaration - immune to (a),
+// since it starts from "export const ROUTES = {" specifically - and then
+// requiring the literal "} as const;" right after it, failing loudly instead
+// of (b)'s silent no-op if some other trailing syntax is found.
+const routesDeclText = "export const ROUTES = {";
+const routesDeclIndex = routesConfigSource.indexOf(routesDeclText);
+if (routesDeclIndex === -1) {
   fail(
-    `routes.config.tsx is missing the sentinel comment the generator inserts ROUTES entries above:\n` +
-      `    // ${routesSentinelText}\n` +
-      `Add it as its own line directly above the closing "}" of the ROUTES object in ` +
+    `routes.config.tsx is missing the expected declaration:\n    ${routesDeclText}\n` +
+      `Expected to find it verbatim in src/app/routes/routes.config.tsx.`,
+  );
+}
+
+let routesDepth = 0;
+let routesCloseIndex = -1;
+for (let i = routesDeclIndex + routesDeclText.length - 1; i < routesConfigSource.length; i++) {
+  const ch = routesConfigSource[i];
+  if (ch === "{") routesDepth++;
+  else if (ch === "}") {
+    routesDepth--;
+    if (routesDepth === 0) {
+      routesCloseIndex = i;
+      break;
+    }
+  }
+}
+if (routesCloseIndex === -1) {
+  fail(
+    `routes.config.tsx's ROUTES object (opened at "${routesDeclText}") has no matching closing brace.`,
+  );
+}
+
+const routesCloseSuffix = "} as const;";
+const routesAfterClose = routesConfigSource.slice(
+  routesCloseIndex,
+  routesCloseIndex + routesCloseSuffix.length,
+);
+if (routesAfterClose !== routesCloseSuffix) {
+  fail(
+    `routes.config.tsx's ROUTES object does not close with the expected "${routesCloseSuffix}":\n` +
+      `    found: ${JSON.stringify(routesAfterClose)}\n` +
+      `Expected ROUTES to end with "${routesCloseSuffix}" (including the semicolon) in ` +
       `src/app/routes/routes.config.tsx.`,
   );
 }
+
+// Match the indentation of the object's own entries (the line right after
+// its declaration), so the inserted key lines up whatever that happens to be.
+const routesAfterDecl = routesConfigSource.slice(routesDeclIndex + routesDeclText.length);
+const routesIndentMatch = routesAfterDecl.match(/\n([ \t]*)\S/);
+const routesIndent = routesIndentMatch ? routesIndentMatch[1] : "  ";
 
 // The route array's exact bracket/comma nesting is not a stable target for a
 // regex - any reformat of router.tsx silently breaks it, leaving a generated
@@ -204,18 +241,17 @@ write(sqlTarget, readFileSync(path.join(toolsDir, "templates", "sql", "module.sq
 
 // ---------- router patches ----------
 
-const routesIndent = routesSentinelMatch[1];
-const routesConfig = routesConfigSource.replace(
-  routesSentinelRe,
-  `${routesIndent}${names.entities}: "${names.route}",\n${routesIndent}// ${routesSentinelText}`,
-);
-// Belt and suspenders: the sentinel-anchored replace above cannot silently
-// no-op the way the old bare "} as const;" replace could, but verify the
-// content actually changed rather than trusting it blindly, since a future
-// edit to this replace is exactly the kind of change this whole fix is
-// guarding against.
-if (routesConfig === routesConfigSource) {
-  fail(`Failed to patch routes.config.tsx: the sentinel replace produced no change.`);
+const routesInsertText = `${routesIndent}${names.entities}: "${names.route}",\n`;
+const routesConfig =
+  routesConfigSource.slice(0, routesCloseIndex) +
+  routesInsertText +
+  routesConfigSource.slice(routesCloseIndex);
+// Belt and suspenders: the slice-based insert above is positional and cannot
+// silently no-op the way the old bare "} as const;" String.replace could,
+// but verify the content actually changed and contains what was meant to be
+// inserted, rather than trusting it blindly.
+if (routesConfig === routesConfigSource || !routesConfig.includes(routesInsertText)) {
+  fail(`Failed to patch routes.config.tsx: content did not change as expected.`);
 }
 writeFileSync(routesConfigPath, routesConfig);
 
