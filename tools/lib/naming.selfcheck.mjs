@@ -39,6 +39,8 @@ for (const [label, fn] of [
   ["lowercase input rejected", () => deriveNames("invoice")],
   ["spaced input rejected", () => deriveNames("Sales Invoice")],
   ["uncountable rejected", () => deriveNames("Equipment", "Equipment")],
+  ["empty plural override rejected", () => deriveNames("Invoice", "")],
+  ["blank plural override rejected", () => deriveNames("Invoice", "   ")],
 ]) {
   try {
     fn();

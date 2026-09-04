@@ -40,9 +40,20 @@ if (!name) {
   );
 }
 
+// A bare "--plural=" (or "--plural= " ) has a flag but no value. Catch it here
+// with a message that names the flag, rather than passing "" down to
+// deriveNames and relying solely on the library's own (also-fixed) guard.
+const pluralValue = pluralArg?.slice("--plural=".length);
+if (pluralArg && pluralValue.trim() === "") {
+  fail(
+    `--plural was given with no value: "${pluralArg}"\n` +
+      `  Usage: --plural=<Plural>, e.g. --plural=People`,
+  );
+}
+
 let names;
 try {
-  names = deriveNames(name, pluralArg?.split("=")[1]);
+  names = deriveNames(name, pluralValue);
 } catch (error) {
   fail(error.message);
 }
@@ -80,7 +91,7 @@ function write(absolute, contents) {
 
 const written = [];
 
-// ---------- backend ----------
+// ---------- target lists ----------
 
 const backend = [
   ["Domain/__Entity__.cs.tmpl", `src/CAS.SystemTemplate.Domain/Entities/CurrentApplication/Tables/${names.Entity}.cs`],
@@ -90,13 +101,7 @@ const backend = [
   ["Application/I__Entity__Service.cs.tmpl", `src/CAS.SystemTemplate.Application/Features/${names.Entities}/I${names.Entity}Service.cs`],
   ["Application/__Entity__Service.cs.tmpl", `src/CAS.SystemTemplate.Application/Features/${names.Entities}/${names.Entity}Service.cs`],
   ["WebServer/__Entities__Controller.cs.tmpl", `src/CAS.SystemTemplate.Web.Server/Controllers/${names.Entities}Controller.cs`],
-];
-
-for (const [template, target] of backend) {
-  write(path.join(root, target), readTemplate("backend", ...template.split("/")));
-}
-
-// ---------- client ----------
+].map(([template, target]) => [template, "backend", path.join(root, target)]);
 
 const clientFiles = [
   ["types.ts.tmpl", `src/features/${names.entities}/types.ts`],
@@ -106,43 +111,46 @@ const clientFiles = [
   ["components/columns.tsx.tmpl", `src/features/${names.entities}/components/columns.tsx`],
   ["components/__Entity__FormDialog.tsx.tmpl", `src/features/${names.entities}/components/${names.Entity}FormDialog.tsx`],
   ["pages/__Entities__Page.tsx.tmpl", `src/features/${names.entities}/pages/${names.Entities}Page.tsx`],
-];
-
-for (const [template, target] of clientFiles) {
-  write(path.join(client, target), readTemplate("client", ...template.split("/")));
-}
-
-// ---------- SQL ----------
+].map(([template, target]) => [template, "client", path.join(client, target)]);
 
 const seedDir = path.join(root, "db", "seed");
-const existing = readdirSync(seedDir).filter((f) => /^\d{3}_/.test(f));
+const existingSeed = readdirSync(seedDir).filter((f) => /^\d{3}_/.test(f));
 const nextNumber = String(
-  existing.reduce((max, f) => Math.max(max, Number(f.slice(0, 3))), 0) + 1,
+  existingSeed.reduce((max, f) => Math.max(max, Number(f.slice(0, 3))), 0) + 1,
 ).padStart(3, "0");
+const sqlTarget = path.join(seedDir, `${nextNumber}_${names.entities}.sql`);
 
-write(
-  path.join(seedDir, `${nextNumber}_${names.entities}.sql`),
-  readFileSync(path.join(toolsDir, "templates", "sql", "module.sql.tmpl"), "utf8"),
-);
+const fileTargets = [...backend, ...clientFiles];
 
-// ---------- router patches ----------
+// ---------- pre-flight: validate everything before writing anything ----------
+//
+// Writing 14 files plus one SQL script is not atomic: if a write failed
+// partway through (most realistically because a target already exists - the
+// per-file guard in write() below only discovers that one file at a time),
+// everything written up to that point stayed on disk, and the process exited
+// before the router patches ever ran. That leaves an orphaned partial module:
+// files present, no route, no error explaining the state. A rollback would
+// add its own failure modes for a cause (existing files) that is entirely
+// predictable up front, so instead every target is checked for existence
+// before any file is written.
+
+const collisions = [...fileTargets.map(([, , target]) => target), sqlTarget]
+  .filter((target) => existsSync(target))
+  .map((target) => path.relative(root, target));
+
+if (collisions.length > 0) {
+  fail(
+    `Refusing to generate: ${collisions.length} target file(s) already exist:\n` +
+      collisions.map((f) => `    ${f}`).join("\n") +
+      `\n\nRemove them, or remove the module first, before re-running.`,
+  );
+}
 
 const routesConfigPath = path.join(client, "src/app/routes/routes.config.tsx");
-let routesConfig = readFileSync(routesConfigPath, "utf8");
-if (routesConfig.includes(`${names.entities}:`)) {
+const routesConfigSource = readFileSync(routesConfigPath, "utf8");
+if (routesConfigSource.includes(`${names.entities}:`)) {
   fail(`ROUTES already has a "${names.entities}" entry. Remove the module first.`);
 }
-routesConfig = routesConfig.replace(
-  /\n\} as const;/,
-  `\n  ${names.entities}: "${names.route}",\n} as const;`,
-);
-writeFileSync(routesConfigPath, routesConfig);
-
-const routerPath = path.join(client, "src/app/routes/router.tsx");
-let router = readFileSync(routerPath, "utf8");
-
-const importLine = `import ${names.Entities}Page from "@features/${names.entities}/pages/${names.Entities}Page";\n`;
-router = router.replace(/(import [^\n]*routes\.config[^\n]*\n)/, `$1${importLine}`);
 
 // The route array's exact bracket/comma nesting is not a stable target for a
 // regex - any reformat of router.tsx silently breaks it, leaving a generated
@@ -150,9 +158,11 @@ router = router.replace(/(import [^\n]*routes\.config[^\n]*\n)/, `$1${importLine
 // that lives permanently just above the closing "]," of the guarded-routes
 // children array, and read its own indentation so the inserted block matches
 // however that array happens to be indented.
+const routerPath = path.join(client, "src/app/routes/router.tsx");
+const routerSource = readFileSync(routerPath, "utf8");
 const sentinelText = "generate-module inserts routes above this line";
 const sentinelRe = new RegExp(`^([ \\t]*)// ${sentinelText}`, "m");
-const sentinelMatch = router.match(sentinelRe);
+const sentinelMatch = routerSource.match(sentinelRe);
 if (!sentinelMatch) {
   fail(
     `router.tsx is missing the sentinel comment the generator inserts routes above:\n` +
@@ -161,6 +171,26 @@ if (!sentinelMatch) {
       `children array in src/app/routes/router.tsx.`,
   );
 }
+
+// ---------- write: backend, client, SQL ----------
+
+for (const [template, kind, target] of fileTargets) {
+  write(target, readTemplate(kind === "backend" ? "backend" : "client", ...template.split("/")));
+}
+
+write(sqlTarget, readFileSync(path.join(toolsDir, "templates", "sql", "module.sql.tmpl"), "utf8"));
+
+// ---------- router patches ----------
+
+const routesConfig = routesConfigSource.replace(
+  /\n\} as const;/,
+  `\n  ${names.entities}: "${names.route}",\n} as const;`,
+);
+writeFileSync(routesConfigPath, routesConfig);
+
+const importLine = `import ${names.Entities}Page from "@features/${names.entities}/pages/${names.Entities}Page";\n`;
+let router = routerSource.replace(/(import [^\n]*routes\.config[^\n]*\n)/, `$1${importLine}`);
+
 const indent = sentinelMatch[1];
 const routeBlock =
   `${indent}{\n` +

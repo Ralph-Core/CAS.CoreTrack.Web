@@ -38,12 +38,22 @@ export function deriveNames(input, pluralOverride) {
       `Module name must be PascalCase with no spaces or punctuation. Got: "${input}"`,
     );
   }
-  if (pluralOverride && !/^[A-Z][A-Za-z0-9]*$/.test(pluralOverride)) {
-    throw new Error(`--plural must also be PascalCase. Got: "${pluralOverride}"`);
+  // Test for "was an override passed at all" (!== undefined), not for truthiness:
+  // a truthy check lets a present-but-empty "--plural=" string skip validation
+  // entirely and flow through to `pluralOverride ?? pluralize(Entity)` below,
+  // where `??` only falls back on null/undefined and never on "". That silently
+  // derives an empty Entities, and every downstream path collapses (folders
+  // land in the parent directory, the route becomes "/", the ROUTES entry
+  // renders as an invalid `  : "/",` with no key) with no thrown error at all.
+  if (pluralOverride !== undefined && !/^[A-Z][A-Za-z0-9]*$/.test(pluralOverride)) {
+    throw new Error(
+      `--plural must be PascalCase with no spaces or punctuation, and cannot be ` +
+        `empty or blank. Got: "${pluralOverride}"`,
+    );
   }
 
   const Entity = input;
-  const Entities = pluralOverride ?? pluralize(Entity);
+  const Entities = pluralOverride !== undefined ? pluralOverride : pluralize(Entity);
 
   if (Entities === Entity) {
     throw new Error(
