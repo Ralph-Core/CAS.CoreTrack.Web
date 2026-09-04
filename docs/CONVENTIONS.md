@@ -126,9 +126,9 @@ There is no third place, and in particular **no permission row in this database*
 Permission strings are issued by the identity server in the token's `permissions` claim,
 comma-separated;
 `src/CAS.SystemTemplate.Infrastructure/Identity/CurrentUser.cs` is the only file in the
-whole repository that names that claim. `user_access` and `system_menus` decide whether
-a user may reach this system at all and which sidebar entries they see — neither has a
-permission column, and granting a `user_access` row grants **no** API permission. Getting
+whole repository that names that claim. `user_access` and `system_menus` decide which
+sidebar entries a user sees — neither has a permission column, and granting a
+`user_access` row grants **no** API permission. Getting
 a new permission string issued is a request to whoever administers the identity server;
 see the README's "Where permission strings come from" section. Searching this
 repository for a seeded permission row is the wrong search: there is nothing to find.
@@ -237,3 +237,23 @@ dotnet ef migrations add <Name> `
 ```
 
 `--context` is required because this assembly holds two `DbContext`s.
+
+## `user_access` is not an API gate — known enforcement gap
+
+`user_access` is read in exactly one place: `UserAccessRepository.GetLoggedUserAsync`,
+reached only from `AuthenticationController`'s `verify_token` and menu endpoints. **No
+data endpoint consults it.** Authorization for every Categories and Items operation is
+decided entirely from the token's `permissions` claim, by `HasPermissionAttribute`.
+
+The practical consequence, stated plainly because it is easy to assume otherwise:
+setting `user_access.is_active = 0` — the natural offboarding action — does **not** revoke
+API access. Every route the user's token carries permissions for stays reachable until
+that token expires. The same is true of the `is_active` and `is_lock_out` flags on
+`vw_combined_user_informations`: they are mapped into the model but are not part of any
+authorization decision.
+
+If a system built from this template needs local revocation to take effect immediately,
+that is a deliberate addition, not a configuration change: an authorization handler or
+global filter that resolves the caller's `user_access` row once per request (caching it in
+`HttpContext.Items`) and runs before `PermissionFilter`. It costs one database round-trip
+per request, which is why the template does not impose it on every project by default.
