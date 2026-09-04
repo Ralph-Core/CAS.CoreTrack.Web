@@ -1,0 +1,70 @@
+import axios, { AxiosError, type AxiosRequestConfig } from "axios";
+import { API_BASE_URL, IDENTITY_URL } from "@shared/config/api.config";
+import { clearToken, getToken } from "@shared/lib/storage";
+import type { ApiResponse } from "@shared/types/api.types";
+
+/** Every failed call surfaces as this, so callers never branch on axios internals. */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public readonly status: number,
+    public readonly errors?: Record<string, string[]>,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+
+  /** True when the server returned a field-keyed validation envelope (400). */
+  get isValidation(): boolean {
+    return this.status === 400 && this.errors !== undefined;
+  }
+}
+
+const httpClient = axios.create({
+  baseURL: API_BASE_URL,
+  timeout: 30_000,
+  headers: { "Content-Type": "application/json" },
+});
+
+httpClient.interceptors.request.use((config) => {
+  const token = getToken();
+  if (token) config.headers.Authorization = `Bearer ${token}`;
+  // Let the browser set the multipart boundary itself.
+  if (config.data instanceof FormData) delete config.headers["Content-Type"];
+  return config;
+});
+
+httpClient.interceptors.response.use(
+  (response) => response,
+  (error: AxiosError<ApiResponse>) => {
+    if (error.response) {
+      const body = error.response.data;
+      if (error.response.status === 401) {
+        clearToken();
+        if (IDENTITY_URL) window.location.href = IDENTITY_URL;
+      }
+      return Promise.reject(
+        new ApiError(body?.message || "Request failed", error.response.status, body?.errors),
+      );
+    }
+    return Promise.reject(
+      new ApiError(error.request ? "No response from server" : error.message, 0),
+    );
+  },
+);
+
+/**
+ * The single place the ApiResponse envelope is opened. Callers receive `T`,
+ * never `{ isSuccess, message, data }` — so no component reaches into res.data.data.
+ */
+export async function request<T>(config: AxiosRequestConfig): Promise<T> {
+  const response = await httpClient.request<ApiResponse<T>>(config);
+  return response.data.data as T;
+}
+
+/** For endpoints that return ApiResponse with no payload (DELETE). */
+export async function requestVoid(config: AxiosRequestConfig): Promise<void> {
+  await httpClient.request<ApiResponse>(config);
+}
+
+export default httpClient;
