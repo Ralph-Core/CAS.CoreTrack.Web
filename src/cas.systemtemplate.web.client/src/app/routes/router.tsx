@@ -4,6 +4,7 @@ import { AuthGuard } from "@app/routes/AuthGuard";
 import { PermissionGuard } from "@app/routes/PermissionGuard";
 import { ROUTES } from "@app/routes/routes.config";
 import CategoriesPage from "@features/categories/pages/CategoriesPage";
+import ItemsPage from "@features/items/pages/ItemsPage";
 
 export const router = createBrowserRouter(
   [
@@ -20,7 +21,7 @@ export const router = createBrowserRouter(
             },
             {
               element: <PermissionGuard permission="item.view" />,
-              children: [{ path: ROUTES.items, element: <div>Items</div> }],
+              children: [{ path: ROUTES.items, element: <ItemsPage /> }],
             },
           ],
         },
