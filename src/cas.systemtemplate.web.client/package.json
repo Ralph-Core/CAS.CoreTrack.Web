@@ -11,7 +11,8 @@
     "preview": "vite preview",
     "gen:api-types": "openapi-typescript https://localhost:7013/swagger/v1/swagger.json -o src/shared/types/api.generated.ts",
     "create:module": "node ../../tools/generate-module.mjs",
-    "delete:module": "node ../../tools/remove-module.mjs"
+    "delete:module": "node ../../tools/remove-module.mjs",
+    "verify:templates": "node ../../tools/verify-templates.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.9.1",
