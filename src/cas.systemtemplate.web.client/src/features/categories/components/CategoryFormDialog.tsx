@@ -45,11 +45,19 @@ export function CategoryFormDialog({ open, category, onClose }: CategoryFormDial
     } catch (error) {
       // Map the server's field-keyed 400 back onto the form; anything else is a toast.
       if (error instanceof ApiError && error.isValidation) {
+        const schemaFields = new Set(Object.keys(categorySchema.fields));
+        const unmapped: string[] = [];
         Object.entries(error.errors ?? {}).forEach(([field, messages]) => {
-          form.setError(field.charAt(0).toLowerCase() + field.slice(1) as keyof CategoryFormValues, {
-            message: messages[0],
-          });
+          const bridged = field.charAt(0).toLowerCase() + field.slice(1);
+          // A key the form has no field for (model-level error, or a mismatch) must still
+          // reach the user — silently dropping it leaves the dialog open with no explanation.
+          if (schemaFields.has(bridged)) {
+            form.setError(bridged as keyof CategoryFormValues, { message: messages[0] });
+          } else {
+            unmapped.push(...messages);
+          }
         });
+        if (unmapped.length > 0) toast.error(unmapped.join(" "));
         return;
       }
       toast.error(error instanceof ApiError ? error.message : "Something went wrong.");

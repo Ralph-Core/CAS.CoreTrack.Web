@@ -18,6 +18,8 @@ export default function CategoriesPage() {
   const [pendingDelete, setPendingDelete] = useState<CategoryDto | undefined>();
   const [search, setSearch] = useState("");
 
+  // Matches name only. A module whose users expect the search to also cover
+  // description (or other fields) should extend this predicate accordingly.
   const rows = (data ?? []).filter((category) =>
     category.name.toLowerCase().includes(search.toLowerCase()),
   );

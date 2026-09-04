@@ -2494,7 +2494,7 @@ At `http://localhost:5173/cas/systemtemplate/categories`, confirm all six:
 Then confirm the size target:
 
 ```powershell
-(Get-Content src/features/categories/pages/CategoriesPage.tsx | Measure-Object -Line).Lines
+(Get-Content src/features/categories/pages/CategoriesPage.tsx).Count
 ```
 
 Expected: **≤ 100**. If it exceeds 100, move logic into the feature's components rather than raising the target.
@@ -2839,7 +2839,7 @@ At `/cas/systemtemplate/items`, confirm all seven:
 Then check the page size:
 
 ```powershell
-(Get-Content src/features/items/pages/ItemsPage.tsx | Measure-Object -Line).Lines
+(Get-Content src/features/items/pages/ItemsPage.tsx).Count
 ```
 
 Expected: **≤ 100**.
@@ -2923,8 +2923,8 @@ Select-String -Path src/**/*.ts,src/**/*.tsx -Pattern ":\s*any\b" | Where-Object
 # No component unwrapping the envelope itself
 Select-String -Path src/features/**/*.ts,src/features/**/*.tsx -Pattern "data\.data"
 # Both reference pages meet the size target
-(Get-Content src/features/categories/pages/CategoriesPage.tsx | Measure-Object -Line).Lines
-(Get-Content src/features/items/pages/ItemsPage.tsx | Measure-Object -Line).Lines
+(Get-Content src/features/categories/pages/CategoriesPage.tsx).Count
+(Get-Content src/features/items/pages/ItemsPage.tsx).Count
 ```
 
 Expected: the first two return nothing; both line counts are ≤ 100.
