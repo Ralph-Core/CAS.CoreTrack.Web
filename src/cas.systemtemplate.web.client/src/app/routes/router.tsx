@@ -23,6 +23,7 @@ export const router = createBrowserRouter(
               element: <PermissionGuard permission="item.view" />,
               children: [{ path: ROUTES.items, element: <ItemsPage /> }],
             },
+            // generate-module inserts routes above this line
           ],
         },
       ],

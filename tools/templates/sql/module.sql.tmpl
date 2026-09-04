@@ -1,0 +1,26 @@
+-- __Entities__ module. Idempotent; safe to re-run.
+
+IF OBJECT_ID('__entities_snake__', 'U') IS NULL
+CREATE TABLE __entities_snake__ (
+    id           INT IDENTITY(1,1) NOT NULL CONSTRAINT PK___entities_snake__ PRIMARY KEY,
+    name         NVARCHAR(150)  NOT NULL,
+    description  NVARCHAR(500)  NULL,
+    is_active    BIT            NOT NULL CONSTRAINT DF___entities_snake___is_active DEFAULT (1),
+    created_at   DATETIME       NOT NULL,
+    created_by   NVARCHAR(50)   NULL,
+    updated_at   DATETIME       NULL,
+    updated_by   NVARCHAR(50)   NULL
+);
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'UX___entities_snake___name')
+CREATE UNIQUE INDEX UX___entities_snake___name
+    ON __entities_snake__ (name) WHERE is_active = 1;
+
+IF NOT EXISTS (SELECT 1 FROM system_menus WHERE menu_path = '__route__')
+INSERT INTO system_menus (user_access_type_id, menu_name, menu_path, menu_icon, parent_id, is_parent, is_sub_parent, order_by)
+SELECT id, '__Entities__', '__route__', 'list', NULL, 0, 0, 100
+FROM user_access_types WHERE access_type = 'Administrator';
+
+-- Permission strings for this module are issued by the identity server in the
+-- token's `permissions` claim, not stored here:
+--   __permission__.view, __permission__.create, __permission__.edit, __permission__.delete
