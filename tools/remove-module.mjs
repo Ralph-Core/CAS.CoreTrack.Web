@@ -9,6 +9,8 @@
  *   node tools/remove-module.mjs Invoice
  *   node tools/remove-module.mjs Person --plural=People
  *   node tools/remove-module.mjs Invoice --force   (skip the confirmation)
+ *   node tools/remove-module.mjs Invoice --partial --force   (only some of the module's
+ *                                                              files exist - see below)
  *
  * The generated SQL script (db/seed/NNN_<entities>.sql) is reported but never
  * deleted: it may already have run against a real database, and removing the
@@ -41,13 +43,15 @@ const args = process.argv.slice(2);
 const name = args.find((a) => !a.startsWith("--"));
 const pluralArg = args.find((a) => a.startsWith("--plural="));
 const force = args.includes("--force");
+const partial = args.includes("--partial");
 
 if (!name) {
   fail(
-    "Usage: node tools/remove-module.mjs <Entity> [--plural=<Plural>] [--force]\n" +
+    "Usage: node tools/remove-module.mjs <Entity> [--plural=<Plural>] [--force] [--partial]\n" +
       "  e.g. node tools/remove-module.mjs Invoice\n" +
       "       node tools/remove-module.mjs Person --plural=People\n" +
-      "       node tools/remove-module.mjs Invoice --force",
+      "       node tools/remove-module.mjs Invoice --force\n" +
+      "       node tools/remove-module.mjs Invoice --partial --force   (only some of the module's files exist)",
   );
 }
 
@@ -109,27 +113,31 @@ const candidates = [
 const targets = candidates.filter((relative) => existsSync(path.join(root, relative)));
 
 // A partial match (some but not all of the 5 candidates exist) is not a
-// smaller version of "nothing found" below - it is the signature of a
-// --plural mismatch. generate-module.mjs always writes all five together, so
-// in a genuine removal they are either all present or all absent. The
-// Domain/Infrastructure paths are derived from the singular Entity and are
-// plural-independent, while the Application/Controller/client paths are
-// derived from Entities (plural) - so omitting --plural on removal after
-// generating with one matches the first two and misses the rest, which
-// point at folders that were never the right ones. Deleting just the
-// matched half would strand the rest of the module (service, controller,
-// client feature, ROUTES key) referencing an entity that no longer exists.
-// Refuse instead of guessing the right plural.
-if (targets.length > 0 && targets.length < candidates.length) {
+// smaller version of "nothing found" below - it is more dangerous to act on
+// blindly than a clean absence, and has two equally plausible causes: a
+// --plural mismatch (generate-module.mjs always writes all five together, so
+// in a genuine, untouched removal they are either all present or all absent -
+// the Domain/Infrastructure paths are derived from the singular Entity and
+// are plural-independent, while the Application/Controller/client paths are
+// derived from Entities (plural), so omitting --plural on removal after
+// generating with one matches the first two and misses the rest), or simply
+// some of the module's files having already been deleted by hand. Refuse by
+// default rather than guessing which - but --partial (below) gives an
+// explicit way forward for the second case without this script ever having
+// to guess a plural.
+if (!partial && targets.length > 0 && targets.length < candidates.length) {
   const missing = candidates.filter((relative) => !targets.includes(relative));
   fail(
     `Found ${targets.length} of ${candidates.length} expected paths for module "${names.Entity}" ` +
       `with plural "${names.Entities}" - refusing to remove a partial match:\n\n` +
       `  Found:\n${targets.map((f) => `    ${f}`).join("\n")}\n\n` +
       `  Missing:\n${missing.map((f) => `    ${f}`).join("\n")}\n\n` +
-      `A --plural mismatch is the most likely cause: this module was probably generated ` +
-      `with a --plural override that wasn't passed here. Re-run with the same --plural ` +
-      `value used at generation time. Nothing has been deleted.`,
+      `Two equally plausible causes: (1) a --plural value that differs from the one used at ` +
+      `generation time, or (2) some of the module's files were already removed by hand. ` +
+      `Nothing has been deleted.\n\n` +
+      `  If (1): re-run with the --plural value used at generation time.\n` +
+      `  If (2), or to remove whatever exists regardless of cause: re-run with --partial to ` +
+      `delete the found paths above and un-patch both router files, converging to a clean tree.`,
   );
 }
 
