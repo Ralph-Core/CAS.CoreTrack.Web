@@ -1,5 +1,5 @@
 import type { ColumnDef } from "@tanstack/react-table";
-import { Pencil, Trash2 } from "lucide-react";
+import { IconPencil, IconTrash } from "@tabler/icons-react";
 import { Badge } from "@shared/components/ui/badge";
 import { Button } from "@shared/components/ui/button";
 import { Can } from "@shared/components/common/Can";
@@ -32,12 +32,12 @@ export function categoryColumns(
         <div className="flex justify-end gap-1">
           <Can permission="category.edit">
             <Button variant="ghost" size="icon" onClick={() => onEdit(row.original)} aria-label="Edit">
-              <Pencil className="h-4 w-4" />
+              <IconPencil className="h-4 w-4" />
             </Button>
           </Can>
           <Can permission="category.delete">
             <Button variant="ghost" size="icon" onClick={() => onDelete(row.original)} aria-label="Deactivate">
-              <Trash2 className="h-4 w-4" />
+              <IconTrash className="h-4 w-4" />
             </Button>
           </Can>
         </div>

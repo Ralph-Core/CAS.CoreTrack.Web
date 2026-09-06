@@ -1,14 +1,14 @@
 import { NavLink } from "react-router-dom";
-import { Package, Tags, LayoutDashboard, type LucideIcon } from "lucide-react";
+import { IconPackage, IconTags, IconLayoutDashboard, type Icon } from "@tabler/icons-react";
 import { useMenus } from "@app/providers/MenuProvider";
 import { cn } from "@shared/lib/cn";
 import type { UserSystemMenu } from "@app/providers/MenuProvider";
 
 /** The server stores an icon name; map it to a component, defaulting rather than crashing. */
-const ICONS: Record<string, LucideIcon> = { tags: Tags, package: Package };
+const ICONS: Record<string, Icon> = { tags: IconTags, package: IconPackage };
 
 function MenuItem({ menu, depth = 0 }: { menu: UserSystemMenu; depth?: number }) {
-  const Icon = ICONS[menu.icon ?? ""] ?? LayoutDashboard;
+  const Icon = ICONS[menu.icon ?? ""] ?? IconLayoutDashboard;
   const paddingLeft = depth * 12;
 
   return (

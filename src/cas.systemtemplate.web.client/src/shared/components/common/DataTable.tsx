@@ -1,5 +1,5 @@
 import { flexRender, getCoreRowModel, useReactTable, type ColumnDef } from "@tanstack/react-table";
-import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
+import { IconArrowDown, IconArrowUp, IconSelector } from "@tabler/icons-react";
 import { Button } from "@shared/components/ui/button";
 import { Input } from "@shared/components/ui/input";
 import { Skeleton } from "@shared/components/ui/skeleton";
@@ -74,9 +74,9 @@ export function DataTable<TData>({
                           onClick={() => onSort(key)}
                         >
                           {flexRender(header.column.columnDef.header, header.getContext())}
-                          {!active ? <ChevronsUpDown className="h-3.5 w-3.5 opacity-50" />
-                            : sortDirection === "asc" ? <ArrowUp className="h-3.5 w-3.5" />
-                            : <ArrowDown className="h-3.5 w-3.5" />}
+                          {!active ? <IconSelector className="h-3.5 w-3.5 opacity-50" />
+                            : sortDirection === "asc" ? <IconArrowUp className="h-3.5 w-3.5" />
+                            : <IconArrowDown className="h-3.5 w-3.5" />}
                         </button>
                       ) : (
                         flexRender(header.column.columnDef.header, header.getContext())
