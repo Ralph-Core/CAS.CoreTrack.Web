@@ -29,3 +29,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Agent tooling installed by `npx skills add` — local, not part of the template
+.agents/
+.claude/
+skills-lock.json
