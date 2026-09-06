@@ -19,6 +19,7 @@ docs/
   ARCHITECTURE.md                     reference graph, startup sequence, request lifecycle
   CONVENTIONS.md                      the rules every module in this template follows
   RUNTIME-ACCEPTANCE.md               manual verification checklist for a real environment
+  SECURITY-NOTES.md                   known, unfixed findings — read before going to production
 tools/
   init-project.mjs, generate-module.mjs, remove-module.mjs, verify-templates.mjs
   templates/                          source of truth for a generated module's shape

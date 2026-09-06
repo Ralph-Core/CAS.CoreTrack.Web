@@ -258,6 +258,10 @@ global filter that resolves the caller's `user_access` row once per request (cac
 `HttpContext.Items`) and runs before `PermissionFilter`. It costs one database round-trip
 per request, which is why the template does not impose it on every project by default.
 
+This is one of several known, unfixed findings. `docs/SECURITY-NOTES.md` records them
+all, with what each one actually exposes and why it was left alone — read it before
+putting a system built from this template into production.
+
 ## Generated modules
 
 `node tools/generate-module.mjs <Entity>` is the default way to add a module — not a
