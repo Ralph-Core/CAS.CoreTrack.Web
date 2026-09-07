@@ -44,7 +44,6 @@ const product = prefix.split(".").pop();
 const lowerPrefix = prefix.toLowerCase();          // cas.payroll
 const kebabPrefix = lowerPrefix.replace(/\./g, "-"); // cas-payroll
 const basePath = `/${lowerPrefix.replace(/\./g, "/")}/`; // /cas/payroll/
-const spacedName = prefix.split(".").join(" ");    // CAS Payroll
 
 if (lowerPrefix === "cas.systemtemplate") {
   fail("That is the template's own name. Choose the name of your new system.");
@@ -68,13 +67,15 @@ if (git("status", "--porcelain").trim() !== "") {
 
 // ---------- content replacements, longest first ----------
 
+// "CORE AGILE SYSTEM" is deliberately absent: it is the product brand shown in
+// the sidebar, browser title, footer and Swagger title, and every system built
+// from this template keeps it. Only the project's own identity - namespaces,
+// paths, package name, database name - is rewritten here.
 const replacements = [
-  ["CAS System Template API", `${spacedName} API`],
   ["cas-systemtemplate-web-client", `${kebabPrefix}-web-client`],
   ["cas.systemtemplate.web.client", `${lowerPrefix}.web.client`],
   ["/cas/systemtemplate/", basePath],
   ["CAS.SystemTemplate", prefix],
-  ["CAS System Template", spacedName],
   ["System_Template", product],
 ];
 

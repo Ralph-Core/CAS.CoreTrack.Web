@@ -1,4 +1,4 @@
--- CAS System Template: spine tables.
+-- CORE AGILE SYSTEM: spine tables.
 -- Idempotent. Safe to re-run. Does NOT touch the super application database.
 
 IF OBJECT_ID('user_access_types', 'U') IS NULL

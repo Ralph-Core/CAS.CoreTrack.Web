@@ -49,12 +49,20 @@ repository root:
 node tools/init-project.mjs CAS.Payroll.Web
 ```
 
-This rewrites every occurrence of the template's name (`CAS.SystemTemplate`, the API
-title, the client's npm package name, `cas.systemtemplate.web.client`, the
-`/cas/systemtemplate/` base path) to the equivalents derived from the name you gave it,
+This rewrites every occurrence of the template's own identity (`CAS.SystemTemplate`,
+the client's npm package name, `cas.systemtemplate.web.client`, the
+`/cas/systemtemplate/` base path, the `System_Template` database name) to the
+equivalents derived from the name you gave it,
 renames the four backend project folders/`.csproj` files, the client folder, and the
 `.sln` file, then **deletes `docs/superpowers/` and itself** (`tools/init-project.mjs`)
 — there is no "run it twice" or "undo" beyond `git checkout .` immediately after.
+
+**"CORE AGILE SYSTEM" is not rewritten.** It is the product brand shown in the
+sidebar, the browser title, the footer and the Swagger title, and every system built
+from this template keeps it. Only the project's own identity — namespaces, folders,
+package name, base path, database name — changes. To use a different brand, change
+the literal in `index.html`, `Sidebar.tsx`, `Footer.tsx` and
+`ServiceCollectionExtensions.cs`.
 
 It refuses to run on anything but a clean working tree, and only once — it looks for
 `CAS.SystemTemplate.Web.sln` and stops if that file is already gone. Commit or stash

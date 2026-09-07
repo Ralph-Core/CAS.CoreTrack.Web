@@ -1,6 +1,6 @@
-# CAS System Template — Client
+# CORE AGILE SYSTEM — Client
 
-The React + TypeScript client of the CAS System Template. It is a reusable starting
+The React + TypeScript client of the CORE AGILE SYSTEM. It is a reusable starting
 point: `features/categories` and `features/items` are reference modules, not product
 features to keep — copy their shape when you add a real one and delete them when the
 template graduates into an actual project.

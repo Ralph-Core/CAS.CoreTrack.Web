@@ -93,7 +93,7 @@ public static class ServiceCollectionExtensions
 
 		services.AddEndpointsApiExplorer();
 		services.AddSwaggerGen(options => options.SwaggerDoc("v1",
-			new Microsoft.OpenApi.Models.OpenApiInfo { Title = "CAS System Template API", Version = "v1" }));
+			new Microsoft.OpenApi.Models.OpenApiInfo { Title = "CORE AGILE SYSTEM API", Version = "v1" }));
 
 		return services;
 	}

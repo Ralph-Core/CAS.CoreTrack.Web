@@ -14,7 +14,7 @@ export function Footer() {
   return (
     <footer className="flex shrink-0 flex-col gap-2 border-t px-6 py-3 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
       <span>
-        CAS System Template <span className="text-muted-foreground/70">v{__APP_VERSION__}</span>
+        CORE AGILE SYSTEM <span className="text-muted-foreground/70">v{__APP_VERSION__}</span>
         {" · "}© {new Date().getFullYear()}
       </span>
       <nav className="flex flex-wrap items-center gap-x-4 gap-y-1">

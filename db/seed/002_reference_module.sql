@@ -1,4 +1,4 @@
--- CAS System Template: reference module (categories, items).
+-- CORE AGILE SYSTEM: reference module (categories, items).
 -- Idempotent. Safe to re-run. Requires 001_template_tables.sql to have run first
 -- (system_menus, user_access_types).
 
