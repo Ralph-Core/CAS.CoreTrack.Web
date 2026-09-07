@@ -154,9 +154,14 @@ const seedFile = readdirSync(seedDir).find((f) => f.endsWith(`_${names.entities}
 const routesConfigPath = path.join(client, "src/app/routes/routes.config.tsx");
 const routesConfigSource = readFileSync(routesConfigPath, "utf8");
 const routesEntryText = `${names.entities}: "${names.route}",`;
+// generate-module.mjs patches two maps in this file - ROUTES and ROUTE_TITLES -
+// so both entries must come back out, or a removed module leaves a stale
+// breadcrumb label behind with nothing pointing at it.
+const titlesEntryText = `"${names.route}": "${names.Entities}",`;
+const routesConfigEntries = [routesEntryText, titlesEntryText];
 const routesConfigHasEntry = routesConfigSource
   .split("\n")
-  .some((line) => line.trim() === routesEntryText);
+  .some((line) => routesConfigEntries.includes(line.trim()));
 
 const routerPath = path.join(client, "src/app/routes/router.tsx");
 const routerSource = readFileSync(routerPath, "utf8");
@@ -266,8 +271,9 @@ if (markerIndex === -1) {
 // would leave a stale ROUTES key with nothing telling the operator it happened.
 if (!routesConfigHasEntry) {
   console.warn(
-    `\n  Warning: routes.config.tsx has no entry matching:\n    ${routesEntryText}\n` +
-      `  (already removed, or hand-edited?) It will be left untouched.`,
+    `\n  Warning: routes.config.tsx has no entries matching:\n` +
+      routesConfigEntries.map((entry) => `    ${entry}`).join("\n") +
+      `\n  (already removed, or hand-edited?) It will be left untouched.`,
   );
 }
 
@@ -302,7 +308,7 @@ writeFileSync(
   routesConfigPath,
   routesConfigSource
     .split("\n")
-    .filter((line) => line.trim() !== routesEntryText)
+    .filter((line) => !routesConfigEntries.includes(line.trim()))
     .join("\n"),
 );
 

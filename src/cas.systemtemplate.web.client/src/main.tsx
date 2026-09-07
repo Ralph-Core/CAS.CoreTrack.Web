@@ -1,7 +1,12 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import { applyTheme, readTheme } from "@shared/lib/theme";
 import "./index.css";
+
+// index.html applies the stored theme before first paint; this reconciles the
+// class in case that inline script did not run.
+applyTheme(readTheme());
 
 async function enableMocking() {
   // Mocks run only in development and only when explicitly switched on,

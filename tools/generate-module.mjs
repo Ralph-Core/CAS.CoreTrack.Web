@@ -163,53 +163,72 @@ if (routesConfigSource.includes(`${names.entities}:`)) {
 // since it starts from "export const ROUTES = {" specifically - and then
 // requiring the literal "} as const;" right after it, failing loudly instead
 // of (b)'s silent no-op if some other trailing syntax is found.
-const routesDeclText = "export const ROUTES = {";
-const routesDeclIndex = routesConfigSource.indexOf(routesDeclText);
-if (routesDeclIndex === -1) {
-  fail(
-    `routes.config.tsx is missing the expected declaration:\n    ${routesDeclText}\n` +
-      `Expected to find it verbatim in src/app/routes/routes.config.tsx.`,
-  );
-}
+/**
+ * Locates an object literal's closing brace by brace-depth counting from its
+ * own declaration, and requires the expected suffix right after it.
+ *
+ * Starting from the declaration makes this immune to a second object literal
+ * declared above the target stealing the insert; requiring the suffix makes a
+ * reformat fail loudly instead of silently no-op-ing with exit 0.
+ */
+function locateObjectClose(source, declText, closeSuffix, fileLabel) {
+  const declIndex = source.indexOf(declText);
+  if (declIndex === -1) {
+    fail(
+      `${fileLabel} is missing the expected declaration:
+    ${declText}
+` +
+        `Expected to find it verbatim.`,
+    );
+  }
 
-let routesDepth = 0;
-let routesCloseIndex = -1;
-for (let i = routesDeclIndex + routesDeclText.length - 1; i < routesConfigSource.length; i++) {
-  const ch = routesConfigSource[i];
-  if (ch === "{") routesDepth++;
-  else if (ch === "}") {
-    routesDepth--;
-    if (routesDepth === 0) {
-      routesCloseIndex = i;
-      break;
+  let depth = 0;
+  let closeIndex = -1;
+  for (let i = declIndex + declText.length - 1; i < source.length; i++) {
+    const ch = source[i];
+    if (ch === "{") depth++;
+    else if (ch === "}") {
+      depth--;
+      if (depth === 0) {
+        closeIndex = i;
+        break;
+      }
     }
   }
-}
-if (routesCloseIndex === -1) {
-  fail(
-    `routes.config.tsx's ROUTES object (opened at "${routesDeclText}") has no matching closing brace.`,
-  );
+  if (closeIndex === -1) {
+    fail(`${fileLabel}'s object (opened at "${declText}") has no matching closing brace.`);
+  }
+
+  const found = source.slice(closeIndex, closeIndex + closeSuffix.length);
+  if (found !== closeSuffix) {
+    fail(
+      `${fileLabel}'s object does not close with the expected "${closeSuffix}":
+` +
+        `    found: ${JSON.stringify(found)}
+` +
+        `Expected it to end with "${closeSuffix}".`,
+    );
+  }
+
+  // Match the indentation of the object's own entries (the line right after
+  // its declaration), so the inserted key lines up whatever that happens to be.
+  const afterDecl = source.slice(declIndex + declText.length);
+  const indentMatch = afterDecl.match(/\n([ \t]*)\S/);
+  return { closeIndex, indent: indentMatch ? indentMatch[1] : "  " };
 }
 
-const routesCloseSuffix = "} as const;";
-const routesAfterClose = routesConfigSource.slice(
-  routesCloseIndex,
-  routesCloseIndex + routesCloseSuffix.length,
+const routesLoc = locateObjectClose(
+  routesConfigSource,
+  "export const ROUTES = {",
+  "} as const;",
+  "routes.config.tsx's ROUTES",
 );
-if (routesAfterClose !== routesCloseSuffix) {
-  fail(
-    `routes.config.tsx's ROUTES object does not close with the expected "${routesCloseSuffix}":\n` +
-      `    found: ${JSON.stringify(routesAfterClose)}\n` +
-      `Expected ROUTES to end with "${routesCloseSuffix}" (including the semicolon) in ` +
-      `src/app/routes/routes.config.tsx.`,
-  );
-}
-
-// Match the indentation of the object's own entries (the line right after
-// its declaration), so the inserted key lines up whatever that happens to be.
-const routesAfterDecl = routesConfigSource.slice(routesDeclIndex + routesDeclText.length);
-const routesIndentMatch = routesAfterDecl.match(/\n([ \t]*)\S/);
-const routesIndent = routesIndentMatch ? routesIndentMatch[1] : "  ";
+const titlesLoc = locateObjectClose(
+  routesConfigSource,
+  "export const ROUTE_TITLES: Record<string, string> = {",
+  "};",
+  "routes.config.tsx's ROUTE_TITLES",
+);
 
 // The route array's exact bracket/comma nesting is not a stable target for a
 // regex - any reformat of router.tsx silently breaks it, leaving a generated
@@ -241,16 +260,36 @@ write(sqlTarget, readFileSync(path.join(toolsDir, "templates", "sql", "module.sq
 
 // ---------- router patches ----------
 
-const routesInsertText = `${routesIndent}${names.entities}: "${names.route}",\n`;
-const routesConfig =
-  routesConfigSource.slice(0, routesCloseIndex) +
-  routesInsertText +
-  routesConfigSource.slice(routesCloseIndex);
-// Belt and suspenders: the slice-based insert above is positional and cannot
-// silently no-op the way the old bare "} as const;" String.replace could,
-// but verify the content actually changed and contains what was meant to be
-// inserted, rather than trusting it blindly.
-if (routesConfig === routesConfigSource || !routesConfig.includes(routesInsertText)) {
+// Both maps are patched in one pass. ROUTE_TITLES sits below ROUTES in the
+// file, so its insert is applied first: splicing the lower offset first would
+// shift the higher one and corrupt the second insert.
+const routesInsertText = `${routesLoc.indent}${names.entities}: "${names.route}",
+`;
+const titlesInsertText = `${titlesLoc.indent}"${names.route}": "${names.Entities}",
+`;
+
+const [firstLoc, firstText, secondLoc, secondText] =
+  titlesLoc.closeIndex > routesLoc.closeIndex
+    ? [titlesLoc, titlesInsertText, routesLoc, routesInsertText]
+    : [routesLoc, routesInsertText, titlesLoc, titlesInsertText];
+
+let routesConfig =
+  routesConfigSource.slice(0, firstLoc.closeIndex) +
+  firstText +
+  routesConfigSource.slice(firstLoc.closeIndex);
+routesConfig =
+  routesConfig.slice(0, secondLoc.closeIndex) +
+  secondText +
+  routesConfig.slice(secondLoc.closeIndex);
+
+// Belt and suspenders: the slice-based inserts above are positional and cannot
+// silently no-op, but verify the content actually changed and contains both
+// inserts rather than trusting it blindly.
+if (
+  routesConfig === routesConfigSource ||
+  !routesConfig.includes(routesInsertText) ||
+  !routesConfig.includes(titlesInsertText)
+) {
   fail(`Failed to patch routes.config.tsx: content did not change as expected.`);
 }
 writeFileSync(routesConfigPath, routesConfig);
