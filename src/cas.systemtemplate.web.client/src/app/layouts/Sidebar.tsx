@@ -1,39 +1,77 @@
-import { NavLink } from "react-router-dom";
+import { NavLink, useMatch } from "react-router-dom";
 import { IconPackage, IconTags, IconLayoutDashboard, type Icon } from "@tabler/icons-react";
 import { useMenus } from "@app/providers/MenuProvider";
-import { cn } from "@shared/lib/cn";
+import {
+  Sidebar as SidebarRoot,
+  SidebarContent,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
+} from "@shared/components/ui/sidebar";
 import type { UserSystemMenu } from "@app/providers/MenuProvider";
 
 /** The server stores an icon name; map it to a component, defaulting rather than crashing. */
 const ICONS: Record<string, Icon> = { tags: IconTags, package: IconPackage };
 
-function MenuItem({ menu, depth = 0 }: { menu: UserSystemMenu; depth?: number }) {
-  const Icon = ICONS[menu.icon ?? ""] ?? IconLayoutDashboard;
-  const paddingLeft = depth * 12;
+/**
+ * Submenus render through SidebarMenuSub, which only styles one level. Deeper
+ * nesting recurses through the same component, so a three-level menu still
+ * renders correctly rather than silently flattening.
+ */
+function SubMenuItem({ menu }: { menu: UserSystemMenu }) {
+  const hasChildren = Boolean(menu.subMenus?.length);
+  const isActive = useMatch({ path: menu.path, end: false }) !== null;
 
   return (
-    <div>
-      <NavLink
-        to={menu.path}
-        className={({ isActive }) =>
-          cn(
-            "flex items-center gap-2 rounded-md px-3 py-2 text-sm",
-            isActive ? "bg-primary text-primary-foreground" : "hover:bg-muted",
-          )
-        }
-        style={{ paddingLeft: `${0.75 + paddingLeft / 16}rem` }}
-      >
-        <Icon className="h-4 w-4" />
-        {menu.menuName}
-      </NavLink>
-      {menu.subMenus && menu.subMenus.length > 0 && (
-        <div>
-          {menu.subMenus.map((submenu) => (
-            <MenuItem key={submenu.menuId} menu={submenu} depth={depth + 1} />
+    <SidebarMenuSubItem>
+      <SidebarMenuSubButton asChild isActive={isActive}>
+        <NavLink to={menu.path}>{menu.menuName}</NavLink>
+      </SidebarMenuSubButton>
+      {hasChildren && (
+        <SidebarMenuSub>
+          {menu.subMenus!.map((submenu) => (
+            <SubMenuItem key={submenu.menuId} menu={submenu} />
           ))}
-        </div>
+        </SidebarMenuSub>
       )}
-    </div>
+    </SidebarMenuSubItem>
+  );
+}
+
+function MenuItem({ menu }: { menu: UserSystemMenu }) {
+  const MenuIcon = ICONS[menu.icon ?? ""] ?? IconLayoutDashboard;
+  const hasChildren = Boolean(menu.subMenus?.length);
+  // end:false so a parent stays highlighted while a child route is open.
+  const isActive = useMatch({ path: menu.path, end: false }) !== null;
+
+  return (
+    <SidebarMenuItem>
+      {/*
+        SidebarMenuButton renders the anchor itself via asChild. Wrapping a
+        NavLink around the button instead would nest one anchor inside another
+        and leave isActive on the wrapper, where the button's active styling
+        never sees it.
+      */}
+      <SidebarMenuButton asChild isActive={isActive} tooltip={menu.menuName}>
+        <NavLink to={menu.path}>
+          <MenuIcon />
+          <span>{menu.menuName}</span>
+        </NavLink>
+      </SidebarMenuButton>
+      {hasChildren && (
+        <SidebarMenuSub>
+          {menu.subMenus!.map((submenu) => (
+            <SubMenuItem key={submenu.menuId} menu={submenu} />
+          ))}
+        </SidebarMenuSub>
+      )}
+    </SidebarMenuItem>
   );
 }
 
@@ -41,13 +79,23 @@ export function Sidebar() {
   const { menus } = useMenus();
 
   return (
-    <aside className="w-60 shrink-0 border-r bg-muted/30">
-      <div className="flex h-14 items-center px-4 font-semibold">CAS System Template</div>
-      <nav className="space-y-1 px-2">
-        {menus.map((menu) => (
-          <MenuItem key={menu.menuId} menu={menu} />
-        ))}
-      </nav>
-    </aside>
+    <SidebarRoot collapsible="icon">
+      <SidebarHeader>
+        <div className="flex h-10 items-center px-2 font-semibold group-data-[collapsible=icon]:hidden">
+          CAS System Template
+        </div>
+      </SidebarHeader>
+      <SidebarContent>
+        <SidebarGroup>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {menus.map((menu) => (
+                <MenuItem key={menu.menuId} menu={menu} />
+              ))}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+      </SidebarContent>
+    </SidebarRoot>
   );
 }
