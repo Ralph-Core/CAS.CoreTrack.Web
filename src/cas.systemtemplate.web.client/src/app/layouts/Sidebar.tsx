@@ -7,6 +7,7 @@ import {
   type Icon,
 } from "@tabler/icons-react";
 import { useMenus } from "@app/providers/MenuProvider";
+import { CoreMark } from "@shared/components/common/CoreMark";
 import {
   Collapsible,
   CollapsibleContent,
@@ -110,8 +111,12 @@ export function Sidebar() {
   return (
     <SidebarRoot collapsible="icon">
       <SidebarHeader>
-        <div className="flex h-10 items-center px-2 font-semibold group-data-[collapsible=icon]:hidden">
-          CAS System Template
+        {/* The mark stays visible in the collapsed rail; only the wordmark hides. */}
+        <div className="flex h-10 items-center gap-2 px-2 group-data-[collapsible=icon]:px-0 group-data-[collapsible=icon]:justify-center">
+          <CoreMark className="size-6 shrink-0 text-[#E82629]" />
+          <span className="truncate font-semibold group-data-[collapsible=icon]:hidden">
+            CAS System Template
+          </span>
         </div>
       </SidebarHeader>
       <SidebarContent>
