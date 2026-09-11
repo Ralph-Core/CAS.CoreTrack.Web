@@ -88,4 +88,53 @@ public class UserAccessTypeServiceTests
 		Assert.False(type.IsActive);
 		await _uow.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
 	}
+
+	[Fact]
+	public async Task DeleteAsync_refuses_a_type_that_still_has_active_grants()
+	{
+		var sut = CreateSut();
+		_types.GetByIdAsync(6, Arg.Any<CancellationToken>())
+			.Returns(new UserAccessType { Id = 6, AccessType = "Auditor", IsActive = true });
+		// Own-account guard must not trip so the active-grants guard is what's exercised.
+		_grants.ExistsAsync(Arg.Any<Expression<Func<UserAccess, bool>>>(), Arg.Any<CancellationToken>())
+			.Returns(false);
+		_executor.CountAsync(Arg.Any<IQueryable<UserAccess>>(), Arg.Any<CancellationToken>()).Returns(3);
+		_executor.CountAsync(Arg.Any<IQueryable<SystemMenu>>(), Arg.Any<CancellationToken>()).Returns(0);
+
+		var act = () => sut.DeleteAsync(6);
+
+		var ex = await Assert.ThrowsAsync<ConflictException>(act);
+		Assert.Contains("3", ex.Message);
+	}
+
+	[Fact]
+	public async Task DeleteAsync_refuses_to_delete_the_callers_own_access_type()
+	{
+		var sut = CreateSut();
+		_types.GetByIdAsync(3, Arg.Any<CancellationToken>())
+			.Returns(new UserAccessType { Id = 3, AccessType = "Administrator", IsActive = true });
+		// The caller (user 7) holds an active grant on type 3.
+		_grants.ExistsAsync(Arg.Any<Expression<Func<UserAccess, bool>>>(), Arg.Any<CancellationToken>())
+			.Returns(true);
+
+		var act = () => sut.DeleteAsync(3);
+
+		var ex = await Assert.ThrowsAsync<ConflictException>(act);
+		Assert.Contains("your own account", ex.Message);
+	}
+
+	[Fact]
+	public async Task UpdateAsync_rejects_a_duplicate_active_name_on_rename()
+	{
+		var sut = CreateSut();
+		_types.GetByIdAsync(8, Arg.Any<CancellationToken>())
+			.Returns(new UserAccessType { Id = 8, AccessType = "Auditor", IsActive = true });
+		_types.ExistsAsync(Arg.Any<Expression<Func<UserAccessType, bool>>>(), Arg.Any<CancellationToken>())
+			.Returns(true);
+
+		var act = () => sut.UpdateAsync(8, new UpdateUserAccessTypeRequest("Administrator", true));
+
+		var ex = await Assert.ThrowsAsync<ConflictException>(act);
+		Assert.Contains("Administrator", ex.Message);
+	}
 }
