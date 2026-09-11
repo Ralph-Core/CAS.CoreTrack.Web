@@ -220,9 +220,13 @@ Run both scripts, in order, against the **client/tenant application database** (
 one `System_Template` resolves to — not the super-application database):
 
 ```powershell
-sqlcmd -S <server> -d <database> -i db/seed/001_template_tables.sql
-sqlcmd -S <server> -d <database> -i db/seed/002_reference_module.sql
+sqlcmd -S <server> -d <database> -I -i db/seed/001_template_tables.sql
+sqlcmd -S <server> -d <database> -I -i db/seed/002_reference_module.sql
 ```
+
+The `-I` flag turns `QUOTED_IDENTIFIER` ON for the session; `sqlcmd` defaults it OFF, and
+`002_reference_module.sql` creates `UX_categories_name` as a **filtered** index (`WHERE
+is_active = 1`), which SQL Server refuses to create unless `QUOTED_IDENTIFIER` is ON.
 
 Both scripts are idempotent — every `CREATE TABLE` is guarded by
 `IF OBJECT_ID(...) IS NULL`, every index by a `sys.indexes` check, and every insert by

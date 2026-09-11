@@ -108,9 +108,13 @@ plan's placeholder `7001`.
 application database:
 
 ```powershell
-sqlcmd -S <server> -d <database> -i db/seed/001_template_tables.sql
-sqlcmd -S <server> -d <database> -i db/seed/002_reference_module.sql
+sqlcmd -S <server> -d <database> -I -i db/seed/001_template_tables.sql
+sqlcmd -S <server> -d <database> -I -i db/seed/002_reference_module.sql
 ```
+
+The `-I` flag turns `QUOTED_IDENTIFIER` ON for the session; `sqlcmd` defaults it OFF, and
+`002_reference_module.sql` creates a filtered index (see below), which SQL Server refuses
+to create unless `QUOTED_IDENTIFIER` is ON.
 
 The definitions are deliberately **not** repeated here. Two copies of a schema in one
 repository drift, and the copy in a checklist is the one nobody updates — read
@@ -305,11 +309,13 @@ creates `items`, `IX_items_category_id`, and `FK_items_categories` alongside
 `categories`. If you skipped it, run it now (it is idempotent):
 
 ```powershell
-sqlcmd -S <server> -d <database> -i db/seed/002_reference_module.sql
+sqlcmd -S <server> -d <database> -I -i db/seed/002_reference_module.sql
 ```
 
-As in Task 9, the column definitions are not duplicated here; `db/seed/002_reference_module.sql`
-is the single copy.
+As in Task 9, `-I` turns `QUOTED_IDENTIFIER` ON, which the filtered index
+`UX_categories_name` requires — `sqlcmd` defaults it OFF and SQL Server refuses to
+create the index without it. As in Task 9, the column definitions are not duplicated
+here; `db/seed/002_reference_module.sql` is the single copy.
 
 ### Step 7: Verify paging, sorting, search, and the FK guard
 
@@ -503,9 +509,12 @@ DROP TABLE categories;
 Then, twice in a row:
 
 ```powershell
-sqlcmd -S <server> -d <database> -i db/seed/002_reference_module.sql
-sqlcmd -S <server> -d <database> -i db/seed/002_reference_module.sql
+sqlcmd -S <server> -d <database> -I -i db/seed/002_reference_module.sql
+sqlcmd -S <server> -d <database> -I -i db/seed/002_reference_module.sql
 ```
+
+`-I` turns `QUOTED_IDENTIFIER` ON; without it SQL Server refuses to create the filtered
+index `UX_categories_name` (`sqlcmd` defaults the setting OFF).
 
 Expected: both runs succeed with no error. The first run creates `categories`,
 `items`, their indexes, and the two `system_menus` rows (`/categories`, `/items`); the

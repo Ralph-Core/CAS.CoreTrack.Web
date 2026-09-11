@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { Button } from "@shared/components/ui/button";
@@ -8,6 +8,7 @@ import { ConfirmDialog } from "@shared/components/common/ConfirmDialog";
 import { DataTable } from "@shared/components/common/DataTable";
 import { PageHeader } from "@shared/components/common/PageHeader";
 import { useDisclosure } from "@shared/hooks/useDisclosure";
+import { usePermission } from "@shared/hooks/usePermission";
 import {
   systemMenuColumns,
   userAccessColumns,
@@ -32,6 +33,8 @@ type PendingDelete =
   | { kind: "grant"; row: UserAccessDto }
   | { kind: "type"; row: UserAccessTypeDto };
 
+type TabKey = "menus" | "user-access" | "access-types";
+
 /** A static table: this page's lists are small, so paging and sorting stay client-side. */
 const staticTableProps = {
   page: 1,
@@ -42,7 +45,29 @@ const staticTableProps = {
 
 export default function SystemConfigurationPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const tab = searchParams.get("tab") ?? "menus";
+  const { has } = usePermission();
+
+  const canViewMenus = has("systemmenu.view");
+  const canViewUserAccess = has("useraccess.view");
+  const canViewAccessTypes = has("useraccesstype.view");
+
+  // The first tab (in display order) the user actually has permission to see.
+  // Falls back to "menus" only when the user can see none of them — the tab
+  // content itself is still gated below, so nothing renders in that case.
+  const firstVisibleTab: TabKey = canViewMenus
+    ? "menus"
+    : canViewUserAccess
+      ? "user-access"
+      : canViewAccessTypes
+        ? "access-types"
+        : "menus";
+
+  const requestedTab = searchParams.get("tab");
+  const tabIsVisible =
+    (requestedTab === "menus" && canViewMenus) ||
+    (requestedTab === "user-access" && canViewUserAccess) ||
+    (requestedTab === "access-types" && canViewAccessTypes);
+  const tab: TabKey = tabIsVisible ? (requestedTab as TabKey) : firstVisibleTab;
 
   const menus = systemMenuQueries.useList();
   const grants = userAccessQueries.useList();
@@ -57,6 +82,42 @@ export default function SystemConfigurationPage() {
   const typeDialog = useDisclosure<UserAccessTypeDto>();
 
   const [pending, setPending] = useState<PendingDelete | undefined>();
+
+  const [menuSearch, setMenuSearch] = useState("");
+  const [grantSearch, setGrantSearch] = useState("");
+  const [typeSearch, setTypeSearch] = useState("");
+
+  const menuRows = useMemo(
+    () =>
+      (menus.data ?? []).filter((menu) => {
+        const query = menuSearch.toLowerCase();
+        return (
+          menu.menuName.toLowerCase().includes(query) ||
+          menu.menuPath.toLowerCase().includes(query)
+        );
+      }),
+    [menus.data, menuSearch],
+  );
+
+  const grantRows = useMemo(
+    () =>
+      (grants.data ?? []).filter((grant) => {
+        const query = grantSearch.toLowerCase();
+        return (
+          grant.userFullName.toLowerCase().includes(query) ||
+          grant.userEmail.toLowerCase().includes(query)
+        );
+      }),
+    [grants.data, grantSearch],
+  );
+
+  const typeRows = useMemo(
+    () =>
+      (types.data ?? []).filter((type) =>
+        type.accessType.toLowerCase().includes(typeSearch.toLowerCase()),
+      ),
+    [types.data, typeSearch],
+  );
 
   const isDeleting = removeMenu.isPending || removeGrant.isPending || removeType.isPending;
 
@@ -107,9 +168,12 @@ export default function SystemConfigurationPage() {
         description="Menus, user access, and access types for this system."
         action={
           tab === "menus" ? (
-            <Can permission="systemmenu.create">
+            // The menu form's access-type picker is populated from useraccesstype.view;
+            // without it the dropdown is empty and userAccessTypeId cannot be set, so the
+            // "New menu" action is withheld rather than opening an unsaveable form.
+            has("systemmenu.create") && has("useraccesstype.view") ? (
               <Button onClick={() => menuDialog.open()}>New menu</Button>
-            </Can>
+            ) : undefined
           ) : tab === "user-access" ? (
             <Can permission="useraccess.create">
               <Button onClick={() => grantDialog.open()}>Grant access</Button>
@@ -124,52 +188,58 @@ export default function SystemConfigurationPage() {
 
       <Tabs value={tab} onValueChange={(value) => setSearchParams({ tab: value })}>
         <TabsList>
-          <TabsTrigger value="menus">Menus</TabsTrigger>
-          <TabsTrigger value="user-access">User Access</TabsTrigger>
-          <TabsTrigger value="access-types">Access Types</TabsTrigger>
+          {canViewMenus ? <TabsTrigger value="menus">Menus</TabsTrigger> : null}
+          {canViewUserAccess ? <TabsTrigger value="user-access">User Access</TabsTrigger> : null}
+          {canViewAccessTypes ? <TabsTrigger value="access-types">Access Types</TabsTrigger> : null}
         </TabsList>
 
-        <TabsContent value="menus">
-          <DataTable
-            columns={systemMenuColumns(menuDialog.open, (row) => setPending({ kind: "menu", row }))}
-            data={menus.data ?? []}
-            isLoading={menus.isLoading}
-            total={menus.data?.length ?? 0}
-            pageSize={menus.data?.length || 1}
-            sortColumn="menuName"
-            search=""
-            onSearchChange={() => undefined}
-            {...staticTableProps}
-          />
-        </TabsContent>
+        {canViewMenus ? (
+          <TabsContent value="menus">
+            <DataTable
+              columns={systemMenuColumns(menuDialog.open, (row) => setPending({ kind: "menu", row }))}
+              data={menuRows}
+              isLoading={menus.isLoading}
+              total={menuRows.length}
+              pageSize={menuRows.length || 1}
+              sortColumn="menuName"
+              search={menuSearch}
+              onSearchChange={setMenuSearch}
+              {...staticTableProps}
+            />
+          </TabsContent>
+        ) : null}
 
-        <TabsContent value="user-access">
-          <DataTable
-            columns={userAccessColumns(grantDialog.open, (row) => setPending({ kind: "grant", row }))}
-            data={grants.data ?? []}
-            isLoading={grants.isLoading}
-            total={grants.data?.length ?? 0}
-            pageSize={grants.data?.length || 1}
-            sortColumn="userFullName"
-            search=""
-            onSearchChange={() => undefined}
-            {...staticTableProps}
-          />
-        </TabsContent>
+        {canViewUserAccess ? (
+          <TabsContent value="user-access">
+            <DataTable
+              columns={userAccessColumns(grantDialog.open, (row) => setPending({ kind: "grant", row }))}
+              data={grantRows}
+              isLoading={grants.isLoading}
+              total={grantRows.length}
+              pageSize={grantRows.length || 1}
+              sortColumn="userFullName"
+              search={grantSearch}
+              onSearchChange={setGrantSearch}
+              {...staticTableProps}
+            />
+          </TabsContent>
+        ) : null}
 
-        <TabsContent value="access-types">
-          <DataTable
-            columns={userAccessTypeColumns(typeDialog.open, (row) => setPending({ kind: "type", row }))}
-            data={types.data ?? []}
-            isLoading={types.isLoading}
-            total={types.data?.length ?? 0}
-            pageSize={types.data?.length || 1}
-            sortColumn="accessType"
-            search=""
-            onSearchChange={() => undefined}
-            {...staticTableProps}
-          />
-        </TabsContent>
+        {canViewAccessTypes ? (
+          <TabsContent value="access-types">
+            <DataTable
+              columns={userAccessTypeColumns(typeDialog.open, (row) => setPending({ kind: "type", row }))}
+              data={typeRows}
+              isLoading={types.isLoading}
+              total={typeRows.length}
+              pageSize={typeRows.length || 1}
+              sortColumn="accessType"
+              search={typeSearch}
+              onSearchChange={setTypeSearch}
+              {...staticTableProps}
+            />
+          </TabsContent>
+        ) : null}
       </Tabs>
 
       <SystemMenuFormDialog open={menuDialog.isOpen} menu={menuDialog.data} onClose={menuDialog.close} />
