@@ -1,0 +1,108 @@
+import type { ColumnDef } from "@tanstack/react-table";
+import { IconPencil, IconTrash } from "@tabler/icons-react";
+import { Badge } from "@shared/components/ui/badge";
+import { Button } from "@shared/components/ui/button";
+import { Can } from "@shared/components/common/Can";
+import type {
+  SystemMenuDto,
+  UserAccessDto,
+  UserAccessTypeDto,
+} from "@features/system-configuration/types";
+
+function actionsColumn<T>(
+  editPermission: string,
+  deletePermission: string,
+  deleteLabel: string,
+  onEdit: (row: T) => void,
+  onDelete: (row: T) => void,
+): ColumnDef<T, unknown> {
+  return {
+    id: "actions",
+    header: "",
+    cell: ({ row }) => (
+      <div className="flex justify-end gap-1">
+        <Can permission={editPermission}>
+          <Button variant="ghost" size="icon" onClick={() => onEdit(row.original)} aria-label="Edit">
+            <IconPencil className="h-4 w-4" />
+          </Button>
+        </Can>
+        <Can permission={deletePermission}>
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => onDelete(row.original)}
+            aria-label={deleteLabel}
+          >
+            <IconTrash className="h-4 w-4" />
+          </Button>
+        </Can>
+      </div>
+    ),
+  };
+}
+
+const dash = <span className="text-muted-foreground">—</span>;
+
+export function systemMenuColumns(
+  onEdit: (menu: SystemMenuDto) => void,
+  onDelete: (menu: SystemMenuDto) => void,
+): ColumnDef<SystemMenuDto, unknown>[] {
+  return [
+    { accessorKey: "menuName", header: "Menu" },
+    { accessorKey: "menuPath", header: "Path" },
+    { accessorKey: "accessType", header: "Access type" },
+    {
+      accessorKey: "parentName",
+      header: "Parent",
+      cell: ({ row }) => row.original.parentName ?? dash,
+    },
+    {
+      accessorKey: "orderBy",
+      header: "Order",
+      cell: ({ row }) => row.original.orderBy ?? dash,
+    },
+    actionsColumn("systemmenu.edit", "systemmenu.delete", "Delete", onEdit, onDelete),
+  ];
+}
+
+export function userAccessColumns(
+  onEdit: (grant: UserAccessDto) => void,
+  onDelete: (grant: UserAccessDto) => void,
+): ColumnDef<UserAccessDto, unknown>[] {
+  return [
+    { accessorKey: "userFullName", header: "User" },
+    { accessorKey: "userEmail", header: "Email" },
+    { accessorKey: "accessType", header: "Access type" },
+    {
+      accessorKey: "isActive",
+      header: "Status",
+      cell: ({ row }) => (
+        <Badge variant={row.original.isActive ? "default" : "secondary"}>
+          {row.original.isActive ? "Active" : "Inactive"}
+        </Badge>
+      ),
+    },
+    actionsColumn("useraccess.edit", "useraccess.delete", "Deactivate", onEdit, onDelete),
+  ];
+}
+
+export function userAccessTypeColumns(
+  onEdit: (type: UserAccessTypeDto) => void,
+  onDelete: (type: UserAccessTypeDto) => void,
+): ColumnDef<UserAccessTypeDto, unknown>[] {
+  return [
+    { accessorKey: "accessType", header: "Name" },
+    { accessorKey: "menuCount", header: "Menus" },
+    { accessorKey: "activeGrantCount", header: "Users" },
+    {
+      accessorKey: "isActive",
+      header: "Status",
+      cell: ({ row }) => (
+        <Badge variant={row.original.isActive ? "default" : "secondary"}>
+          {row.original.isActive ? "Active" : "Inactive"}
+        </Badge>
+      ),
+    },
+    actionsColumn("useraccesstype.edit", "useraccesstype.delete", "Deactivate", onEdit, onDelete),
+  ];
+}
