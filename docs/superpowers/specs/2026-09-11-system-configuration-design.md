@@ -129,12 +129,19 @@ Features/SystemMenus/       ISystemMenuService, SystemMenuService,
 ```
 
 Each service exposes the `ICategoryService` surface: `GetAllAsync`, `GetByIdAsync`,
-`GetDropDownAsync`, `CreateAsync`, `UpdateAsync`, `DeleteAsync`. `UserAccessService` and
-`SystemMenuService` additionally expose `GetTableAsync(DataTableRequest, ...)` following
-`ItemService`, since both are expected to grow beyond a page of rows.
+`GetDropDownAsync`, `CreateAsync`, `UpdateAsync`, `DeleteAsync`.
 
-`DataTableOptions` are server-owned constants on each service — the column names reach Dynamic
-LINQ and must never come from the client.
+**No service exposes `GetTableAsync`.** An earlier draft of this spec gave `UserAccessService`
+and `SystemMenuService` the server-side `DataTableRequest` surface that `ItemService` uses.
+That is dropped: all three of these tables are administrative and small — a system has a
+handful of access types, one menu row per entry per access type, and one grant per user — and
+the page renders them with client-side filtering, exactly as `CategoriesPage` does. Adding
+server-side paging would mean `DataTableOptions` constants, Dynamic LINQ column whitelists, and
+a paging UI for lists that fit on one screen.
+
+If a deployment's `user_access` grows past what one request should return, `GetTableAsync`
+follows `ItemService` verbatim and is a contained addition to that one service — the guard
+rails and DTOs do not change.
 
 ### Controllers
 
