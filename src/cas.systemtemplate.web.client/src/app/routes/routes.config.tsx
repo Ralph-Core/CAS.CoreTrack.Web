@@ -2,6 +2,7 @@ export const ROUTES = {
   dashboard: "/",
   categories: "/categories",
   items: "/items",
+  systemConfiguration: "/system-configuration",
 } as const;
 
 /**
@@ -14,4 +15,5 @@ export const ROUTE_TITLES: Record<string, string> = {
   "/": "Dashboard",
   "/categories": "Categories",
   "/items": "Items",
+  "/system-configuration": "System Configuration",
 };

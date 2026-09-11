@@ -5,6 +5,7 @@ import { PermissionGuard } from "@app/routes/PermissionGuard";
 import { ROUTES } from "@app/routes/routes.config";
 import CategoriesPage from "@features/categories/pages/CategoriesPage";
 import ItemsPage from "@features/items/pages/ItemsPage";
+import SystemConfigurationPage from "@features/system-configuration/pages/SystemConfigurationPage";
 
 export const router = createBrowserRouter(
   [
@@ -22,6 +23,12 @@ export const router = createBrowserRouter(
             {
               element: <PermissionGuard permission="item.view" />,
               children: [{ path: ROUTES.items, element: <ItemsPage /> }],
+            },
+            {
+              element: <PermissionGuard permission="systemmenu.view" />,
+              children: [
+                { path: ROUTES.systemConfiguration, element: <SystemConfigurationPage /> },
+              ],
             },
             // generate-module inserts routes above this line
           ],

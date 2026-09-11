@@ -3,6 +3,7 @@ import {
   IconChevronRight,
   IconLayoutDashboard,
   IconPackage,
+  IconSettings,
   IconTags,
   type Icon,
 } from "@tabler/icons-react";
@@ -31,7 +32,7 @@ import {
 import type { UserSystemMenu } from "@app/providers/MenuProvider";
 
 /** The server stores an icon name; map it to a component, defaulting rather than crashing. */
-const ICONS: Record<string, Icon> = { tags: IconTags, package: IconPackage };
+const ICONS: Record<string, Icon> = { tags: IconTags, package: IconPackage, settings: IconSettings };
 
 /** end:false so a parent stays highlighted while one of its children is open. */
 function useIsActive(path: string): boolean {
