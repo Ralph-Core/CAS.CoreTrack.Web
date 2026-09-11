@@ -41,7 +41,7 @@
 - Create: `src/CAS.SystemTemplate.Application/Features/UserAccessTypes/UserAccessTypeService.cs`
 - Create: `tests/CAS.SystemTemplate.Application.Tests/CAS.SystemTemplate.Application.Tests.csproj`
 - Create: `tests/CAS.SystemTemplate.Application.Tests/UserAccessTypeServiceTests.cs`
-- Modify: `CAS.SystemTemplate.Web.Server.sln` (add the test project)
+- Modify: `CAS.SystemTemplate.Web.sln` (add the test project)
 
 **Interfaces:**
 - Consumes: `IUnitOfWork`, `IQueryExecutor`, `ICurrentUser` from `Application/Common/Interfaces`; `UserAccessType`, `UserAccess`, `SystemMenu` from `Domain/Entities/CurrentApplication/Tables`; `ApiResponses`, `ApiResponse<T>`, `DropDownDto` from `Application/Common/Models`; `ConflictException`, `NotFoundException` from `Application/Common/Exceptions`.
