@@ -571,3 +571,62 @@ confirm each of the following:
 
 Confirm the browser console shows no errors and no React warnings while doing all of
 the above.
+
+## System Configuration
+
+The `/system-configuration` page administers the three tables that govern navigation and
+system access. Its guard rails are the point of the module: each one refuses an operation
+that would lock an administrator out or silently restructure the sidebar, and each returns
+a 409 whose **message text is the feature** — a guard that fires with the wrong message is
+a failed check, not a cosmetic one.
+
+**What you must supply first:** a bearer token carrying the module's permissions
+(`systemmenu.view|create|edit|delete`, `useraccess.*`, `useraccesstype.*`). These are
+issued by the identity server, not stored in this database — see the README's "Where
+permission strings come from". Until they are issued every endpoint here returns 403 and
+none of the checks below can run.
+
+**Seeding note.** `db/seed/003_system_configuration_menu.sql` inserts the sidebar row for
+the access type named `Administrator`. A database whose access type is named something
+else (this template's own dev database uses `admin`) gets **zero rows and no error** — the
+filter is a `WHERE`, not a constraint. Check the rowcount rather than trusting a clean
+exit. The page is always reachable at `/system-configuration` regardless, so a missing
+menu row costs discoverability, not access.
+
+- **The page is reachable and its tabs survive a reload.** Open
+  `/system-configuration`. Confirm the sidebar shows a "System Configuration" entry with a
+  settings icon (this requires both the seed row's `menu_icon` value and a matching key in
+  `Sidebar.tsx`'s `ICONS` map — a mismatch silently renders the generic dashboard icon).
+  Switch tabs and confirm the URL gains `?tab=user-access` / `?tab=access-types`, then
+  reload and confirm you land on the same tab.
+- **Each of the six guards returns 409 with its own message.** Each check must show the
+  server's text in the error toast, not a generic failure:
+  1. Deactivate the access type your own account holds → "it is the access type of your
+     own account".
+  2. Delete your own access grant → "it is your own account's access to this system".
+  3. Grant access to a user who already has an active grant → "already has an active
+     access grant".
+  4. Delete a menu that has children → "still has child menus".
+  5. Edit a menu and set its parent to itself → "cannot be its own parent".
+  6. Delete an access type that still has menus → "still has N menu(s)", naming the count.
+- **A parent cycle is refused.** With menu A parented to B, edit B and set its parent to
+  A → "would create a cycle in the menu tree". This is the check that a hop-limited walk,
+  rather than a single-level comparison, is actually running.
+- **"— None —" means no parent.** Edit a top-level menu and confirm the parent picker
+  shows "— None —" selected rather than a blank placeholder. Save without touching it,
+  then explicitly re-select "— None —" and save again. Both must succeed: the picker's
+  sentinel is `0` and the server rejects a literal `parentId` of 0 with "Parent menu 0
+  does not exist.", so this check proves the client still normalises it back to null.
+- **Deleting a menu is permanent; deleting a grant or a type is not.** `system_menus` has
+  no `is_active` column, so its delete is a hard `DELETE` — confirm a deleted menu is gone
+  from the table and from the sidebar after a reload. By contrast, a deactivated access
+  grant or access type stays in its own table with an "Inactive" badge and merely drops
+  out of pickers.
+- **The module can hide itself, by design.** Deleting the System Configuration menu row
+  removes it from the sidebar. This is accepted, not guarded: the route stays reachable by
+  typing `/system-configuration`, and special-casing one `menu_path` would break the
+  moment `init-project.mjs` rewrites the base path. Confirm the page still loads by URL
+  after deleting its own menu row, then re-seed the row.
+
+Confirm the browser console shows no errors and no React warnings while doing all of the
+above.
