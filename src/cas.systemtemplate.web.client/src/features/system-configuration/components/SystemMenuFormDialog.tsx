@@ -42,18 +42,27 @@ export function SystemMenuFormDialog({ open, menu, onClose }: Props) {
             menuName: menu.menuName,
             menuPath: menu.menuPath,
             menuIcon: menu.menuIcon ?? "",
-            parentId: menu.parentId ?? null,
+            // 0 is the "— None —" sentinel in parentOptions below; the SelectField's
+            // numeric mode has no representation for null, so null/undefined must be
+            // mapped to 0 here or the field falls back to the empty placeholder state.
+            parentId: menu.parentId ?? 0,
             isParent: menu.isParent ?? false,
             isSubParent: menu.isSubParent ?? false,
             orderBy: menu.orderBy ?? null,
           }
-        : systemMenuDefaults,
+        : { ...systemMenuDefaults, parentId: 0 },
     );
   }, [menu, open, form]);
 
   async function onSubmit(values: SystemMenuFormValues) {
     try {
-      const payload = { ...values, menuIcon: values.menuIcon || null };
+      const payload = {
+        ...values,
+        menuIcon: values.menuIcon || null,
+        // Reverse the 0 = "— None —" sentinel: the server treats parentId as a real
+        // FK and only skips the parent-existence check when it is null, not 0.
+        parentId: values.parentId ? values.parentId : null,
+      };
       if (menu) {
         await update.mutateAsync({ id: menu.id, payload });
         toast.success("Menu updated.");
