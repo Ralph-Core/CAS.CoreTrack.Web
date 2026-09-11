@@ -267,3 +267,42 @@ edits to `router.tsx` and `routes.config.tsx`. `Sidebar.tsx` is **not** edited �
 
 **Tests — 1 new project**, `tests/CAS.SystemTemplate.Application.Tests/`, with one test class
 per service, added to `CAS.SystemTemplate.Web.sln`.
+
+---
+
+## Known, deliberately deferred (post-implementation)
+
+Recorded during implementation review and triaged at the final whole-branch review. None
+block use of the module; each says why it was left alone.
+
+- **`user_access_types.access_type` has no unique index.** The uniqueness guard in
+  `UserAccessTypeService` is application-level only, so two concurrent creates could both
+  insert the same active name. Deferred because adding the index is a schema change, which
+  this spec puts out of scope — the same reasoning that accepts the `MAX(id) + 1` race.
+- **`UserAccessTypeService.GetAllAsync`/`GetByIdAsync` duplicate their projection.** The
+  sibling `UserAccessService` and `SystemMenuService` both extracted a private
+  `ProjectedQuery()`; this one did not. Worth unifying if a third call site appears.
+- **`UserAccessService.CreateAsync` returns no success message**, delegating to
+  `GetByIdAsync`, unlike the other two services which pass `"X created."`. Invisible to
+  users — the client toasts its own text.
+- **`CreatedBy = currentUser.UserId ?? 0`** attributes a grant to user 0 when there is no
+  authenticated user. `UserAccess.CreatedBy` is a non-nullable `int`, so the audit
+  interceptor's `"system"` string sentinel has no equivalent here; the endpoint requires
+  `useraccess.create`, so an anonymous caller cannot reach it.
+- **`UserAccessService.CreateAsync` builds its entity outside `ExecuteInTransactionAsync`.**
+  That helper wraps the delegate in an EF execution strategy, which re-invokes it on a
+  transient failure — a retry would call `AddAsync` twice on an already-tracked instance.
+  Unreachable today because retries are not enabled on this context, but one configuration
+  flag away from being real. Move the initializer inside the delegate when touching it.
+- **`UserAccessService.UpdateAsync` can reactivate a grant without re-checking the
+  one-active-grant rule** that `CreateAsync` enforces. Unreachable from this UI — no dialog
+  exposes an `isActive` control, so `UpdateAsync` only ever echoes back the value it loaded.
+  If a reactivation control is ever added, `UpdateAsync` must gain that check.
+- **Parent-existence is checked in two forms** — `EnsureParentExistsAsync` on the create
+  path, a dictionary lookup inside `EnsureNoCycleAsync` on the update path. Inherent to
+  folding the two checks together; both throw the identical message.
+- **An invalid `?tab=` value falls back silently.** A URL naming an unknown tab resolves to
+  the first visible one rather than erroring.
+- **`db/seed/003_system_configuration_menu.sql` targets `access_type = 'Administrator'`.**
+  A database whose access type is named differently gets zero rows **and no error** — the
+  filter is a `WHERE`, not a constraint. Check the rowcount rather than the exit code.
