@@ -130,8 +130,7 @@ above, not the client application's own connection string (that one is resolved 
 you at startup, decrypted from `database_connections`).
 
 Set it in `src/CAS.SystemTemplate.Web.Server/appsettings.Development.json` for local
-development (that file is a per-developer override and is not meant to hold real
-secrets in source control long-term), or via user secrets / an environment variable
+development, or via user secrets / an environment variable
 (`ConnectionStrings__DefaultConnection`) for anything closer to production:
 
 ```json
@@ -141,6 +140,39 @@ secrets in source control long-term), or via user secrets / an environment varia
   }
 }
 ```
+
+`appsettings.Development.json` is **git-ignored** — it is the per-developer file that
+holds real credentials, so it is deliberately not in source control. A fresh clone will
+not have it; copy the template that ships beside it:
+
+```powershell
+copy src\CAS.SystemTemplate.Web.Server\appsettings.Development.json.example `
+     src\CAS.SystemTemplate.Web.Server\appsettings.Development.json
+```
+
+## Development-only `System_Template` override
+
+Normally the client/tenant connection string is resolved for you at startup, decrypted
+from the super-application's `database_connections` table. For local development you can
+skip that entirely: set `ConnectionStrings:System_Template` in
+`appsettings.Development.json` and, **when `ASPNETCORE_ENVIRONMENT=Development`**, that
+value is used verbatim — no `database_connections` row and no `DbManagerEncryptionKey`
+setting are needed.
+
+```json
+{
+  "ConnectionStrings": {
+    "DefaultConnection": "Server=...;Database=<super_application_db>;...",
+    "System_Template": "Server=...;Database=<tenant_db>;..."
+  }
+}
+```
+
+Leave it blank or omit it to use the normal encrypted lookup. The key is **inert outside
+Development** — in any other environment it is ignored even if present, and the encrypted
+lookup is the only path. `DefaultConnection` remains required in every environment
+regardless, because `SuperApplicationDbContext` is registered against it either way.
+See "Startup sequence" in `docs/ARCHITECTURE.md` for the exact ordering.
 
 ## Configure `Cors:AllowedOrigins`
 

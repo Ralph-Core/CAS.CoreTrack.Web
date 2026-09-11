@@ -9,13 +9,14 @@ using CAS.SystemTemplate.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 namespace CAS.SystemTemplate.Infrastructure;
 
 public static class DependencyInjection
 {
 	public static IServiceCollection AddInfrastructure(
-		this IServiceCollection services, IConfiguration configuration)
+		this IServiceCollection services, IConfiguration configuration, IHostEnvironment environment)
 	{
 		// The only secret in configuration. Everything else is resolved from the
 		// super application database at runtime.
@@ -31,8 +32,14 @@ public static class DependencyInjection
 		services.AddDbContext<SuperApplicationDbContext>(options =>
 			options.UseSqlServer(superConnectionString));
 
+		// In Development an explicit ConnectionStrings:System_Template wins, so a
+		// developer can point at a local database without a seeded
+		// database_connections row. Outside Development this returns null and the
+		// encrypted lookup below is the only path.
 		var currentConnectionString =
-			CurrentApplicationConnectionStringResolver.Resolve(superConnectionString);
+			CurrentApplicationConnectionStringResolver.ResolveDevelopmentOverride(
+				configuration, environment.EnvironmentName)
+			?? CurrentApplicationConnectionStringResolver.Resolve(superConnectionString);
 
 		services.AddScoped<AuditableEntityInterceptor>();
 

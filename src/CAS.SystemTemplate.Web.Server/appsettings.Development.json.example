@@ -1,0 +1,11 @@
+{
+  "//": "Copy this file to appsettings.Development.json and fill in real values.",
+  "//_defaultconnection": "REQUIRED in every environment. The super-application database.",
+  "//_system_template": "OPTIONAL, Development only. Defaults below to the local SQL Express instance, database core.agile.system.template, using Windows authentication - change it if your local database differs. When set, this is used verbatim as the tenant/client database and the encrypted database_connections lookup is skipped entirely - no database_connections row and no DbManagerEncryptionKey setting needed. Leave blank or remove to use the normal encrypted lookup. Ignored outside Development.",
+
+  "ConnectionStrings": {
+    "DefaultConnection": "Server=<server>;Database=<super_application_db>;User Id=<user>;Password=<password>;TrustServerCertificate=True;MultipleActiveResultSets=True",
+
+    "System_Template": "Server=.\\SQLEXPRESS;Database=core.agile.system.template;Trusted_Connection=True;Encrypt=False;TrustServerCertificate=True;MultipleActiveResultSets=True"
+  }
+}

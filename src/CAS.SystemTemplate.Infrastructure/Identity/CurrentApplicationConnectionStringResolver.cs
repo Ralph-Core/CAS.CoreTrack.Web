@@ -1,5 +1,6 @@
 using CAS.SystemTemplate.Infrastructure.Persistence.DbContexts;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 
 namespace CAS.SystemTemplate.Infrastructure.Identity;
 
@@ -12,6 +13,24 @@ public static class CurrentApplicationConnectionStringResolver
 {
 	// init-project.mjs rewrites this literal.
 	public const string ConnectionName = "System_Template";
+
+	/// <summary>
+	/// Development-only escape hatch. When <c>ConnectionStrings:System_Template</c> is
+	/// set and the environment is Development, that value is used verbatim and the
+	/// super application's database_connections table is never read. This exists so a
+	/// developer without a seeded database_connections row (or without the
+	/// DbManagerEncryptionKey setting) can still run the app against a local database.
+	/// It is deliberately inert outside Development — see <see cref="Resolve"/>.
+	/// </summary>
+	public static string? ResolveDevelopmentOverride(
+		IConfiguration configuration, string? environmentName)
+	{
+		if (!string.Equals(environmentName, "Development", StringComparison.OrdinalIgnoreCase))
+			return null;
+
+		var configured = configuration.GetConnectionString(ConnectionName);
+		return string.IsNullOrWhiteSpace(configured) ? null : configured.Trim('"');
+	}
 
 	public static string Resolve(string superApplicationConnectionString)
 	{

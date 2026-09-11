@@ -19,7 +19,12 @@ someone with a real environment to run it once.
 - A super-application connection string in
   `src/CAS.SystemTemplate.Web.Server/appsettings.Development.json`
   (`ConnectionStrings:DefaultConnection`) — see the README's "Configure
-  `ConnectionStrings:DefaultConnection`" section.
+  `ConnectionStrings:DefaultConnection`" section. That file is git-ignored; copy
+  `appsettings.Development.json.example` beside it if a fresh clone has no such file.
+  **Leave `ConnectionStrings:System_Template` blank for this checklist** — the
+  Development override documented in the README bypasses the encrypted
+  `database_connections` lookup, which is exactly the path the tasks below exist to
+  verify.
 - A `database_connections` row in that super-application database with
   `connection_name = 'System_Template'`, `is_active = 1`, and an encrypted connection
   string pointing at the client/tenant application database this template will serve.

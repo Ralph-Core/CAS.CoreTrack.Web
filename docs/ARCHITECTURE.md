@@ -45,7 +45,7 @@ that `Program.cs` calls.
 
 ```csharp
 builder.Services.AddApplication();
-builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddInfrastructure(builder.Configuration, builder.Environment);
 builder.Services.AddWebServer(builder.Configuration, builder.Environment);
 ```
 
@@ -62,7 +62,14 @@ is read and used immediately, before the DI container exists to hand it out:
    in configuration. If it is missing, `AddInfrastructure` throws immediately: there is
    no fallback connection string and none should be added.
 2. Register `SuperApplicationDbContext` against that connection string.
-3. Call `CurrentApplicationConnectionStringResolver.Resolve(superConnectionString)`
+3. **Development only:** if `ConnectionStrings:System_Template` is set and non-blank,
+   `CurrentApplicationConnectionStringResolver.ResolveDevelopmentOverride` returns it
+   verbatim and step 4 is skipped entirely — no `database_connections` row and no
+   `DbManagerEncryptionKey` setting are needed. This exists so a developer can run
+   against a local database without the shared super-application rows. The check is
+   `environment.EnvironmentName == "Development"`, so the key is inert in every other
+   environment even if it is present in configuration.
+4. Call `CurrentApplicationConnectionStringResolver.Resolve(superConnectionString)`
    (`Infrastructure/Identity/CurrentApplicationConnectionStringResolver.cs`). This runs
    **before** the DI container is built, so it constructs its own throwaway
    `SuperApplicationDbContext` by hand rather than resolving one. It queries
@@ -74,15 +81,20 @@ is read and used immediately, before the DI container exists to hand it out:
    configuration either — it is the `DbManagerEncryptionKey` row in the super
    application's `application_settings` table, loaded lazily so resolving the crypto
    service doesn't hit the database until something actually needs to decrypt.
-4. Register `CurrentApplicationDbContext` — the actual client/tenant database this
-   instance of the template serves — against the connection string decrypted in step 3,
+5. Register `CurrentApplicationDbContext` — the actual client/tenant database this
+   instance of the template serves — against the connection string from step 3 or 4,
    with `AuditableEntityInterceptor` attached and SQL retry-on-failure enabled.
-5. Register `ICurrentUser`, `IDateTimeProvider`, `IQueryExecutor`, `IDataTableBuilder`,
+6. Register `ICurrentUser`, `IDateTimeProvider`, `IQueryExecutor`, `IDataTableBuilder`,
    `IUserAccessRepository`, and `IUnitOfWork`.
 
 This ordering means the application **cannot start** without a reachable
 super-application database that already has a `System_Template` row in
-`database_connections` and a `DbManagerEncryptionKey` row in `application_settings`.
+`database_connections` and a `DbManagerEncryptionKey` row in `application_settings` —
+except in Development, where step 3's `ConnectionStrings:System_Template` override
+skips both requirements. `ConnectionStrings:DefaultConnection` is still mandatory in
+every environment, because `SuperApplicationDbContext` is registered against it
+regardless.
+
 That is deliberate: there is deliberately no fallback connection string, no in-memory
 provider, and no try/catch around this resolver to paper over its absence — see
 `docs/RUNTIME-ACCEPTANCE.md` for what a developer with a real environment must supply

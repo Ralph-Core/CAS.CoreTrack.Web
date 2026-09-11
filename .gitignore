@@ -400,3 +400,9 @@ manifest.webmanifest
 /Core.Agile.OpsPortal.Web.Server/ops_portal/coaching
 /Core.Agile.OpsPortal.Web.Server/request_form_docs/
 /Core.Agile.OpsPortal.Web.Server/vendor_profiles_docs/
+
+# Per-developer local configuration. Holds real connection strings
+# (ConnectionStrings:DefaultConnection and the Development-only
+# ConnectionStrings:System_Template override), so it must not be committed.
+# See appsettings.Development.json.example for the shape to copy.
+src/*/appsettings.Development.json
