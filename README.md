@@ -13,6 +13,8 @@ src/
   CAS.SystemTemplate.Infrastructure/  class library, net9.0
   CAS.SystemTemplate.Web.Server/      ASP.NET Core Web API, net9.0
 db/
+  000_create_database.sql             creates the tenant database, run against master
+  bootstrap.ps1                       creates the database + applies every seed, in order
   seed/                               idempotent SQL, see "Database setup" below
 docs/
   ADDING-A-MODULE.md                  walkthrough for scaffolding a new module
@@ -216,22 +218,56 @@ endpoint 403s no matter what this database contains.
 
 ## Database setup
 
-Run both scripts, in order, against the **client/tenant application database** (the
-one `System_Template` resolves to — not the super-application database):
+Everything below targets the **client/tenant application database** (the one
+`System_Template` resolves to — not the super-application database).
+
+### Quick start
+
+`db/bootstrap.ps1` creates the database and applies every seed script in order:
 
 ```powershell
+.\db\bootstrap.ps1 -Server <server> -Database <database>
+```
+
+It is idempotent, so re-running it is also how you apply newly added seed scripts to an
+existing database. Pass `-SeedOnly` to skip creation and apply the seeds alone:
+
+```powershell
+.\db\bootstrap.ps1 -Server <server> -Database <database> -SeedOnly
+```
+
+The runner discovers `db/seed/*.sql` by globbing and sorts by filename, so a newly added
+script is picked up automatically — the numeric prefix *is* the dependency order. It runs
+`sqlcmd` with `-b`, so a failing script stops the run instead of letting the next one
+execute against a half-built database.
+
+### Manual sequence
+
+The equivalent by hand. `db/000_create_database.sql` runs against **`master`**, because
+the database it creates does not exist yet; the seeds run against that new database:
+
+```powershell
+sqlcmd -S <server> -d master -I -v DbName="<database>" -i db/000_create_database.sql
 sqlcmd -S <server> -d <database> -I -i db/seed/001_template_tables.sql
 sqlcmd -S <server> -d <database> -I -i db/seed/002_reference_module.sql
+sqlcmd -S <server> -d <database> -I -i db/seed/003_system_configuration_menu.sql
+sqlcmd -S <server> -d <database> -I -i db/seed/004_permissions.sql
 ```
 
 The `-I` flag turns `QUOTED_IDENTIFIER` ON for the session; `sqlcmd` defaults it OFF, and
 `002_reference_module.sql` creates `UX_categories_name` as a **filtered** index (`WHERE
 is_active = 1`), which SQL Server refuses to create unless `QUOTED_IDENTIFIER` is ON.
 
-Both scripts are idempotent — every `CREATE TABLE` is guarded by
-`IF OBJECT_ID(...) IS NULL`, every index by a `sys.indexes` check, and every insert by
-an existence check — so re-running either one against a database that already has
-these tables is safe and a no-op.
+Every script is idempotent — `CREATE DATABASE` is guarded by a `DB_ID(...) IS NULL`
+check, every `CREATE TABLE` by `IF OBJECT_ID(...) IS NULL`, every index by a
+`sys.indexes` check, and every insert by an existence check — so re-running any of them
+against a database that already has these tables is safe and a no-op.
+
+`000_create_database.sql` creates the empty database and sets `READ_COMMITTED_SNAPSHOT`
+ON so readers do not block on writers. `DbName` has no default: without `-v DbName`,
+`sqlcmd` aborts rather than create a database under a guessed name. This script creates
+the **client/tenant** database only — the super-application database that holds
+`database_connections` remains outside this template's scope, as described above.
 
 `001_template_tables.sql` creates the spine tables (`user_access_types`,
 `user_access`, `system_menus`, `system_settings`, `audit_logs`) and seeds the
