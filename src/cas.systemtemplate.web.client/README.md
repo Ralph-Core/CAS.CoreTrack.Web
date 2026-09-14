@@ -61,13 +61,69 @@ run entirely against MSW while looking, from the terminal, exactly like a real-A
 | --- | --- | --- |
 | `.env.example` | yes | The template to copy. Never read by Vite. |
 | `.env` | no (`.gitignore`) | Your settings. This is the file both modes above mean. |
-| `.env.development.local` | no (`*.local`) | Optional local override for `npm run dev` only. Create it with `VITE_ENABLE_MOCKS=true` to get mocks out of the box without editing `.env`. |
+| `.env.development.local` | no (`*.local`) | Optional local override for `npm run dev` only. Create it with `VITE_ENABLE_MOCKS=true` to get mocks out of the box without editing `.env`. Also the only place `VITE_DEV_PASSWORD` belongs — see "Development-only auto-login". |
 | `.env.development` | no — **ignored on purpose** | Do not create one. It would override `.env` for every developer, not just you. |
 
 **If your checkout predates this change**, `.env.development` may still be on disk and
 still tracked in your index. Delete it — `git rm --cached
 src/cas.systemtemplate.web.client/.env.development` and remove the file — or every
 "real API" run you do is silently a mocked one.
+
+### Development-only auto-login
+
+Running against the real API normally bounces you to the identity server's sign-in page
+whenever the browser has no stored token. To skip that during development, set these in
+`.env.development.local`:
+
+```
+VITE_ENABLE_MOCKS=false
+VITE_DEV_AUTO_LOGIN=true
+VITE_DEV_LOGIN_URL=/identity-api/api/authentication/request
+VITE_DEV_IDENTIFIER=you@onecoredevit.com
+VITE_DEV_PASSWORD=your-password
+```
+
+`src/shared/lib/devAutoLogin.ts` POSTs those credentials before the first render and
+stores the returned token under the same `accessToken` key the real sign-in flow uses.
+
+Two details about the endpoint, both of which cost time to rediscover:
+
+- **It takes form encoding, not JSON.** A JSON body is answered with `"The UserEmail
+  field is required"` for every casing you try, which reads like a field-name problem
+  but is a content-type one.
+- **A rejected credential still returns HTTP 200**, with `success: false` and a
+  `responseText` reason. The envelope, not the status code, decides success.
+
+`VITE_DEV_LOGIN_URL` goes through the `/identity-api` dev proxy in `vite.config.ts`,
+which forwards to `https://system.onecoredevit.com/cas/services/super_application`.
+Going through the proxy keeps the POST same-origin, so it does not depend on the remote
+host's CORS policy staying permissive.
+
+It runs before React mounts, and that ordering is load-bearing: `AuthProvider` reads the
+token once at mount and `AuthGuard` redirects when it finds none, so a token arriving
+later would land too late to prevent the bounce.
+
+It stands down, with a console warning naming the specific cause, when any of these hold:
+
+- `VITE_DEV_AUTO_LOGIN` is not `"true"`
+- `VITE_ENABLE_MOCKS` is `"true"` — mocks seed their own fixture token
+- a still-valid token is already stored (an expired one is replaced)
+- any of the three `VITE_DEV_*` values is empty — the warning names which
+- the endpoint is unreachable, or refuses the credentials
+
+In every one of those cases the app boots signed-out and redirects exactly as it would
+without this feature, so a failed auto-login can never block startup.
+
+**This is development-only, and enforced rather than merely intended.** The whole
+function body sits behind `import.meta.env.DEV`, which Vite statically replaces with
+`false` in `npm run build` — so the credentials, the URL, and the fetch call are all
+tree-shaken out. Verified by building with deliberately-planted probe credentials in the
+environment and grepping `dist/`: zero occurrences in any artifact.
+
+That said, **treat whatever file holds `VITE_DEV_PASSWORD` as a secret.** Vite inlines
+every `VITE_*` value it can reach into the bundle; what protects you here is the `DEV`
+guard, not the variable name. Keep these in `.env.development.local` (gitignored via
+`*.local`) and never in `.env.example` or a tracked file.
 
 ### Mock permission roles
 

@@ -5,36 +5,72 @@ using CAS.SystemTemplate.Domain.Entities.CurrentApplication.Tables;
 
 namespace CAS.SystemTemplate.Application.Features.SystemMenus;
 
-public sealed class SystemMenuService(IUnitOfWork unitOfWork, IQueryExecutor executor) : ISystemMenuService
+public sealed class SystemMenuService(
+	IUnitOfWork unitOfWork,
+	IQueryExecutor executor,
+	IDataTableBuilder dataTable) : ISystemMenuService
 {
 	private IGenericRepository<SystemMenu> Repository => unitOfWork.Repository<SystemMenu>();
 
-	private IQueryable<SystemMenuDto> ProjectedQuery()
+	/// <summary>
+	/// Server-owned. These names reach Dynamic LINQ, so they never come from the client.
+	/// Named against SystemMenuDto, not the entity, because the table is built from the
+	/// projection below. ParentName is deliberately absent: it is a correlated subquery
+	/// rather than a column, so sorting or searching it is not worth the translation risk.
+	/// </summary>
+	private static readonly DataTableOptions TableOptions = new()
+	{
+		DefaultSortColumn = "MenuName",
+		SortableColumns = ["MenuName", "MenuPath", "AccessType", "OrderBy"],
+		SearchableColumns = ["MenuName", "MenuPath", "AccessType"]
+	};
+
+	public async Task<ApiResponse<DataTableResponse<SystemMenuDto>>> GetTableAsync(
+		DataTableRequest request, CancellationToken ct = default)
+	{
+		var result = await dataTable.BuildProjectedAsync(ProjectedQuery(), request, TableOptions, ct);
+
+		return ApiResponses.Ok(result);
+	}
+
+	/// <summary>
+	/// Ordered at the source, before projecting. Ordering the projection instead makes EF
+	/// rebuild the whole DTO — including the correlated parent-name subquery — inside the
+	/// ORDER BY, which it cannot translate; the query then throws at materialisation
+	/// rather than at compile time.
+	/// </summary>
+	private IQueryable<SystemMenuDto> ProjectedQuery(bool ordered = false)
 	{
 		var types = unitOfWork.Repository<UserAccessType>().Query();
 		var parents = Repository.Query();
 
-		return from menu in Repository.Query()
-			   join type in types on menu.UserAccessTypeId equals type.Id
-			   select new SystemMenuDto(
-				   menu.Id,
-				   menu.UserAccessTypeId,
-				   type.AccessType,
-				   menu.MenuName,
-				   menu.MenuPath,
-				   menu.MenuIcon,
-				   menu.ParentId,
-				   parents.Where(p => p.Id == menu.ParentId).Select(p => p.MenuName).FirstOrDefault(),
-				   menu.IsParent,
-				   menu.IsSubParent,
-				   menu.OrderBy);
+		var rows = from menu in Repository.Query()
+				   join type in types on menu.UserAccessTypeId equals type.Id
+				   select new { menu, type };
+
+		if (ordered)
+			rows = rows
+				.OrderBy(r => r.type.AccessType)
+				.ThenBy(r => r.menu.OrderBy ?? int.MaxValue)
+				.ThenBy(r => r.menu.MenuName);
+
+		return rows.Select(r => new SystemMenuDto(
+			r.menu.Id,
+			r.menu.UserAccessTypeId,
+			r.type.AccessType,
+			r.menu.MenuName,
+			r.menu.MenuPath,
+			r.menu.MenuIcon,
+			r.menu.ParentId,
+			parents.Where(p => p.Id == r.menu.ParentId).Select(p => p.MenuName).FirstOrDefault(),
+			r.menu.IsParent,
+			r.menu.IsSubParent,
+			r.menu.OrderBy));
 	}
 
 	public async Task<ApiResponse<List<SystemMenuDto>>> GetAllAsync(CancellationToken ct = default)
 	{
-		var data = await executor.ToListAsync(
-			ProjectedQuery().OrderBy(m => m.AccessType).ThenBy(m => m.OrderBy ?? int.MaxValue)
-				.ThenBy(m => m.MenuName), ct);
+		var data = await executor.ToListAsync(ProjectedQuery(ordered: true), ct);
 
 		return ApiResponses.Ok(data);
 	}

@@ -3,6 +3,7 @@ export const ROUTES = {
   categories: "/categories",
   items: "/items",
   systemConfiguration: "/system-configuration",
+  unauthorized: "/unauthorized",
 } as const;
 
 /**

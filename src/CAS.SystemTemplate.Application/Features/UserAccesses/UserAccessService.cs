@@ -10,33 +10,72 @@ public sealed class UserAccessService(
 	IUnitOfWork unitOfWork,
 	IQueryExecutor executor,
 	ICurrentUser currentUser,
-	IDateTimeProvider clock) : IUserAccessService
+	IDateTimeProvider clock,
+	IDataTableBuilder dataTable) : IUserAccessService
 {
 	private IGenericRepository<UserAccess> Repository => unitOfWork.Repository<UserAccess>();
 
-	/// <summary>Joins the user view for names; user_access stores only a bare user_id.</summary>
-	private IQueryable<UserAccessDto> ProjectedQuery()
+	/// <summary>
+	/// Server-owned. These names reach Dynamic LINQ, so they never come from the client.
+	/// Named against UserAccessDto, because the table is built from the projection below.
+	///
+	/// UserFullName is absent from both lists on purpose: it is concatenated in the
+	/// projection, not a column, so sorting or searching it makes EF rebuild the
+	/// expression inside ORDER BY / WHERE and throw at materialisation. UserEmail is a
+	/// straight column from the user view, so it stands in for searching people by name.
+	/// </summary>
+	private static readonly DataTableOptions TableOptions = new()
+	{
+		DefaultSortColumn = "UserEmail",
+		SortableColumns = ["UserEmail", "AccessType", "IsActive", "CreatedDate"],
+		SearchableColumns = ["UserEmail", "AccessType"]
+	};
+
+	public async Task<ApiResponse<DataTableResponse<UserAccessDto>>> GetTableAsync(
+		DataTableRequest request, CancellationToken ct = default)
+	{
+		var result = await dataTable.BuildProjectedAsync(ProjectedQuery(), request, TableOptions, ct);
+
+		return ApiResponses.Ok(result);
+	}
+
+	/// <summary>
+	/// Joins the user view for names; user_access stores only a bare user_id.
+	///
+	/// Ordering happens here, on the source columns, rather than on the returned
+	/// IQueryable. Ordering the projection instead makes EF rebuild the whole DTO inside
+	/// the ORDER BY — including the concatenated UserFullName — which it cannot
+	/// translate, and the query then throws at materialisation rather than at compile time.
+	/// </summary>
+	private IQueryable<UserAccessDto> ProjectedQuery(bool ordered = false)
 	{
 		var users = unitOfWork.Repository<VwCombinedUserInformation>().Query();
 		var types = unitOfWork.Repository<UserAccessType>().Query();
 
-		return from grant in Repository.Query()
-			   join user in users on grant.UserId equals user.UserId
-			   join type in types on grant.UserAccessId equals type.Id
-			   select new UserAccessDto(
-				   grant.Id,
-				   grant.UserId,
-				   ((user.FirstName ?? "") + " " + (user.LastName ?? "")).Trim(),
-				   user.UserEmail,
-				   grant.UserAccessId,
-				   type.AccessType,
-				   grant.IsActive,
-				   grant.CreatedDate);
+		var rows = from grant in Repository.Query()
+				   join user in users on grant.UserId equals user.UserId
+				   join type in types on grant.UserAccessId equals type.Id
+				   select new { grant, user, type };
+
+		// By the same columns the concatenation is built from, so the result matches what
+		// ordering by UserFullName would have produced.
+		if (ordered)
+			rows = rows.OrderBy(r => r.user.FirstName).ThenBy(r => r.user.LastName);
+
+		return rows.Select(r => new UserAccessDto(
+			r.grant.Id,
+			r.grant.UserId,
+			((r.user.FirstName ?? "") + " " + (r.user.LastName ?? "")).Trim(),
+			r.user.UserEmail,
+			r.grant.UserAccessId,
+			r.type.AccessType,
+			r.grant.IsActive,
+			r.grant.CreatedDate));
 	}
 
 	public async Task<ApiResponse<List<UserAccessDto>>> GetAllAsync(CancellationToken ct = default)
 	{
-		var data = await executor.ToListAsync(ProjectedQuery().OrderBy(g => g.UserFullName), ct);
+		var data = await executor.ToListAsync(ProjectedQuery(ordered: true), ct);
 		return ApiResponses.Ok(data);
 	}
 

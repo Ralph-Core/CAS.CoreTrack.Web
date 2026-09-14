@@ -6,9 +6,29 @@ using Mapster;
 
 namespace CAS.SystemTemplate.Application.Features.Categories;
 
-public sealed class CategoryService(IUnitOfWork unitOfWork, IQueryExecutor executor) : ICategoryService
+public sealed class CategoryService(
+	IUnitOfWork unitOfWork,
+	IQueryExecutor executor,
+	IDataTableBuilder dataTable) : ICategoryService
 {
 	private IGenericRepository<Category> Repository => unitOfWork.Repository<Category>();
+
+	/// <summary>Server-owned. These names reach Dynamic LINQ, so they never come from the client.</summary>
+	private static readonly DataTableOptions TableOptions = new()
+	{
+		DefaultSortColumn = "Name",
+		SortableColumns = ["Name", "IsActive", "CreatedAt"],
+		SearchableColumns = ["Name", "Description"]
+	};
+
+	public async Task<ApiResponse<DataTableResponse<CategoryDto>>> GetTableAsync(
+		DataTableRequest request, CancellationToken ct = default)
+	{
+		var result = await dataTable.BuildAsync<Category, CategoryDto>(
+			Repository.Query(), request, TableOptions, ct);
+
+		return ApiResponses.Ok(result);
+	}
 
 	public async Task<ApiResponse<List<CategoryDto>>> GetAllAsync(CancellationToken ct = default)
 	{

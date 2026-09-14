@@ -1,18 +1,19 @@
-import { Outlet } from "react-router-dom";
+import { Navigate, Outlet } from "react-router-dom";
+import { ROUTES } from "@app/routes/routes.config";
 import { usePermission } from "@shared/hooks/usePermission";
 
-/** Route-level counterpart to <Can>. Renders a plain message rather than
- *  redirecting, so a user who followed a stale link sees why. */
+/**
+ * Route-level counterpart to <Can>. Redirects to the standalone denial screen
+ * rather than rendering it here: that page is a full-screen layout, and
+ * returning it from inside DashboardLayout would nest it in the app shell.
+ *
+ * `replace` keeps the denied path out of history, so Back returns to wherever
+ * the user came from instead of bouncing off the guard again.
+ */
 export function PermissionGuard({ permission }: { permission: string }) {
   const { has } = usePermission();
 
-  if (!has(permission)) {
-    return (
-      <div className="rounded-md border border-dashed p-8 text-center text-sm text-muted-foreground">
-        You do not have permission to view this page.
-      </div>
-    );
-  }
+  if (!has(permission)) return <Navigate to={ROUTES.unauthorized} replace />;
 
   return <Outlet />;
 }

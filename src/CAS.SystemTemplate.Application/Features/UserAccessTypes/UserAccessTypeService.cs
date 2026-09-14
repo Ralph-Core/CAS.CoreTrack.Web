@@ -8,24 +8,55 @@ namespace CAS.SystemTemplate.Application.Features.UserAccessTypes;
 public sealed class UserAccessTypeService(
 	IUnitOfWork unitOfWork,
 	IQueryExecutor executor,
-	ICurrentUser currentUser) : IUserAccessTypeService
+	ICurrentUser currentUser,
+	IDataTableBuilder dataTable) : IUserAccessTypeService
 {
 	private IGenericRepository<UserAccessType> Repository => unitOfWork.Repository<UserAccessType>();
 
-	public async Task<ApiResponse<List<UserAccessTypeDto>>> GetAllAsync(CancellationToken ct = default)
+	/// <summary>
+	/// Server-owned. These names reach Dynamic LINQ, so they never come from the client.
+	/// Named against UserAccessTypeDto, because the table is built from the projection
+	/// below. The two counts are correlated subqueries rather than columns, so they stay
+	/// out of both lists.
+	/// </summary>
+	private static readonly DataTableOptions TableOptions = new()
+	{
+		DefaultSortColumn = "AccessType",
+		SortableColumns = ["AccessType", "IsActive"],
+		SearchableColumns = ["AccessType"]
+	};
+
+	/// <summary>
+	/// Ordered at the source when asked, before projecting: ordering the projection makes
+	/// EF rebuild the DTO — the correlated counts included — inside the ORDER BY, which it
+	/// cannot translate.
+	/// </summary>
+	private IQueryable<UserAccessTypeDto> ProjectedQuery(bool ordered = false)
 	{
 		var menus = unitOfWork.Repository<SystemMenu>().Query();
 		var grants = unitOfWork.Repository<UserAccess>().Query();
 
-		var data = await executor.ToListAsync(
-			Repository.Query()
-				.OrderBy(t => t.AccessType)
-				.Select(t => new UserAccessTypeDto(
-					t.Id,
-					t.AccessType,
-					t.IsActive,
-					menus.Count(m => m.UserAccessTypeId == t.Id),
-					grants.Count(g => g.UserAccessId == t.Id && g.IsActive))), ct);
+		var types = ordered ? Repository.Query().OrderBy(t => t.AccessType) : Repository.Query();
+
+		return types.Select(t => new UserAccessTypeDto(
+			t.Id,
+			t.AccessType,
+			t.IsActive,
+			menus.Count(m => m.UserAccessTypeId == t.Id),
+			grants.Count(g => g.UserAccessId == t.Id && g.IsActive)));
+	}
+
+	public async Task<ApiResponse<DataTableResponse<UserAccessTypeDto>>> GetTableAsync(
+		DataTableRequest request, CancellationToken ct = default)
+	{
+		var result = await dataTable.BuildProjectedAsync(ProjectedQuery(), request, TableOptions, ct);
+
+		return ApiResponses.Ok(result);
+	}
+
+	public async Task<ApiResponse<List<UserAccessTypeDto>>> GetAllAsync(CancellationToken ct = default)
+	{
+		var data = await executor.ToListAsync(ProjectedQuery(ordered: true), ct);
 
 		return ApiResponses.Ok(data);
 	}

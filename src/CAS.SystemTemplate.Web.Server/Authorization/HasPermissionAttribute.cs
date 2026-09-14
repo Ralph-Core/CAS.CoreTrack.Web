@@ -13,11 +13,15 @@ public sealed class HasPermissionAttribute(string permission) : Attribute, IFilt
 		new PermissionFilter(serviceProvider.GetRequiredService<ICurrentUser>(), permission);
 }
 
-internal sealed class PermissionFilter(ICurrentUser currentUser, string permission) : IAuthorizationFilter
+// Async, not IAuthorizationFilter: resolving permissions queries the database, and
+// blocking on that from the synchronous filter deadlocks against the DbContext's
+// retry-on-failure execution strategy.
+internal sealed class PermissionFilter(ICurrentUser currentUser, string permission)
+	: IAsyncAuthorizationFilter
 {
-	public void OnAuthorization(AuthorizationFilterContext context)
+	public async Task OnAuthorizationAsync(AuthorizationFilterContext context)
 	{
-		if (!currentUser.HasPermission(permission))
+		if (!await currentUser.HasPermissionAsync(permission, context.HttpContext.RequestAborted))
 			throw new ForbiddenException($"Missing permission '{permission}'.");
 	}
 }

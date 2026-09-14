@@ -16,9 +16,13 @@ interface SelectFieldProps {
   placeholder?: string;
   /** Radix Select works in strings; set this when the form value is numeric. */
   numeric?: boolean;
+  /** Shows the current selection but blocks changes, keeping the value in form state. */
+  disabled?: boolean;
 }
 
-export function SelectField({ name, label, options, placeholder = "Select…", numeric = false }: SelectFieldProps) {
+export function SelectField({
+  name, label, options, placeholder = "Select…", numeric = false, disabled = false,
+}: SelectFieldProps) {
   const { control, formState } = useFormContext();
   const error = formState.errors[name]?.message as string | undefined;
 
@@ -31,6 +35,7 @@ export function SelectField({ name, label, options, placeholder = "Select…", n
         render={({ field }) => (
           <Select
             value={field.value === undefined || field.value === null ? "" : String(field.value)}
+            disabled={disabled}
             onValueChange={(value) => field.onChange(numeric ? Number(value) : value)}
           >
             <SelectTrigger id={name}>

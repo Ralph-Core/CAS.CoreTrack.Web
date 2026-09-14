@@ -8,6 +8,12 @@ namespace CAS.SystemTemplate.Web.Server.Controllers;
 [Route("api/system-menus")]
 public class SystemMenusController(ISystemMenuService service) : ApiControllerBase
 {
+	[HttpPost("table")]
+	[HasPermission("systemmenu.view")]
+	public async Task<ActionResult<ApiResponse<DataTableResponse<SystemMenuDto>>>> GetTable(
+		[FromBody] DataTableRequest request, CancellationToken ct) =>
+		Ok(await service.GetTableAsync(request, ct));
+
 	[HttpGet]
 	[HasPermission("systemmenu.view")]
 	public async Task<ActionResult<ApiResponse<List<SystemMenuDto>>>> GetAll(CancellationToken ct) =>

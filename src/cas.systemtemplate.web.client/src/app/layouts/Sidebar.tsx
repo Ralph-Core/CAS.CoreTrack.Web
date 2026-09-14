@@ -44,13 +44,19 @@ function useIsActive(path: string): boolean {
  * rather than silently flattening.
  */
 function SubMenuItem({ menu }: { menu: UserSystemMenu }) {
+  const SubIcon = ICONS[menu.icon ?? ""] ?? IconLayoutDashboard;
   const isActive = useIsActive(menu.path);
   const hasChildren = Boolean(menu.subMenus?.length);
 
   return (
     <SidebarMenuSubItem>
-      <SidebarMenuSubButton asChild isActive={isActive}>
-        <NavLink to={menu.path}>{menu.menuName}</NavLink>
+      {/* The icon is a direct child of the button, which is where the primitive
+          sizes and colours it; wrapping it in a span would skip that. */}
+      <SidebarMenuSubButton asChild size="sm" isActive={isActive} className="font-medium">
+        <NavLink to={menu.path}>
+          <SubIcon />
+          <span>{menu.menuName}</span>
+        </NavLink>
       </SidebarMenuSubButton>
       {hasChildren && (
         <SidebarMenuSub>
@@ -72,7 +78,12 @@ function MenuItem({ menu }: { menu: UserSystemMenu }) {
   // inside it. Wrapping it instead nests one anchor in another and leaves
   // isActive on the wrapper, where the button's active styling never sees it.
   const button = (
-    <SidebarMenuButton asChild isActive={isActive} tooltip={menu.menuName}>
+    <SidebarMenuButton
+      asChild
+      isActive={isActive}
+      tooltip={menu.menuName}
+      className="text-xs font-medium"
+    >
       <NavLink to={menu.path}>
         <MenuIcon />
         <span>{menu.menuName}</span>
@@ -110,18 +121,28 @@ export function Sidebar() {
   const { menus } = useMenus();
 
   return (
-    <SidebarRoot collapsible="icon">
-      <SidebarHeader>
+    // Override the token rather than adding bg-white: the primitive paints
+    // bg-sidebar on the fixed panel, the mobile sheet and the inner container,
+    // so a single class would leave the others on the old shade.
+    <SidebarRoot
+      collapsible="icon"
+      className="[--sidebar:var(--color-white)] dark:[--sidebar:var(--color-neutral-950)]"
+    >
+      {/* h-14 sits on this element, the same one that carries the border, so it
+          boxes to exactly the Header's height; with the height on the inner div
+          instead the wrapper came out a border taller. gap-2 is cleared too, so
+          it cannot add space around the single child. */}
+      <SidebarHeader className="h-14 shrink-0 gap-0 border-b p-0">
         {/* The mark stays visible in the collapsed rail; only the wordmark hides. */}
-        <div className="flex h-10 items-center gap-2 px-2 group-data-[collapsible=icon]:px-0 group-data-[collapsible=icon]:justify-center">
+        <div className="flex h-full items-center gap-2 px-4 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0">
           <CoreMark className="size-6 shrink-0 text-[#E82629]" />
-          <span className="truncate font-semibold group-data-[collapsible=icon]:hidden">
+          <span className="truncate text-sm font-semibold group-data-[collapsible=icon]:hidden">
             CORE AGILE SYSTEM
           </span>
         </div>
       </SidebarHeader>
       <SidebarContent>
-        <SidebarGroup>
+        <SidebarGroup className="px-3 group-data-[collapsible=icon]:px-2">
           <SidebarGroupContent>
             <SidebarMenu>
               {menus.map((menu) => (

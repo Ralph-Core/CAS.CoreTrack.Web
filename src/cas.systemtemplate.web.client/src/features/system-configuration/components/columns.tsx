@@ -43,6 +43,16 @@ function actionsColumn<T>(
 
 const dash = <span className="text-muted-foreground">—</span>;
 
+/** Maps a column id to the server's SortableColumns entry. A column absent from this
+ *  map renders unsortable, which is correct: the server rejects anything not in its
+ *  own list. parentName is omitted because it is a correlated subquery, not a column. */
+export const SYSTEM_MENU_SORT_KEYS: Record<string, string> = {
+  menuName: "MenuName",
+  menuPath: "MenuPath",
+  accessType: "AccessType",
+  orderBy: "OrderBy",
+};
+
 export function systemMenuColumns(
   onEdit: (menu: SystemMenuDto) => void,
   onDelete: (menu: SystemMenuDto) => void,
@@ -65,6 +75,14 @@ export function systemMenuColumns(
   ];
 }
 
+/** userFullName is omitted on purpose: the server concatenates it in the projection,
+ *  so it is not a sortable column. Email sorts in its place. */
+export const USER_ACCESS_SORT_KEYS: Record<string, string> = {
+  userEmail: "UserEmail",
+  accessType: "AccessType",
+  isActive: "IsActive",
+};
+
 export function userAccessColumns(
   onEdit: (grant: UserAccessDto) => void,
   onDelete: (grant: UserAccessDto) => void,
@@ -85,6 +103,13 @@ export function userAccessColumns(
     actionsColumn("useraccess.edit", "useraccess.delete", "Deactivate", onEdit, onDelete),
   ];
 }
+
+/** The two counts are correlated subqueries rather than columns, so they stay
+ *  unsortable. */
+export const USER_ACCESS_TYPE_SORT_KEYS: Record<string, string> = {
+  accessType: "AccessType",
+  isActive: "IsActive",
+};
 
 export function userAccessTypeColumns(
   onEdit: (type: UserAccessTypeDto) => void,

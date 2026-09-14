@@ -11,6 +11,7 @@ public class UserAccessServiceTests
 {
 	private readonly IUnitOfWork _uow = Substitute.For<IUnitOfWork>();
 	private readonly IQueryExecutor _executor = Substitute.For<IQueryExecutor>();
+	private readonly IDataTableBuilder _dataTable = Substitute.For<IDataTableBuilder>();
 	private readonly ICurrentUser _currentUser = Substitute.For<ICurrentUser>();
 	private readonly IDateTimeProvider _clock = Substitute.For<IDateTimeProvider>();
 	private readonly IGenericRepository<UserAccess> _grants = Substitute.For<IGenericRepository<UserAccess>>();
@@ -22,7 +23,7 @@ public class UserAccessServiceTests
 		_uow.Repository<UserAccessType>().Returns(_types);
 		_currentUser.UserId.Returns(7);
 		_clock.Now.Returns(new DateTime(2026, 9, 11, 8, 0, 0));
-		return new UserAccessService(_uow, _executor, _currentUser, _clock);
+		return new UserAccessService(_uow, _executor, _currentUser, _clock, _dataTable);
 	}
 
 	[Fact]

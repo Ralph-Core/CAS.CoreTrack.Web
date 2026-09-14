@@ -11,5 +11,7 @@ public class VwCombinedUserInformation
 	public int UserReferenceId { get; set; }
 	public string? FirstName { get; set; }
 	public string? LastName { get; set; }
-	public int DepartmentId { get; set; }
+	// Nullable by construction: the view LEFT JOINs employee and client rows, so a
+	// credential with no matching record on its side of the UNION yields NULL here.
+	public int? DepartmentId { get; set; }
 }

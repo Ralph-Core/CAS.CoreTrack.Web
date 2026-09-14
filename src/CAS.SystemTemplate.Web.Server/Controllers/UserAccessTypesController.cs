@@ -8,6 +8,12 @@ namespace CAS.SystemTemplate.Web.Server.Controllers;
 [Route("api/user-access-types")]
 public class UserAccessTypesController(IUserAccessTypeService service) : ApiControllerBase
 {
+	[HttpPost("table")]
+	[HasPermission("useraccesstype.view")]
+	public async Task<ActionResult<ApiResponse<DataTableResponse<UserAccessTypeDto>>>> GetTable(
+		[FromBody] DataTableRequest request, CancellationToken ct) =>
+		Ok(await service.GetTableAsync(request, ct));
+
 	[HttpGet]
 	[HasPermission("useraccesstype.view")]
 	public async Task<ActionResult<ApiResponse<List<UserAccessTypeDto>>>> GetAll(CancellationToken ct) =>

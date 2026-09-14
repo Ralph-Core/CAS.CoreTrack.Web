@@ -23,6 +23,17 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
+      // Development-only, and paired with VITE_DEV_LOGIN_URL in .env.development.local.
+      // Routing the sign-in POST through the dev server keeps it same-origin, so it does
+      // not depend on the remote host's CORS policy staying permissive. Declared before
+      // "/api" because these keys are matched in insertion order and "/api" would
+      // otherwise swallow this prefix.
+      "/identity-api": {
+        target: "https://system.onecoredevit.com",
+        changeOrigin: true,
+        rewrite: (requestPath) =>
+          requestPath.replace(/^\/identity-api/, "/cas/services/super_application"),
+      },
       "/api": {
         target: "https://localhost:7013",
         changeOrigin: true,

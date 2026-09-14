@@ -4,6 +4,8 @@ namespace CAS.SystemTemplate.Application.Features.Categories;
 
 public interface ICategoryService
 {
+	Task<ApiResponse<DataTableResponse<CategoryDto>>> GetTableAsync(
+		DataTableRequest request, CancellationToken ct = default);
 	Task<ApiResponse<List<CategoryDto>>> GetAllAsync(CancellationToken ct = default);
 	Task<ApiResponse<CategoryDto>> GetByIdAsync(int id, CancellationToken ct = default);
 	Task<ApiResponse<List<DropDownDto>>> GetDropDownAsync(CancellationToken ct = default);

@@ -5,24 +5,19 @@ import { Can } from "@shared/components/common/Can";
 import { ConfirmDialog } from "@shared/components/common/ConfirmDialog";
 import { DataTable } from "@shared/components/common/DataTable";
 import { PageHeader } from "@shared/components/common/PageHeader";
+import { useDataTable } from "@shared/hooks/useDataTable";
 import { useDisclosure } from "@shared/hooks/useDisclosure";
 import { CategoryFormDialog } from "@features/categories/components/CategoryFormDialog";
-import { categoryColumns } from "@features/categories/components/columns";
+import { CATEGORY_SORT_KEYS, categoryColumns } from "@features/categories/components/columns";
 import { categoryQueries } from "@features/categories/queries";
 import type { CategoryDto } from "@features/categories/types";
 
 export default function CategoriesPage() {
-  const { data, isLoading } = categoryQueries.useList();
+  const table = useDataTable({ defaultSort: "Name" });
+  const { data, isLoading } = categoryQueries.useTable(table.request);
   const remove = categoryQueries.useRemove();
   const formDialog = useDisclosure<CategoryDto>();
   const [pendingDelete, setPendingDelete] = useState<CategoryDto | undefined>();
-  const [search, setSearch] = useState("");
-
-  // Matches name only. A module whose users expect the search to also cover
-  // description (or other fields) should extend this predicate accordingly.
-  const rows = (data ?? []).filter((category) =>
-    category.name.toLowerCase().includes(search.toLowerCase()),
-  );
 
   async function confirmDelete() {
     if (!pendingDelete) return;
@@ -50,17 +45,18 @@ export default function CategoriesPage() {
 
       <DataTable
         columns={categoryColumns(formDialog.open, setPendingDelete)}
-        data={rows}
+        data={data?.data ?? []}
         isLoading={isLoading}
-        total={rows.length}
-        page={1}
-        pageSize={rows.length || 1}
-        sortColumn="name"
-        sortDirection="asc"
-        search={search}
-        onSearchChange={setSearch}
-        onSort={() => undefined}
-        onPageChange={() => undefined}
+        total={data?.recordsFiltered ?? 0}
+        page={table.page}
+        pageSize={table.pageSize}
+        sortColumn={table.sortColumn}
+        sortDirection={table.sortDirection}
+        search={table.search}
+        sortKeyFor={(columnId) => CATEGORY_SORT_KEYS[columnId]}
+        onSearchChange={table.setSearch}
+        onSort={table.onSort}
+        onPageChange={table.onPageChange}
       />
 
       <CategoryFormDialog

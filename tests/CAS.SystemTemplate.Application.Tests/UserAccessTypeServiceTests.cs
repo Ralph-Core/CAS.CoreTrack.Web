@@ -11,6 +11,7 @@ public class UserAccessTypeServiceTests
 {
 	private readonly IUnitOfWork _uow = Substitute.For<IUnitOfWork>();
 	private readonly IQueryExecutor _executor = Substitute.For<IQueryExecutor>();
+	private readonly IDataTableBuilder _dataTable = Substitute.For<IDataTableBuilder>();
 	private readonly ICurrentUser _currentUser = Substitute.For<ICurrentUser>();
 	private readonly IGenericRepository<UserAccessType> _types = Substitute.For<IGenericRepository<UserAccessType>>();
 	private readonly IGenericRepository<UserAccess> _grants = Substitute.For<IGenericRepository<UserAccess>>();
@@ -22,7 +23,7 @@ public class UserAccessTypeServiceTests
 		_uow.Repository<UserAccess>().Returns(_grants);
 		_uow.Repository<SystemMenu>().Returns(_menus);
 		_currentUser.UserId.Returns(7);
-		return new UserAccessTypeService(_uow, _executor, _currentUser);
+		return new UserAccessTypeService(_uow, _executor, _currentUser, _dataTable);
 	}
 
 	[Fact]

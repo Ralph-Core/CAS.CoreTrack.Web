@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { request } from "@shared/api/httpClient";
 import { API_ROUTES, IDENTITY_URL } from "@shared/config/api.config";
 import { getToken } from "@shared/lib/storage";
-import { isTokenValid, permissionsFrom } from "@shared/lib/jwt";
+import { isTokenValid } from "@shared/lib/jwt";
 
 export interface CurrentUser {
   userId: number;
@@ -12,9 +12,12 @@ export interface CurrentUser {
   lastName?: string | null;
   email: string;
   fullName: string;
-  departmentId: number;
+  /** Null when the view's LEFT JOIN finds no employee/client record for the user. */
+  departmentId: number | null;
   userAccessId: number;
   accessType: string;
+  /** Resolved server-side from this application's own tables, not from the token. */
+  permissions: string[];
 }
 
 interface AuthContextValue {
@@ -41,11 +44,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AuthContextValue>(
     () => ({
       user,
-      permissions: permissionsFrom(token),
+      // From the verify_token payload, not the token's claims: permissions live in this
+      // application's database, so a grant applies on the next load without the super
+      // application having to reissue anything.
+      permissions: user?.permissions ?? [],
       isAuthenticated: tokenValid && user !== undefined,
       isLoading: tokenValid && isLoading,
     }),
-    [user, token, tokenValid, isLoading],
+    [user, tokenValid, isLoading],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

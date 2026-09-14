@@ -122,14 +122,19 @@ two, and nowhere else. `HasPermission` throws `ForbiddenException` when
 the permission list would say it can) but every call it makes would 403, which is a much
 harder bug to notice than an element that simply does not render.
 
-There is no third place, and in particular **no permission row in this database**.
-Permission strings are issued by the identity server in the token's `permissions` claim,
-comma-separated;
-`src/CAS.SystemTemplate.Infrastructure/Identity/CurrentUser.cs` is the only file in the
-whole repository that names that claim. `user_access` and `system_menus` decide which
-sidebar entries a user sees — neither has a permission column, and granting a
-`user_access` row grants **no** API permission. Getting
-a new permission string issued is a request to whoever administers the identity server;
+Permissions live in **this** application's database (the `System_Template` connection),
+not in the token. Two tables hold them: `permissions` lists every string this
+application recognises, and `user_access_type_permissions` grants a permission to a role
+(`user_access_types`). A user inherits grants through the `user_access` row that already
+assigns their role, so `user_access` now decides both the sidebar **and** API
+authorization.
+
+`src/CAS.SystemTemplate.Infrastructure/Identity/CurrentUser.cs` resolves that join once
+per request and caches it for the scope. The token is still required — it proves *who*
+the caller is via `user_id` — but it no longer says what they may do. The practical
+benefit: granting a permission takes effect on the user's next request, with no need for
+the identity server to reissue anything. Adding a new permission string is a row in
+`permissions` plus a grant, both in `db/seed/004_permissions.sql`;
 see the README's "Where permission strings come from" section. Searching this
 repository for a seeded permission row is the wrong search: there is nothing to find.
 
@@ -240,15 +245,16 @@ dotnet ef migrations add <Name> `
 
 ## `user_access` is not an API gate — known enforcement gap
 
-`user_access` is read in exactly one place: `UserAccessRepository.GetLoggedUserAsync`,
-reached only from `AuthenticationController`'s `verify_token` and menu endpoints. **No
-data endpoint consults it.** Authorization for every Categories and Items operation is
-decided entirely from the token's `permissions` claim, by `HasPermissionAttribute`.
+`user_access` is read in two places: `UserAccessRepository.GetLoggedUserAsync` (for
+`verify_token` and the menu endpoints) and `CurrentUser.Permissions`, which joins it to
+`user_access_type_permissions` to decide authorization for every `[HasPermission]`
+endpoint.
 
-The practical consequence, stated plainly because it is easy to assume otherwise:
-setting `user_access.is_active = 0` — the natural offboarding action — does **not** revoke
-API access. Every route the user's token carries permissions for stays reachable until
-that token expires. The same is true of the `is_active` and `is_lock_out` flags on
+Because that join runs per request, setting `user_access.is_active = 0` — the natural
+offboarding action — **does** now revoke API access on the user's next call, without
+waiting for their token to expire. Deactivating a grant row or a permission row has the
+same immediate effect. This was not true when permissions came from the token. Note that
+the `is_active` and `is_lock_out` flags on
 `vw_combined_user_informations`: they are mapped into the model but are not part of any
 authorization decision.
 
@@ -331,9 +337,9 @@ the thing a developer can read top-to-bottom to understand what the screen does.
 `[HasPermission("category.view")]` on the server and `<Can permission="category.view">`
 / `PermissionGuard` on the client spell the identical string, in exactly two places —
 see this file's backend section, "Permissions are `<module>.<action>`". They must never
-drift: `<Can>` decides whether an element renders using the client's own copy of the
-token's permissions, and the server decides whether the call it makes succeeds using
-its copy of the same claim. If the two spellings disagree, the UI element still renders
+drift: `<Can>` decides whether an element renders using the permission list the server
+sent in the `verify_token` payload, and the server decides whether the call it makes
+succeeds by resolving the same strings from its tables. If the two spellings disagree, the UI element still renders
 (the client's check passes) but every call it makes 403s — a far harder bug to notice
 than an element that simply never appears, because nothing on screen suggests the
 button is wired to a permission at all.

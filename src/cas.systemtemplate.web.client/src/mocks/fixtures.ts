@@ -73,6 +73,10 @@ export const mockUser = {
   departmentId: 1,
   userAccessId: 1,
   accessType: "Administrator",
+  // The client reads permissions from this payload, not from the token claim, so this
+  // is what VITE_MOCK_ROLE actually switches. The claim below is kept in step only so
+  // isStaleFixtureToken can still detect a token left over from the other role.
+  permissions: MOCK_ROLE_PERMISSIONS[MOCK_ROLE],
 };
 
 export const mockMenus = [

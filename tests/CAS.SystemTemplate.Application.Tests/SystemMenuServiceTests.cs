@@ -11,6 +11,7 @@ public class SystemMenuServiceTests
 {
 	private readonly IUnitOfWork _uow = Substitute.For<IUnitOfWork>();
 	private readonly IQueryExecutor _executor = Substitute.For<IQueryExecutor>();
+	private readonly IDataTableBuilder _dataTable = Substitute.For<IDataTableBuilder>();
 	private readonly IGenericRepository<SystemMenu> _menus = Substitute.For<IGenericRepository<SystemMenu>>();
 	private readonly IGenericRepository<UserAccessType> _types = Substitute.For<IGenericRepository<UserAccessType>>();
 
@@ -18,7 +19,7 @@ public class SystemMenuServiceTests
 	{
 		_uow.Repository<SystemMenu>().Returns(_menus);
 		_uow.Repository<UserAccessType>().Returns(_types);
-		return new SystemMenuService(_uow, _executor);
+		return new SystemMenuService(_uow, _executor, _dataTable);
 	}
 
 	[Fact]

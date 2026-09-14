@@ -5,6 +5,14 @@ import { Button } from "@shared/components/ui/button";
 import { Can } from "@shared/components/common/Can";
 import type { CategoryDto } from "@features/categories/types";
 
+/** Maps a column id to the server's SortableColumns entry.
+ *  A column absent from this map renders unsortable — which is correct,
+ *  because the server rejects anything not in its own list. */
+export const CATEGORY_SORT_KEYS: Record<string, string> = {
+  name: "Name",
+  isActive: "IsActive",
+};
+
 export function categoryColumns(
   onEdit: (category: CategoryDto) => void,
   onDelete: (category: CategoryDto) => void,

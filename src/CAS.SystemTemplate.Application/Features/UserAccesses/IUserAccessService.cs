@@ -4,6 +4,8 @@ namespace CAS.SystemTemplate.Application.Features.UserAccesses;
 
 public interface IUserAccessService
 {
+	Task<ApiResponse<DataTableResponse<UserAccessDto>>> GetTableAsync(
+		DataTableRequest request, CancellationToken ct = default);
 	Task<ApiResponse<List<UserAccessDto>>> GetAllAsync(CancellationToken ct = default);
 	Task<ApiResponse<UserAccessDto>> GetByIdAsync(int id, CancellationToken ct = default);
 

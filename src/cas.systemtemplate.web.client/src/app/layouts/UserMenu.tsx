@@ -40,7 +40,10 @@ export function UserMenu() {
         variant="ghost"
         size="icon"
         onClick={toggleTheme}
-        aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+        title="Toggle theme (D)"
+        aria-label={
+          theme === "dark" ? "Switch to light theme (D)" : "Switch to dark theme (D)"
+        }
       >
         {theme === "dark" ? <IconSun /> : <IconMoon />}
       </Button>

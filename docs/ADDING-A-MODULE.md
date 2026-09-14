@@ -142,12 +142,13 @@ should have been automatic:
    ```
 
 2. **No permission is issued by generating the module.** `[HasPermission("<entity>.view")]`
-   (and `.create`/`.edit`/`.delete`) checks the `permissions` claim of the bearer
-   token, which comes from the identity server — never from anything in this
-   repository or its database. **Until someone with access to the identity server
-   issues `<entity>.view`/`.create`/`.edit`/`.delete` for the relevant role and the
-   user re-authenticates, every one of this module's endpoints answers 403,
-   regardless of what the database contains or what `user_access` says.** There is
+   (and `.create`/`.edit`/`.delete`) is resolved from the `permissions` and
+   `user_access_type_permissions` tables in this application's own database.
+   **Until you add the new strings to `permissions` and grant them to a role, every one
+   of this module's endpoints answers 403.** Follow the pattern in
+   `db/seed/004_permissions.sql`: insert the four strings, then grant them to the roles
+   that should have them. The user does *not* need to re-authenticate — the grant
+   applies on their next request. There is
    no seed step that fixes this — see the root README's "Where permission strings
    come from" and `docs/CONVENTIONS.md`'s "Permissions are `<module>.<action>`".
 

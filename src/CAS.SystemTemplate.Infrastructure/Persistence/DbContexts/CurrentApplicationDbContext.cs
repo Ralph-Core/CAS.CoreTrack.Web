@@ -11,6 +11,8 @@ public class CurrentApplicationDbContext(DbContextOptions<CurrentApplicationDbCo
 	public DbSet<Item> Items => Set<Item>();
 	public DbSet<UserAccess> UserAccesses => Set<UserAccess>();
 	public DbSet<UserAccessType> UserAccessTypes => Set<UserAccessType>();
+	public DbSet<Permission> Permissions => Set<Permission>();
+	public DbSet<UserAccessTypePermission> UserAccessTypePermissions => Set<UserAccessTypePermission>();
 	public DbSet<SystemMenu> SystemMenus => Set<SystemMenu>();
 	public DbSet<SystemSetting> SystemSettings => Set<SystemSetting>();
 	public DbSet<AuditLog> AuditLogs => Set<AuditLog>();

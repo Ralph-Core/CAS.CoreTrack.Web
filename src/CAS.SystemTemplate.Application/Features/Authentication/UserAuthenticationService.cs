@@ -16,7 +16,10 @@ public sealed class UserAuthenticationService(IUnitOfWork unitOfWork, ICurrentUs
 			?? throw new NotFoundException(
 				$"User {UserId} has no active access record in this system.");
 
-		return ApiResponses.Ok(user);
+		// Attached here rather than in the repository: permissions are an authorization
+		// concern that ICurrentUser already owns and caches for this request, and the
+		// repository's job is the user record itself.
+		return ApiResponses.Ok(user with { Permissions = await currentUser.GetPermissionsAsync(ct) });
 	}
 
 	public async Task<ApiResponse<List<UserSystemMenuDto>>> GetMenusAsync(CancellationToken ct = default) =>

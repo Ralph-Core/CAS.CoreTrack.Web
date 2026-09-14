@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { Button } from "@shared/components/ui/button";
@@ -7,9 +7,13 @@ import { Can } from "@shared/components/common/Can";
 import { ConfirmDialog } from "@shared/components/common/ConfirmDialog";
 import { DataTable } from "@shared/components/common/DataTable";
 import { PageHeader } from "@shared/components/common/PageHeader";
+import { useDataTable } from "@shared/hooks/useDataTable";
 import { useDisclosure } from "@shared/hooks/useDisclosure";
 import { usePermission } from "@shared/hooks/usePermission";
 import {
+  SYSTEM_MENU_SORT_KEYS,
+  USER_ACCESS_SORT_KEYS,
+  USER_ACCESS_TYPE_SORT_KEYS,
   systemMenuColumns,
   userAccessColumns,
   userAccessTypeColumns,
@@ -35,14 +39,8 @@ type PendingDelete =
 
 type TabKey = "menus" | "user-access" | "access-types";
 
-/** A static table: this page's lists are small, so paging and sorting stay client-side. */
-const staticTableProps = {
-  page: 1,
-  sortDirection: "asc" as const,
-  onSort: () => undefined,
-  onPageChange: () => undefined,
-};
-
+/** Each tab is its own server-paged table: the three keep independent page, sort and
+ *  search state, so switching tabs does not disturb the other two. */
 export default function SystemConfigurationPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { has } = usePermission();
@@ -69,9 +67,13 @@ export default function SystemConfigurationPage() {
     (requestedTab === "access-types" && canViewAccessTypes);
   const tab: TabKey = tabIsVisible ? (requestedTab as TabKey) : firstVisibleTab;
 
-  const menus = systemMenuQueries.useList();
-  const grants = userAccessQueries.useList();
-  const types = userAccessTypeQueries.useList();
+  const menuTable = useDataTable({ defaultSort: "MenuName" });
+  const grantTable = useDataTable({ defaultSort: "UserEmail" });
+  const typeTable = useDataTable({ defaultSort: "AccessType" });
+
+  const menus = systemMenuQueries.useTable(menuTable.request);
+  const grants = userAccessQueries.useTable(grantTable.request);
+  const types = userAccessTypeQueries.useTable(typeTable.request);
 
   const removeMenu = systemMenuQueries.useRemove();
   const removeGrant = userAccessQueries.useRemove();
@@ -82,42 +84,6 @@ export default function SystemConfigurationPage() {
   const typeDialog = useDisclosure<UserAccessTypeDto>();
 
   const [pending, setPending] = useState<PendingDelete | undefined>();
-
-  const [menuSearch, setMenuSearch] = useState("");
-  const [grantSearch, setGrantSearch] = useState("");
-  const [typeSearch, setTypeSearch] = useState("");
-
-  const menuRows = useMemo(
-    () =>
-      (menus.data ?? []).filter((menu) => {
-        const query = menuSearch.toLowerCase();
-        return (
-          menu.menuName.toLowerCase().includes(query) ||
-          menu.menuPath.toLowerCase().includes(query)
-        );
-      }),
-    [menus.data, menuSearch],
-  );
-
-  const grantRows = useMemo(
-    () =>
-      (grants.data ?? []).filter((grant) => {
-        const query = grantSearch.toLowerCase();
-        return (
-          grant.userFullName.toLowerCase().includes(query) ||
-          grant.userEmail.toLowerCase().includes(query)
-        );
-      }),
-    [grants.data, grantSearch],
-  );
-
-  const typeRows = useMemo(
-    () =>
-      (types.data ?? []).filter((type) =>
-        type.accessType.toLowerCase().includes(typeSearch.toLowerCase()),
-      ),
-    [types.data, typeSearch],
-  );
 
   const isDeleting = removeMenu.isPending || removeGrant.isPending || removeType.isPending;
 
@@ -197,14 +163,18 @@ export default function SystemConfigurationPage() {
           <TabsContent value="menus">
             <DataTable
               columns={systemMenuColumns(menuDialog.open, (row) => setPending({ kind: "menu", row }))}
-              data={menuRows}
+              data={menus.data?.data ?? []}
               isLoading={menus.isLoading}
-              total={menuRows.length}
-              pageSize={menuRows.length || 1}
-              sortColumn="menuName"
-              search={menuSearch}
-              onSearchChange={setMenuSearch}
-              {...staticTableProps}
+              total={menus.data?.recordsFiltered ?? 0}
+              page={menuTable.page}
+              pageSize={menuTable.pageSize}
+              sortColumn={menuTable.sortColumn}
+              sortDirection={menuTable.sortDirection}
+              search={menuTable.search}
+              sortKeyFor={(columnId) => SYSTEM_MENU_SORT_KEYS[columnId]}
+              onSearchChange={menuTable.setSearch}
+              onSort={menuTable.onSort}
+              onPageChange={menuTable.onPageChange}
             />
           </TabsContent>
         ) : null}
@@ -213,14 +183,18 @@ export default function SystemConfigurationPage() {
           <TabsContent value="user-access">
             <DataTable
               columns={userAccessColumns(grantDialog.open, (row) => setPending({ kind: "grant", row }))}
-              data={grantRows}
+              data={grants.data?.data ?? []}
               isLoading={grants.isLoading}
-              total={grantRows.length}
-              pageSize={grantRows.length || 1}
-              sortColumn="userFullName"
-              search={grantSearch}
-              onSearchChange={setGrantSearch}
-              {...staticTableProps}
+              total={grants.data?.recordsFiltered ?? 0}
+              page={grantTable.page}
+              pageSize={grantTable.pageSize}
+              sortColumn={grantTable.sortColumn}
+              sortDirection={grantTable.sortDirection}
+              search={grantTable.search}
+              sortKeyFor={(columnId) => USER_ACCESS_SORT_KEYS[columnId]}
+              onSearchChange={grantTable.setSearch}
+              onSort={grantTable.onSort}
+              onPageChange={grantTable.onPageChange}
             />
           </TabsContent>
         ) : null}
@@ -229,14 +203,18 @@ export default function SystemConfigurationPage() {
           <TabsContent value="access-types">
             <DataTable
               columns={userAccessTypeColumns(typeDialog.open, (row) => setPending({ kind: "type", row }))}
-              data={typeRows}
+              data={types.data?.data ?? []}
               isLoading={types.isLoading}
-              total={typeRows.length}
-              pageSize={typeRows.length || 1}
-              sortColumn="accessType"
-              search={typeSearch}
-              onSearchChange={setTypeSearch}
-              {...staticTableProps}
+              total={types.data?.recordsFiltered ?? 0}
+              page={typeTable.page}
+              pageSize={typeTable.pageSize}
+              sortColumn={typeTable.sortColumn}
+              sortDirection={typeTable.sortDirection}
+              search={typeTable.search}
+              sortKeyFor={(columnId) => USER_ACCESS_TYPE_SORT_KEYS[columnId]}
+              onSearchChange={typeTable.setSearch}
+              onSort={typeTable.onSort}
+              onPageChange={typeTable.onPageChange}
             />
           </TabsContent>
         ) : null}

@@ -1,4 +1,4 @@
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 
 const STORAGE_KEY = "theme";
 export type Theme = "light" | "dark";
@@ -52,4 +52,34 @@ export function useTheme(): { theme: Theme; toggleTheme: () => void } {
     setTheme(readTheme() === "dark" ? "light" : "dark");
   }, []);
   return { theme, toggleTheme };
+}
+
+/** Fields where a bare letter is text the user is typing, not a command. */
+function isTyping(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  return ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
+}
+
+/**
+ * Binds "D" to the theme toggle, app-wide.
+ *
+ * The key is bare, so the handler stands down while the user is typing —
+ * otherwise searching for "Hardware" would flip the theme twice. Modifier
+ * combinations are ignored too, leaving Ctrl+D (bookmark) and the like to the
+ * browser; only an unmodified press toggles.
+ */
+export function useThemeShortcut(): void {
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent): void {
+      if (event.key !== "d" && event.key !== "D") return;
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.repeat || isTyping(event.target)) return;
+      event.preventDefault();
+      setTheme(readTheme() === "dark" ? "light" : "dark");
+    }
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 }

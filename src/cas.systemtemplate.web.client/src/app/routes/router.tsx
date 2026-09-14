@@ -1,5 +1,7 @@
 import { createBrowserRouter, Navigate } from "react-router-dom";
 import { DashboardLayout } from "@app/layouts/DashboardLayout";
+import NotFoundPage from "@app/pages/NotFoundPage";
+import UnauthorizedPage from "@app/pages/UnauthorizedPage";
 import { AuthGuard } from "@app/routes/AuthGuard";
 import { PermissionGuard } from "@app/routes/PermissionGuard";
 import { ROUTES } from "@app/routes/routes.config";
@@ -35,7 +37,10 @@ export const router = createBrowserRouter(
         },
       ],
     },
-    { path: "*", element: <div className="p-8">Page not found.</div> },
+    // Outside AuthGuard: a bad URL should say so rather than bounce an
+    // unauthenticated visitor to the identity server first.
+    { path: ROUTES.unauthorized, element: <UnauthorizedPage /> },
+    { path: "*", element: <NotFoundPage /> },
   ],
   // Derived from vite.config.ts's `base`, not repeated here: `base` is the documented
   // rename token, so a project generated from this template rewrites one string and the

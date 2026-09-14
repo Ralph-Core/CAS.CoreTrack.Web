@@ -8,6 +8,12 @@ namespace CAS.SystemTemplate.Web.Server.Controllers;
 [Route("api/categories")]
 public class CategoriesController(ICategoryService service) : ApiControllerBase
 {
+	[HttpPost("table")]
+	[HasPermission("category.view")]
+	public async Task<ActionResult<ApiResponse<DataTableResponse<CategoryDto>>>> GetTable(
+		[FromBody] DataTableRequest request, CancellationToken ct) =>
+		Ok(await service.GetTableAsync(request, ct));
+
 	[HttpGet]
 	[HasPermission("category.view")]
 	public async Task<ActionResult<ApiResponse<List<CategoryDto>>>> GetAll(CancellationToken ct) =>

@@ -13,16 +13,25 @@ interface DataTableProps<TData> {
   isLoading: boolean;
   /** recordsFiltered from the server — what the pager counts. */
   total: number;
-  page: number;
-  pageSize: number;
-  sortColumn: string;
-  sortDirection: "asc" | "desc";
   search: string;
+  onSearchChange: (value: string) => void;
+  /**
+   * Paging, supplied together by `useDataTable` when the server pages this
+   * resource. Omit all three for a resource with no table endpoint: the pager
+   * hides rather than rendering a control that cannot move.
+   */
+  page?: number;
+  pageSize?: number;
+  onPageChange?: (page: number) => void;
+  /**
+   * Sorting, likewise server-driven. Omit for an unsorted list; a column is
+   * sortable only when `sortKeyFor` returns a name the server accepts.
+   */
+  sortColumn?: string;
+  sortDirection?: "asc" | "desc";
+  onSort?: (column: string) => void;
   /** Maps a column id to the server-side sortable column name. */
   sortKeyFor?: (columnId: string) => string | undefined;
-  onSearchChange: (value: string) => void;
-  onSort: (column: string) => void;
-  onPageChange: (page: number) => void;
   emptyMessage?: string;
 }
 
@@ -33,20 +42,23 @@ interface DataTableProps<TData> {
  */
 export function DataTable<TData>({
   columns, data, isLoading, total, page, pageSize,
-  sortColumn, sortDirection, search, sortKeyFor,
+  sortColumn, sortDirection = "asc", search, sortKeyFor,
   onSearchChange, onSort, onPageChange,
   emptyMessage = "No records found.",
 }: DataTableProps<TData>) {
+  // A resource the server does not page supplies neither handler nor page size;
+  // the pager is then meaningless and the row count stands on its own.
+  const paged = page !== undefined && pageSize !== undefined && onPageChange !== undefined;
   // TanStack Table's useReactTable returns functions that close over internal state and
   // cannot be safely auto-memoized, so the React Compiler lint rule skips optimizing this
   // component. That is the compiler correctly declining to memoize an incompatible API,
   // not a bug to fix.
   // eslint-disable-next-line react-hooks/incompatible-library
-  const table = useReactTable({ data, columns, getCoreRowModel: getCoreRowModel(), manualPagination: true, manualSorting: true, manualFiltering: true, pageCount: Math.ceil(total / pageSize) });
+  const table = useReactTable({ data, columns, getCoreRowModel: getCoreRowModel(), manualPagination: true, manualSorting: true, manualFiltering: true, pageCount: paged ? Math.ceil(total / pageSize) : 1 });
 
-  const from = total === 0 ? 0 : (page - 1) * pageSize + 1;
-  const to = Math.min(page * pageSize, total);
-  const lastPage = Math.max(1, Math.ceil(total / pageSize));
+  const from = total === 0 || !paged ? 0 : (page - 1) * pageSize + 1;
+  const to = paged ? Math.min(page * pageSize, total) : total;
+  const lastPage = paged ? Math.max(1, Math.ceil(total / pageSize)) : 1;
 
   return (
     <div className="space-y-3">
@@ -63,15 +75,19 @@ export function DataTable<TData>({
             {table.getHeaderGroups().map((headerGroup) => (
               <TableRow key={headerGroup.id}>
                 {headerGroup.headers.map((header) => {
-                  const key = sortKeyFor?.(header.column.id);
+                  // Bound here rather than read inside onClick: the closure runs after
+                  // this narrowing would otherwise be lost, and a sortable header is
+                  // exactly one that has both a server column name and a handler.
+                  const sort = onSort;
+                  const key = sort ? sortKeyFor?.(header.column.id) : undefined;
                   const active = key !== undefined && key === sortColumn;
                   return (
                     <TableHead key={header.id}>
-                      {key ? (
+                      {key && sort ? (
                         <button
                           type="button"
                           className="inline-flex items-center gap-1 font-medium"
-                          onClick={() => onSort(key)}
+                          onClick={() => sort(key)}
                         >
                           {flexRender(header.column.columnDef.header, header.getContext())}
                           {!active ? <IconSelector className="h-3.5 w-3.5 opacity-50" />
@@ -121,16 +137,22 @@ export function DataTable<TData>({
       </div>
 
       <div className="flex items-center justify-between text-sm text-muted-foreground">
-        <span>{total === 0 ? "No records" : `Showing ${from}–${to} of ${total}`}</span>
-        <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => onPageChange(page - 1)}>
-            Previous
-          </Button>
-          <span className="tabular-nums">Page {page} of {lastPage}</span>
-          <Button variant="outline" size="sm" disabled={page >= lastPage} onClick={() => onPageChange(page + 1)}>
-            Next
-          </Button>
-        </div>
+        <span>
+          {total === 0 ? "No records"
+            : paged ? `Showing ${from}–${to} of ${total}`
+            : `${total} ${total === 1 ? "record" : "records"}`}
+        </span>
+        {paged ? (
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => onPageChange(page - 1)}>
+              Previous
+            </Button>
+            <span className="tabular-nums">Page {page} of {lastPage}</span>
+            <Button variant="outline" size="sm" disabled={page >= lastPage} onClick={() => onPageChange(page + 1)}>
+              Next
+            </Button>
+          </div>
+        ) : null}
       </div>
     </div>
   );
