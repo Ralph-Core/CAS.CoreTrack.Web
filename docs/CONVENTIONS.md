@@ -1,7 +1,7 @@
 # Conventions
 
 These are the rules this template's code follows, taken from the `Categories` and
-`Items` reference modules in `src/CAS.SystemTemplate.Application/Features/`. A later
+`Items` reference modules in `src/CAS.CoreTrack.Application/Features/`. A later
 plan's code generator is written against this document — the rules stated here become
 the rules every generated module follows. Each rule is stated with the reason it
 exists, because a rule without its reason is the first thing the next developer
@@ -9,7 +9,7 @@ discards when it becomes inconvenient.
 
 ## Controllers contain no `try`/`catch`
 
-`ExceptionHandlingMiddleware` (`src/CAS.SystemTemplate.Web.Server/Middleware/ExceptionHandlingMiddleware.cs`)
+`ExceptionHandlingMiddleware` (`src/CAS.CoreTrack.Web.Server/Middleware/ExceptionHandlingMiddleware.cs`)
 is the single place an exception is turned into an HTTP status and an `ApiResponse`
 envelope. If a controller caught its own exceptions it would either duplicate that
 mapping or produce a response shaped differently from every other endpoint. Throw
@@ -43,7 +43,7 @@ wall-clock time — every timestamp a user reads must come from here, never from
 `DateTime.Now` or `DateTime.UtcNow` called directly, so all of them agree on the same
 clock and the same timezone. `CreatedAt`/`CreatedBy`/`UpdatedAt`/`UpdatedBy` are never
 assigned by a service — `AuditableEntityInterceptor`
-(`src/CAS.SystemTemplate.Infrastructure/Persistence/Interceptors/AuditableEntityInterceptor.cs`)
+(`src/CAS.CoreTrack.Infrastructure/Persistence/Interceptors/AuditableEntityInterceptor.cs`)
 stamps every tracked `IAuditableEntity` in `SavingChanges`/`SavingChangesAsync`. Look at
 `CategoryService.CreateAsync`: it never sets `CreatedAt`, yet the row it returns has one.
 If a service stamped these fields itself, an update path that forgets to touch
@@ -55,7 +55,7 @@ to write.
 
 `IUnitOfWork.Repository<T>()` (`Common/Interfaces/IUnitOfWork.cs`) returns a generic
 `IGenericRepository<T>` backed by `GenericRepository<T>`
-(`src/CAS.SystemTemplate.Infrastructure/Persistence/Repositories/GenericRepository.cs`),
+(`src/CAS.CoreTrack.Infrastructure/Persistence/Repositories/GenericRepository.cs`),
 with `GetByIdAsync`, `GetAllAsync`, `FindAsync`, `ExistsAsync`, `Query()`, `AddAsync`,
 `Update`, `Remove`. Both `CategoryService` and `ItemService` use only this surface for
 `Category` and `Item` — neither has a dedicated repository class. Writing a new
@@ -70,10 +70,10 @@ genuinely cannot express the query, and say why in a comment at the point you ad
 
 `IUnitOfWork` (`Common/Interfaces/IUnitOfWork.cs`) has no `Dispose`/`DisposeAsync`
 member, and `UnitOfWork`
-(`src/CAS.SystemTemplate.Infrastructure/Persistence/UnitOfWork/UnitOfWork.cs`) does not
+(`src/CAS.CoreTrack.Infrastructure/Persistence/UnitOfWork/UnitOfWork.cs`) does not
 implement one either. The scoped `CurrentApplicationDbContext` it wraps is owned by the
 DI container, registered with `AddDbContext` in
-`src/CAS.SystemTemplate.Infrastructure/DependencyInjection.cs`, and the container
+`src/CAS.CoreTrack.Infrastructure/DependencyInjection.cs`, and the container
 disposes it at the end of the request scope. If `UnitOfWork` also disposed the context
 it was constructor-injected with, a second consumer resolved in the same scope — or the
 container's own end-of-scope disposal — would dispose it a second time. Do not add
@@ -112,7 +112,7 @@ verify a searchable column's CLR type is `string` before adding it.
 ## Permissions are `<module>.<action>`; the same string appears in two places
 
 `[HasPermission("category.view")]` on the controller action
-(`src/CAS.SystemTemplate.Web.Server/Authorization/HasPermissionAttribute.cs`,
+(`src/CAS.CoreTrack.Web.Server/Authorization/HasPermissionAttribute.cs`,
 used in `Controllers/CategoriesController.cs` and `Controllers/ItemsController.cs`) and
 the client's `<Can permission="category.view">` gate use the exact same string — those
 two, and nowhere else. `HasPermission` throws `ForbiddenException` when
@@ -122,14 +122,14 @@ two, and nowhere else. `HasPermission` throws `ForbiddenException` when
 the permission list would say it can) but every call it makes would 403, which is a much
 harder bug to notice than an element that simply does not render.
 
-Permissions live in **this** application's database (the `System_Template` connection),
+Permissions live in **this** application's database (the `CoreTrack` connection),
 not in the token. Two tables hold them: `permissions` lists every string this
 application recognises, and `user_access_type_permissions` grants a permission to a role
 (`user_access_types`). A user inherits grants through the `user_access` row that already
 assigns their role, so `user_access` now decides both the sidebar **and** API
 authorization.
 
-`src/CAS.SystemTemplate.Infrastructure/Identity/CurrentUser.cs` resolves that join once
+`src/CAS.CoreTrack.Infrastructure/Identity/CurrentUser.cs` resolves that join once
 per request and caches it for the scope. The token is still required — it proves *who*
 the caller is via `user_id` — but it no longer says what they may do. The practical
 benefit: granting a permission takes effect on the user's next request, with no need for
@@ -194,7 +194,7 @@ succeed again tomorrow — which is what 409 means. Rule: **referential guards t
 ## `SystemSetting` and `AuditLog` ship unwired — nothing writes to `audit_logs`
 
 `SystemSetting` and `AuditLog` have entities
-(`src/CAS.SystemTemplate.Domain/Entities/CurrentApplication/Tables/`), configurations,
+(`src/CAS.CoreTrack.Domain/Entities/CurrentApplication/Tables/`), configurations,
 `DbSet`s on `CurrentApplicationDbContext`, and tables in
 `db/seed/001_template_tables.sql`. They ship so that a module needing per-tenant settings
 or an audit trail does not re-derive the shape of either. **Nothing in this template
@@ -208,11 +208,11 @@ exists — if a module needs an audit trail, it must write one.
 
 Every table, e.g. `builder.ToTable("categories")`, and every column, e.g.
 `builder.Property(e => e.Name).HasColumnName("name")`
-(`src/CAS.SystemTemplate.Infrastructure/Persistence/Configurations/CurrentApplication/Tables/CategoryConfiguration.cs`,
+(`src/CAS.CoreTrack.Infrastructure/Persistence/Configurations/CurrentApplication/Tables/CategoryConfiguration.cs`,
 `ItemConfiguration.cs`), is named in its own `IEntityTypeConfiguration<T>` class, never
 inferred from the C# property name and never overridden with a `[Column]` /
 `[Table]` data annotation on the entity itself. Entities in
-`src/CAS.SystemTemplate.Domain/Entities/` stay Pascal-case C# with zero persistence
+`src/CAS.CoreTrack.Domain/Entities/` stay Pascal-case C# with zero persistence
 attributes, so `Domain` keeps its zero-package-reference rule (no
 `Microsoft.EntityFrameworkCore` attribute types leaking into it) and every mapping
 decision lives in exactly one file per entity, in `Infrastructure`, where a schema
@@ -227,7 +227,7 @@ CurrentApplication connection string out of the super application's `database_co
 table before the host is built, so every `dotnet ef` command would otherwise need a
 reachable super application database and a decryptable key row just to scaffold a file.
 `CurrentApplicationDbContextFactory`
-(`src/CAS.SystemTemplate.Infrastructure/Persistence/DbContexts/CurrentApplicationDbContextFactory.cs`)
+(`src/CAS.CoreTrack.Infrastructure/Persistence/DbContexts/CurrentApplicationDbContextFactory.cs`)
 is an `IDesignTimeDbContextFactory<CurrentApplicationDbContext>` that reads a plain
 connection string from the `CAS_DESIGN_TIME_CONNECTION` environment variable and throws a
 message naming that variable when it is absent. It is used by tooling only — runtime
@@ -236,8 +236,8 @@ startup is untouched and still fails fast without its database.
 ```powershell
 $env:CAS_DESIGN_TIME_CONNECTION = "Server=...;Database=...;TrustServerCertificate=True"
 dotnet ef migrations add <Name> `
-  --project src/CAS.SystemTemplate.Infrastructure `
-  --startup-project src/CAS.SystemTemplate.Infrastructure `
+  --project src/CAS.CoreTrack.Infrastructure `
+  --startup-project src/CAS.CoreTrack.Infrastructure `
   --context CurrentApplicationDbContext
 ```
 
@@ -295,7 +295,7 @@ fields are added in by hand, and why that order.
 
 ## Client conventions
 
-These rules govern `src/cas.systemtemplate.web.client/`, taken from the `categories`
+These rules govern `src/cas.coretrack.web.client/`, taken from the `categories`
 and `items` reference modules in `src/features/`. As with the backend rules above, a
 later plan's code generator is written against this section — the rules stated here
 become the rules every generated client module follows.

@@ -17,16 +17,16 @@ someone with a real environment to run it once.
 **What you must supply before running anything in this file:**
 
 - A super-application connection string in
-  `src/CAS.SystemTemplate.Web.Server/appsettings.Development.json`
+  `src/CAS.CoreTrack.Web.Server/appsettings.Development.json`
   (`ConnectionStrings:DefaultConnection`) — see the README's "Configure
   `ConnectionStrings:DefaultConnection`" section. That file is git-ignored; copy
   `appsettings.Development.json.example` beside it if a fresh clone has no such file.
-  **Leave `ConnectionStrings:System_Template` blank for this checklist** — the
+  **Leave `ConnectionStrings:CoreTrack` blank for this checklist** — the
   Development override documented in the README bypasses the encrypted
   `database_connections` lookup, which is exactly the path the tasks below exist to
   verify.
 - A `database_connections` row in that super-application database with
-  `connection_name = 'System_Template'`, `is_active = 1`, and an encrypted connection
+  `connection_name = 'CoreTrack'`, `is_active = 1`, and an encrypted connection
   string pointing at the client/tenant application database this template will serve.
 - An `application_settings` row named `DbManagerEncryptionKey` in the same
   super-application database — a base64-encoded 32-byte AES key, used to decrypt the
@@ -34,7 +34,7 @@ someone with a real environment to run it once.
   `CurrentApplicationConnectionStringResolver` before the DI container is built; see
   `docs/ARCHITECTURE.md`'s "Startup sequence".
 - A bearer token issued by the `Authentication:Authority` configured in
-  `src/CAS.SystemTemplate.Web.Server/appsettings.json`, for every check below except
+  `src/CAS.CoreTrack.Web.Server/appsettings.json`, for every check below except
   `GET /api/health` (the one `[AllowAnonymous]` endpoint).
 
 **Run the sections in task order** — Task 8, then 9, then 10, 11, 12, 13. Later
@@ -51,13 +51,13 @@ These checks require a reachable super-application database (for
 `AddInfrastructure`) and, for any endpoint that isn't `[AllowAnonymous]`, a
 valid bearer token issued by the configured `Authentication:Authority`. The
 HTTPS port below is taken from
-`src/CAS.SystemTemplate.Web.Server/Properties/launchSettings.json` (profile
+`src/CAS.CoreTrack.Web.Server/Properties/launchSettings.json` (profile
 `https`), not the plan's placeholder `7001`.
 
 ### Step 7: Verify the API starts and both envelopes are correct
 
 ```powershell
-dotnet run --project src/CAS.SystemTemplate.Web.Server
+dotnet run --project src/CAS.CoreTrack.Web.Server
 ```
 
 In a second shell:
@@ -87,7 +87,7 @@ Confirm the full exception, with stack trace, appears in the console log and in 
 ### Step 8: Verify the EF model against the real databases
 
 ```powershell
-dotnet ef dbcontext info --project src/CAS.SystemTemplate.Infrastructure --startup-project src/CAS.SystemTemplate.Web.Server --context CurrentApplicationDbContext
+dotnet ef dbcontext info --project src/CAS.CoreTrack.Infrastructure --startup-project src/CAS.CoreTrack.Web.Server --context CurrentApplicationDbContext
 ```
 
 Expected: context information printed with no model errors. A failure here means a configuration in Task 5 disagrees with the database.
@@ -125,7 +125,7 @@ soft-deleted category does not permanently burn its name.
 ### Step 6: Verify CRUD and the envelopes end to end
 
 ```powershell
-dotnet run --project src/CAS.SystemTemplate.Web.Server
+dotnet run --project src/CAS.CoreTrack.Web.Server
 ```
 
 In a second shell:
@@ -202,7 +202,7 @@ the plan's placeholder `7001`.
 ### Step 6: Verify validation and permissions
 
 ```powershell
-dotnet run --project src/CAS.SystemTemplate.Web.Server
+dotnet run --project src/CAS.CoreTrack.Web.Server
 ```
 
 In a second shell:
@@ -224,7 +224,7 @@ Expected: `BadRequest` (400) with the field-keyed errors object:
 #### Step 6a: Assert the claim names the server actually reads
 
 Do this **before** calling the endpoint. `CurrentUser`
-(`src/CAS.SystemTemplate.Infrastructure/Identity/CurrentUser.cs`) reads exactly three
+(`src/CAS.CoreTrack.Infrastructure/Identity/CurrentUser.cs`) reads exactly three
 claim names — `user_id`, `email`, `permissions` — and reads `permissions` with
 `FindFirst`, which returns only the **first** claim of that name. A token that spells a
 claim differently, omits one, or emits `permissions` as repeated claims instead of one
@@ -320,7 +320,7 @@ here; `db/seed/002_reference_module.sql` is the single copy.
 ### Step 7: Verify paging, sorting, search, and the FK guard
 
 ```powershell
-dotnet run --project src/CAS.SystemTemplate.Web.Server
+dotnet run --project src/CAS.CoreTrack.Web.Server
 ```
 
 In a second shell, seed a category and 25 items:
@@ -410,7 +410,7 @@ HTTPS port below is the same real port used for Tasks 8-11, `7013` (from
 ### Step 4: Verify token verification and menu endpoints
 
 ```powershell
-dotnet run --project src/CAS.SystemTemplate.Web.Server
+dotnet run --project src/CAS.CoreTrack.Web.Server
 ```
 
 In a second shell:
@@ -472,7 +472,7 @@ plan's placeholder `7001`.
 ### Step 6, item 1: Verify the Swagger surface
 
 ```powershell
-dotnet run --project src/CAS.SystemTemplate.Web.Server
+dotnet run --project src/CAS.CoreTrack.Web.Server
 ```
 
 In a second shell, or a browser, open `https://localhost:7013/swagger`.
@@ -534,10 +534,10 @@ status codes, sort/search behaviour). Run the sections above first, so `categori
 `items` are seeded and a granted `user_access` row exists, then:
 
 ```powershell
-dotnet run --project src/CAS.SystemTemplate.Web.Server
+dotnet run --project src/CAS.CoreTrack.Web.Server
 ```
 
-In a second shell, from `src/cas.systemtemplate.web.client`, with `VITE_ENABLE_MOCKS`
+In a second shell, from `src/cas.coretrack.web.client`, with `VITE_ENABLE_MOCKS`
 **unset** in `.env` (not `true` — a mocked run cannot exercise any of the checks
 below):
 

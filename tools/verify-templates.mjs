@@ -32,7 +32,7 @@ import { deriveNames } from "./lib/naming.mjs";
 
 const toolsDir = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(toolsDir, "..");
-const client = path.join(root, "src", "cas.systemtemplate.web.client");
+const client = path.join(root, "src", "cas.coretrack.web.client");
 
 // npm is npm.cmd (a batch file) on Windows. execFileSync launches processes
 // directly with no shell, so a batch file can't run at all there: even
@@ -127,7 +127,7 @@ function verifyShape(withTable) {
 
     // The check that matters: does generated code compile against today's machinery?
     try {
-      run("dotnet", ["build", path.join(root, "CAS.SystemTemplate.Web.sln"), "--nologo"]);
+      run("dotnet", ["build", path.join(root, "CAS.CoreTrack.Web.sln"), "--nologo"]);
       check(`[${shape}] generated backend compiles`, true);
     } catch (error) {
       check(`[${shape}] generated backend compiles`, false, String(error.stdout ?? error.message).slice(-1500));
@@ -142,7 +142,7 @@ function verifyShape(withTable) {
 
     // Conventions a compiler cannot see.
     const controller = readFileSync(
-      path.join(root, `src/CAS.SystemTemplate.Web.Server/Controllers/${names.Entities}Controller.cs`),
+      path.join(root, `src/CAS.CoreTrack.Web.Server/Controllers/${names.Entities}Controller.cs`),
       "utf8",
     );
     check(`[${shape}] controller has no try/catch`, !/\btry\b/.test(controller));
@@ -164,7 +164,7 @@ function verifyShape(withTable) {
     );
 
     const service = readFileSync(
-      path.join(root, `src/CAS.SystemTemplate.Application/Features/${names.Entities}/${names.Entity}Service.cs`),
+      path.join(root, `src/CAS.CoreTrack.Application/Features/${names.Entities}/${names.Entity}Service.cs`),
       "utf8",
     );
     check(`[${shape}] service uses the generic repository`, service.includes("unitOfWork.Repository<"));
@@ -188,7 +188,7 @@ function verifyShape(withTable) {
     const configuration = readFileSync(
       path.join(
         root,
-        `src/CAS.SystemTemplate.Infrastructure/Persistence/Configurations/CurrentApplication/Tables/${names.Entity}Configuration.cs`,
+        `src/CAS.CoreTrack.Infrastructure/Persistence/Configurations/CurrentApplication/Tables/${names.Entity}Configuration.cs`,
       ),
       "utf8",
     );

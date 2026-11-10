@@ -106,7 +106,7 @@ DTOs have no such guarantee.
   that lookup runs. The property silently returns null rather than failing.
   Fix by setting `MapInboundClaims = false` or by reading the mapped claim type.
 - **No HSTS.** No `UseHsts()` anywhere in the pipeline.
-- ~~`System_Template` literal with no rewriter~~ — **resolved.** `tools/init-project.mjs`
+- ~~`CoreTrack` literal with no rewriter~~ — **resolved.** `tools/init-project.mjs`
   now rewrites this token during instantiation (`init-project.mjs:78`).
 
 ---

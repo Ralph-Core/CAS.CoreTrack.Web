@@ -9,21 +9,21 @@ Infrastructure     --> Domain, Application
 Web.Server         --> Application, Infrastructure
 ```
 
-`CAS.SystemTemplate.Domain` has zero project references and zero package references.
+`CAS.CoreTrack.Domain` has zero project references and zero package references.
 It holds entities (`Entities/`), the `IAuditableEntity` marker
 (`Common/IAuditableEntity.cs`), and enums (`Enums/`) — plain C#, nothing that
 depends on how it is persisted or served. This is enforced, not incidental: a
 `[Column]`/`[Table]` attribute or an EF Core package reference here would mean
 persistence concerns had leaked into the one project every other project depends on.
 
-`CAS.SystemTemplate.Application` references `Domain` only. It holds the feature
+`CAS.CoreTrack.Application` references `Domain` only. It holds the feature
 services (`Features/Categories/`, `Features/Items/`, `Features/Authentication/`), the
 cross-cutting contracts every service is written against (`Common/Interfaces/`), and
 the shared response/paging models (`Common/Models/`). It has no Entity Framework
 package reference — see `docs/CONVENTIONS.md` for why, and how services materialise
 queries through `IQueryExecutor` instead.
 
-`CAS.SystemTemplate.Infrastructure` references `Domain` and `Application`. It provides
+`CAS.CoreTrack.Infrastructure` references `Domain` and `Application`. It provides
 the concrete implementations of every interface `Application` declares: EF Core
 `DbContext`s and `IEntityTypeConfiguration<T>` mappings (`Persistence/`), the generic
 repository and unit of work (`Persistence/Repositories/`, `Persistence/UnitOfWork/`),
@@ -32,7 +32,7 @@ the audit interceptor (`Persistence/Interceptors/`), the dynamic-LINQ DataTable 
 (`Identity/`). `DependencyInjection.cs` wires all of it into `IServiceCollection` via
 `AddInfrastructure`.
 
-`CAS.SystemTemplate.Web.Server` references `Application` and `Infrastructure`. It is
+`CAS.CoreTrack.Web.Server` references `Application` and `Infrastructure`. It is
 the ASP.NET Core host: controllers (`Controllers/`), the exception middleware
 (`Middleware/`), the permission attribute and validation filter
 (`Authorization/`, `Filters/`), and the two composition extensions
@@ -62,7 +62,7 @@ is read and used immediately, before the DI container exists to hand it out:
    in configuration. If it is missing, `AddInfrastructure` throws immediately: there is
    no fallback connection string and none should be added.
 2. Register `SuperApplicationDbContext` against that connection string.
-3. **Development only:** if `ConnectionStrings:System_Template` is set and non-blank,
+3. **Development only:** if `ConnectionStrings:CoreTrack` is set and non-blank,
    `CurrentApplicationConnectionStringResolver.ResolveDevelopmentOverride` returns it
    verbatim and step 4 is skipped entirely — no `database_connections` row and no
    `DbManagerEncryptionKey` setting are needed. This exists so a developer can run
@@ -74,7 +74,7 @@ is read and used immediately, before the DI container exists to hand it out:
    **before** the DI container is built, so it constructs its own throwaway
    `SuperApplicationDbContext` by hand rather than resolving one. It queries
    `database_connections` for the active row whose `connection_name` matches the
-   constant `CurrentApplicationConnectionStringResolver.ConnectionName` (`"System_Template"`
+   constant `CurrentApplicationConnectionStringResolver.ConnectionName` (`"CoreTrack"`
    — a literal `init-project.mjs` rewrites when this template is cloned for a new
    project), and decrypts the `encrypted_connection_string` column via
    `DbManagerCryptoService.DecryptIfEncrypted`. The AES key itself is not in
@@ -88,9 +88,9 @@ is read and used immediately, before the DI container exists to hand it out:
    `IUserAccessRepository`, and `IUnitOfWork`.
 
 This ordering means the application **cannot start** without a reachable
-super-application database that already has a `System_Template` row in
+super-application database that already has a `CoreTrack` row in
 `database_connections` and a `DbManagerEncryptionKey` row in `application_settings` —
-except in Development, where step 3's `ConnectionStrings:System_Template` override
+except in Development, where step 3's `ConnectionStrings:CoreTrack` override
 skips both requirements. `ConnectionStrings:DefaultConnection` is still mandatory in
 every environment, because `SuperApplicationDbContext` is registered against it
 regardless.

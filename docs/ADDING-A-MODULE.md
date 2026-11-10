@@ -59,13 +59,13 @@ Backend, one file per layer plus a controller:
 
 | File | Layer |
 | --- | --- |
-| `src/CAS.SystemTemplate.Domain/Entities/CurrentApplication/Tables/<Entity>.cs` | Domain — the entity |
-| `src/CAS.SystemTemplate.Infrastructure/Persistence/Configurations/CurrentApplication/Tables/<Entity>Configuration.cs` | Infrastructure — `IEntityTypeConfiguration<T>`, table/column names, the filtered unique index |
-| `src/CAS.SystemTemplate.Application/Features/<Entities>/<Entity>Dtos.cs` | Application — `<Entity>Dto`, `Create<Entity>Request`, `Update<Entity>Request` |
-| `src/CAS.SystemTemplate.Application/Features/<Entities>/<Entity>Validators.cs` | Application — FluentValidation for the two requests |
-| `src/CAS.SystemTemplate.Application/Features/<Entities>/I<Entity>Service.cs` | Application — the service interface |
-| `src/CAS.SystemTemplate.Application/Features/<Entities>/<Entity>Service.cs` | Application — the service implementation |
-| `src/CAS.SystemTemplate.Web.Server/Controllers/<Entities>Controller.cs` | Web.Server — the controller, one `[HasPermission]` per action |
+| `src/CAS.CoreTrack.Domain/Entities/CurrentApplication/Tables/<Entity>.cs` | Domain — the entity |
+| `src/CAS.CoreTrack.Infrastructure/Persistence/Configurations/CurrentApplication/Tables/<Entity>Configuration.cs` | Infrastructure — `IEntityTypeConfiguration<T>`, table/column names, the filtered unique index |
+| `src/CAS.CoreTrack.Application/Features/<Entities>/<Entity>Dtos.cs` | Application — `<Entity>Dto`, `Create<Entity>Request`, `Update<Entity>Request` |
+| `src/CAS.CoreTrack.Application/Features/<Entities>/<Entity>Validators.cs` | Application — FluentValidation for the two requests |
+| `src/CAS.CoreTrack.Application/Features/<Entities>/I<Entity>Service.cs` | Application — the service interface |
+| `src/CAS.CoreTrack.Application/Features/<Entities>/<Entity>Service.cs` | Application — the service implementation |
+| `src/CAS.CoreTrack.Web.Server/Controllers/<Entities>Controller.cs` | Web.Server — the controller, one `[HasPermission]` per action |
 
 Client, all under `src/features/<entities>/` (camelCase folder):
 
@@ -171,7 +171,7 @@ you would have to delete, so anything beyond those three is a manual edit you ma
 after generating. Make the edit in this order, and each step explains why it comes
 before the next:
 
-1. **Entity** (`src/CAS.SystemTemplate.Domain/Entities/CurrentApplication/Tables/<Entity>.cs`)
+1. **Entity** (`src/CAS.CoreTrack.Domain/Entities/CurrentApplication/Tables/<Entity>.cs`)
    — add the property. Nothing downstream can reference a field that doesn't exist
    here yet.
 2. **Configuration** (`.../Infrastructure/Persistence/Configurations/.../<Entity>Configuration.cs`)

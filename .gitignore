@@ -403,6 +403,6 @@ manifest.webmanifest
 
 # Per-developer local configuration. Holds real connection strings
 # (ConnectionStrings:DefaultConnection and the Development-only
-# ConnectionStrings:System_Template override), so it must not be committed.
+# ConnectionStrings:CoreTrack override), so it must not be committed.
 # See appsettings.Development.json.example for the shape to copy.
 src/*/appsettings.Development.json

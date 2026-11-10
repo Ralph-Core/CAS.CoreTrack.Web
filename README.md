@@ -1,4 +1,4 @@
-# CAS.SystemTemplate.Web
+# CAS.CoreTrack.Web
 
 Reusable .NET 9 clean-architecture system template. Future CAS projects are generated
 from this skeleton.
@@ -6,12 +6,12 @@ from this skeleton.
 ## Solution structure
 
 ```
-CAS.SystemTemplate.Web.sln
+CAS.CoreTrack.Web.sln
 src/
-  CAS.SystemTemplate.Domain/          class library, net9.0
-  CAS.SystemTemplate.Application/     class library, net9.0
-  CAS.SystemTemplate.Infrastructure/  class library, net9.0
-  CAS.SystemTemplate.Web.Server/      ASP.NET Core Web API, net9.0
+  CAS.CoreTrack.Domain/          class library, net9.0
+  CAS.CoreTrack.Application/     class library, net9.0
+  CAS.CoreTrack.Infrastructure/  class library, net9.0
+  CAS.CoreTrack.Web.Server/      ASP.NET Core Web API, net9.0
 db/
   000_create_database.sql             creates the tenant database, run against master
   bootstrap.ps1                       creates the database + applies every seed, in order
@@ -51,9 +51,9 @@ repository root:
 node tools/init-project.mjs CAS.Payroll.Web
 ```
 
-This rewrites every occurrence of the template's own identity (`CAS.SystemTemplate`,
-the client's npm package name, `cas.systemtemplate.web.client`, the
-`/cas/systemtemplate/` base path, the `System_Template` database name) to the
+This rewrites every occurrence of the template's own identity (`CAS.CoreTrack`,
+the client's npm package name, `cas.coretrack.web.client`, the
+`/cas/coretrack/` base path, the `CoreTrack` database name) to the
 equivalents derived from the name you gave it,
 renames the four backend project folders/`.csproj` files, the client folder, and the
 `.sln` file, then **deletes `docs/superpowers/` and itself** (`tools/init-project.mjs`)
@@ -67,7 +67,7 @@ the literal in `index.html`, `Sidebar.tsx`, `Footer.tsx` and
 `ServiceCollectionExtensions.cs`.
 
 It refuses to run on anything but a clean working tree, and only once — it looks for
-`CAS.SystemTemplate.Web.sln` and stops if that file is already gone. Commit or stash
+`CAS.CoreTrack.Web.sln` and stops if that file is already gone. Commit or stash
 first: an interruption during the content-rewrite phase is recovered with
 `git checkout .`, but an interruption during the rename phase also leaves orphaned
 (untracked) renamed copies behind, recovered with `git checkout . && git clean -fd`.
@@ -107,7 +107,7 @@ add a field beyond the generated `Name`/`Description`/`IsActive`.
   ```
 - A **super-application** SQL Server database, reachable from this machine, that
   already has:
-  - a `database_connections` row with `connection_name = 'System_Template'` and an
+  - a `database_connections` row with `connection_name = 'CoreTrack'` and an
     active, AES-encrypted connection string for this project's own (client/tenant)
     application database, and
   - an `application_settings` row named `DbManagerEncryptionKey`, a base64-encoded
@@ -118,10 +118,10 @@ add a field beyond the generated `Name`/`Description`/`IsActive`.
   is no fallback connection string, no dev auth bypass, and no in-memory provider. If
   either row is missing, the app will not start. See "Startup sequence" in
   `docs/ARCHITECTURE.md` for exactly what happens and why.
-- The client/tenant application database itself (whatever `System_Template` decrypts
+- The client/tenant application database itself (whatever `CoreTrack` decrypts
   to), reachable from this machine, where `db/seed/` will be run.
 - A bearer token issued by the configured `Authentication:Authority`
-  (`src/CAS.SystemTemplate.Web.Server/appsettings.json`) for any endpoint that is not
+  (`src/CAS.CoreTrack.Web.Server/appsettings.json`) for any endpoint that is not
   `[AllowAnonymous]` — every endpoint except `GET /api/health`.
 
 ## Configure `ConnectionStrings:DefaultConnection`
@@ -131,7 +131,7 @@ needs in configuration — it is the super-application connection string describ
 above, not the client application's own connection string (that one is resolved for
 you at startup, decrypted from `database_connections`).
 
-Set it in `src/CAS.SystemTemplate.Web.Server/appsettings.Development.json` for local
+Set it in `src/CAS.CoreTrack.Web.Server/appsettings.Development.json` for local
 development, or via user secrets / an environment variable
 (`ConnectionStrings__DefaultConnection`) for anything closer to production:
 
@@ -148,15 +148,15 @@ holds real credentials, so it is deliberately not in source control. A fresh clo
 not have it; copy the template that ships beside it:
 
 ```powershell
-copy src\CAS.SystemTemplate.Web.Server\appsettings.Development.json.example `
-     src\CAS.SystemTemplate.Web.Server\appsettings.Development.json
+copy src\CAS.CoreTrack.Web.Server\appsettings.Development.json.example `
+     src\CAS.CoreTrack.Web.Server\appsettings.Development.json
 ```
 
-## Development-only `System_Template` override
+## Development-only `CoreTrack` override
 
 Normally the client/tenant connection string is resolved for you at startup, decrypted
 from the super-application's `database_connections` table. For local development you can
-skip that entirely: set `ConnectionStrings:System_Template` in
+skip that entirely: set `ConnectionStrings:CoreTrack` in
 `appsettings.Development.json` and, **when `ASPNETCORE_ENVIRONMENT=Development`**, that
 value is used verbatim — no `database_connections` row and no `DbManagerEncryptionKey`
 setting are needed.
@@ -165,7 +165,7 @@ setting are needed.
 {
   "ConnectionStrings": {
     "DefaultConnection": "Server=...;Database=<super_application_db>;...",
-    "System_Template": "Server=...;Database=<tenant_db>;..."
+    "CoreTrack": "Server=...;Database=<tenant_db>;..."
   }
 }
 ```
@@ -179,7 +179,7 @@ See "Startup sequence" in `docs/ARCHITECTURE.md` for the exact ordering.
 ## Configure `Cors:AllowedOrigins`
 
 Outside Development, CORS accepts exactly the origins listed in the `Cors:AllowedOrigins`
-array (`src/CAS.SystemTemplate.Web.Server/appsettings.json`, shipped empty). **A deployed
+array (`src/CAS.CoreTrack.Web.Server/appsettings.json`, shipped empty). **A deployed
 project must populate it** with the full origins of the sites that call this API:
 
 ```json
@@ -200,7 +200,7 @@ configuration.
 
 `[HasPermission("category.view")]` checks the `permissions` claim of the CAS bearer
 token — a single comma-separated string, read in
-`src/CAS.SystemTemplate.Infrastructure/Identity/CurrentUser.cs`. **Permission strings are
+`src/CAS.CoreTrack.Infrastructure/Identity/CurrentUser.cs`. **Permission strings are
 issued by the identity server** (`Authentication:Authority`); they are not stored in this
 project's database and there is nothing to seed.
 
@@ -219,7 +219,7 @@ endpoint 403s no matter what this database contains.
 ## Database setup
 
 Everything below targets the **client/tenant application database** (the one
-`System_Template` resolves to — not the super-application database).
+`CoreTrack` resolves to — not the super-application database).
 
 ### Quick start
 
@@ -284,11 +284,11 @@ and their menu rows, and depends on `001_template_tables.sql` having already run
 ## Run
 
 ```powershell
-dotnet build CAS.SystemTemplate.Web.sln
-dotnet run --project src/CAS.SystemTemplate.Web.Server
+dotnet build CAS.CoreTrack.Web.sln
+dotnet run --project src/CAS.CoreTrack.Web.Server
 ```
 
-The HTTPS port is whatever `src/CAS.SystemTemplate.Web.Server/Properties/launchSettings.json`
+The HTTPS port is whatever `src/CAS.CoreTrack.Web.Server/Properties/launchSettings.json`
 assigns to the `https` profile (`7013` at the time of writing — check that file, it is
 the source of truth). In Development, Swagger is served at
 `https://localhost:<port>/swagger`.

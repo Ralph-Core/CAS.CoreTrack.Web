@@ -30,7 +30,7 @@ import { deriveNames } from "./lib/naming.mjs";
 
 const toolsDir = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(toolsDir, "..");
-const client = path.join(root, "src", "cas.systemtemplate.web.client");
+const client = path.join(root, "src", "cas.coretrack.web.client");
 
 function fail(message) {
   console.error(`\n  ${message}\n`);
@@ -104,11 +104,11 @@ if (RESERVED_ENTITIES.includes(names.Entity)) {
 // Domain, Infrastructure and Controller entries are single files inside
 // directories shared with other modules, so only the one file is targeted.
 const candidates = [
-  `src/CAS.SystemTemplate.Domain/Entities/CurrentApplication/Tables/${names.Entity}.cs`,
-  `src/CAS.SystemTemplate.Infrastructure/Persistence/Configurations/CurrentApplication/Tables/${names.Entity}Configuration.cs`,
-  `src/CAS.SystemTemplate.Application/Features/${names.Entities}`,
-  `src/CAS.SystemTemplate.Web.Server/Controllers/${names.Entities}Controller.cs`,
-  `src/cas.systemtemplate.web.client/src/features/${names.entities}`,
+  `src/CAS.CoreTrack.Domain/Entities/CurrentApplication/Tables/${names.Entity}.cs`,
+  `src/CAS.CoreTrack.Infrastructure/Persistence/Configurations/CurrentApplication/Tables/${names.Entity}Configuration.cs`,
+  `src/CAS.CoreTrack.Application/Features/${names.Entities}`,
+  `src/CAS.CoreTrack.Web.Server/Controllers/${names.Entities}Controller.cs`,
+  `src/cas.coretrack.web.client/src/features/${names.entities}`,
 ];
 const targets = candidates.filter((relative) => existsSync(path.join(root, relative)));
 
@@ -253,8 +253,8 @@ if (targets.length > 0) {
 }
 console.log(
   `\n  Will edit:\n` +
-    `    src/cas.systemtemplate.web.client/src/app/routes/routes.config.tsx\n` +
-    `    src/cas.systemtemplate.web.client/src/app/routes/router.tsx`,
+    `    src/cas.coretrack.web.client/src/app/routes/routes.config.tsx\n` +
+    `    src/cas.coretrack.web.client/src/app/routes/router.tsx`,
 );
 if (seedFile) {
   console.log(

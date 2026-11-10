@@ -12,7 +12,7 @@
 -- halves in the right order, or "Database setup" in README.md for the manual sequence.
 --
 -- SCOPE: this creates the CLIENT/TENANT application database (the one the
--- `System_Template` connection name resolves to). It does NOT create the
+-- `CoreTrack` connection name resolves to). It does NOT create the
 -- super-application database that holds `database_connections`; that database is the
 -- super application's responsibility and this template neither creates nor manages it.
 

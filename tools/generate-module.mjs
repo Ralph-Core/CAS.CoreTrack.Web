@@ -17,7 +17,7 @@ import { deriveNames } from "./lib/naming.mjs";
 
 const toolsDir = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(toolsDir, "..");
-const client = path.join(root, "src", "cas.systemtemplate.web.client");
+const client = path.join(root, "src", "cas.coretrack.web.client");
 
 function fail(message) {
   console.error(`\n  ${message}\n`);
@@ -95,13 +95,13 @@ const written = [];
 // ---------- target lists ----------
 
 const backend = [
-  ["Domain/__Entity__.cs.tmpl", `src/CAS.SystemTemplate.Domain/Entities/CurrentApplication/Tables/${names.Entity}.cs`],
-  ["Infrastructure/__Entity__Configuration.cs.tmpl", `src/CAS.SystemTemplate.Infrastructure/Persistence/Configurations/CurrentApplication/Tables/${names.Entity}Configuration.cs`],
-  ["Application/__Entity__Dtos.cs.tmpl", `src/CAS.SystemTemplate.Application/Features/${names.Entities}/${names.Entity}Dtos.cs`],
-  ["Application/__Entity__Validators.cs.tmpl", `src/CAS.SystemTemplate.Application/Features/${names.Entities}/${names.Entity}Validators.cs`],
-  ["Application/I__Entity__Service.cs.tmpl", `src/CAS.SystemTemplate.Application/Features/${names.Entities}/I${names.Entity}Service.cs`],
-  ["Application/__Entity__Service.cs.tmpl", `src/CAS.SystemTemplate.Application/Features/${names.Entities}/${names.Entity}Service.cs`],
-  ["WebServer/__Entities__Controller.cs.tmpl", `src/CAS.SystemTemplate.Web.Server/Controllers/${names.Entities}Controller.cs`],
+  ["Domain/__Entity__.cs.tmpl", `src/CAS.CoreTrack.Domain/Entities/CurrentApplication/Tables/${names.Entity}.cs`],
+  ["Infrastructure/__Entity__Configuration.cs.tmpl", `src/CAS.CoreTrack.Infrastructure/Persistence/Configurations/CurrentApplication/Tables/${names.Entity}Configuration.cs`],
+  ["Application/__Entity__Dtos.cs.tmpl", `src/CAS.CoreTrack.Application/Features/${names.Entities}/${names.Entity}Dtos.cs`],
+  ["Application/__Entity__Validators.cs.tmpl", `src/CAS.CoreTrack.Application/Features/${names.Entities}/${names.Entity}Validators.cs`],
+  ["Application/I__Entity__Service.cs.tmpl", `src/CAS.CoreTrack.Application/Features/${names.Entities}/I${names.Entity}Service.cs`],
+  ["Application/__Entity__Service.cs.tmpl", `src/CAS.CoreTrack.Application/Features/${names.Entities}/${names.Entity}Service.cs`],
+  ["WebServer/__Entities__Controller.cs.tmpl", `src/CAS.CoreTrack.Web.Server/Controllers/${names.Entities}Controller.cs`],
 ].map(([template, target]) => [template, "backend", path.join(root, target)]);
 
 const clientFiles = [
@@ -319,5 +319,5 @@ ${written.map((f) => `    ${f}`).join("\n")}
   Next:
     1. Run db/seed/${nextNumber}_${names.entities}.sql against your application database
     2. Have ${names.permissionPrefix}.view/create/edit/delete issued by the identity server
-    3. dotnet build && cd src/cas.systemtemplate.web.client && npm run typecheck
+    3. dotnet build && cd src/cas.coretrack.web.client && npm run typecheck
 `);

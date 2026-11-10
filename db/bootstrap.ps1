@@ -23,17 +23,17 @@
     SQL Server instance, e.g. localhost, .\SQLEXPRESS, tcp:host,1433.
 
 .PARAMETER Database
-    Name of the database to create. Must match what the `System_Template` connection
+    Name of the database to create. Must match what the `CoreTrack` connection
     name resolves to, or the app will not find these tables.
 
 .PARAMETER SeedOnly
     Skip database creation and apply seed scripts only, for a database that exists.
 
 .EXAMPLE
-    .\db\bootstrap.ps1 -Server localhost -Database System_Template_Dev
+    .\db\bootstrap.ps1 -Server localhost -Database CoreTrack_Dev
 
 .EXAMPLE
-    .\db\bootstrap.ps1 -Server localhost -Database System_Template_Dev -SeedOnly
+    .\db\bootstrap.ps1 -Server localhost -Database CoreTrack_Dev -SeedOnly
 #>
 [CmdletBinding()]
 param(
