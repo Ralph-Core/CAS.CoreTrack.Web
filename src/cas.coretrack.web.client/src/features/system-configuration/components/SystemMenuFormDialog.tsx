@@ -3,7 +3,7 @@ import { useForm } from "react-hook-form";
 import { yupResolver } from "@hookform/resolvers/yup";
 import { toast } from "sonner";
 import { FormDialog } from "@shared/components/common/FormDialog";
-import { NumberField, SelectField, TextField } from "@shared/components/common/fields";
+import { CheckboxField, NumberField, SelectField, TextField } from "@shared/components/common/fields";
 import { ApiError } from "@shared/api/httpClient";
 import { applyServerErrors } from "@shared/lib/applyServerErrors";
 import {
@@ -16,6 +16,7 @@ import {
   type SystemMenuFormValues,
 } from "@features/system-configuration/schema";
 import type { SystemMenuDto } from "@features/system-configuration/types";
+import { CheckboxGroupField } from "@features/system-configuration/components/CheckboxGroupField";
 
 interface Props {
   open: boolean;
@@ -38,33 +39,36 @@ export function SystemMenuFormDialog({ open, menu, onClose }: Props) {
     form.reset(
       menu
         ? {
-            userAccessTypeId: menu.userAccessTypeId,
+            userAccessTypeIds: menu.userAccessTypeIds,
             menuName: menu.menuName,
             menuPath: menu.menuPath,
             menuIcon: menu.menuIcon ?? "",
             // 0 is the "— None —" sentinel in parentOptions below; the SelectField's
             // numeric mode has no representation for null, so null/undefined must be
             // mapped to 0 here or the field falls back to the empty placeholder state.
-            parentId: menu.parentId ?? 0,
-            isParent: menu.isParent ?? false,
-            isSubParent: menu.isSubParent ?? false,
-            orderBy: menu.orderBy ?? null,
+            parentMenuId: menu.parentMenuId ?? 0,
+            isParent: menu.isParent,
+            isSubParent: menu.isSubParent,
+            displayOrder: menu.displayOrder,
+            isActive: menu.isActive,
           }
-        : { ...systemMenuDefaults, parentId: 0 },
+        : { ...systemMenuDefaults, parentMenuId: 0 },
     );
   }, [menu, open, form]);
 
   async function onSubmit(values: SystemMenuFormValues) {
     try {
+      const { isActive, ...rest } = values;
       const payload = {
-        ...values,
+        ...rest,
+        userAccessTypeIds: rest.userAccessTypeIds,
         menuIcon: values.menuIcon || null,
-        // Reverse the 0 = "— None —" sentinel: the server treats parentId as a real
+        // Reverse the 0 = "— None —" sentinel: the server treats parentMenuId as a real
         // FK and only skips the parent-existence check when it is null, not 0.
-        parentId: values.parentId ? values.parentId : null,
+        parentMenuId: values.parentMenuId ? values.parentMenuId : null,
       };
       if (menu) {
-        await update.mutateAsync({ id: menu.id, payload });
+        await update.mutateAsync({ id: menu.id, payload: { ...payload, isActive } });
         toast.success("Menu updated.");
       } else {
         await create.mutateAsync(payload);
@@ -96,14 +100,14 @@ export function SystemMenuFormDialog({ open, menu, onClose }: Props) {
       <TextField name="menuName" label="Menu name" placeholder="System Configuration" />
       <TextField name="menuPath" label="Path" placeholder="/system-configuration" />
       <TextField name="menuIcon" label="Icon" placeholder="IconSettings" />
-      <SelectField
-        name="userAccessTypeId"
-        label="Access type"
-        numeric
+      <CheckboxGroupField
+        name="userAccessTypeIds"
+        label="Access types"
         options={(accessTypes ?? []).map((type) => ({ value: type.id, label: type.name }))}
       />
-      <SelectField name="parentId" label="Parent menu" numeric options={parentOptions} />
-      <NumberField name="orderBy" label="Order" />
+      <SelectField name="parentMenuId" label="Parent menu" numeric options={parentOptions} />
+      <NumberField name="displayOrder" label="Order" />
+      {menu ? <CheckboxField name="isActive" label="Available" /> : null}
     </FormDialog>
   );
 }

@@ -41,7 +41,7 @@ export const handlers = [
     HttpResponse.json(ok({ status: "ok", serverTime: new Date().toISOString() }))),
 
   http.get("/api/authentication/verify_token", () => HttpResponse.json(ok(mockUser))),
-  http.get("/api/authentication/user_menus", () => HttpResponse.json(ok(mockMenus))),
+  http.get("/api/authentication/user_menus", () => HttpResponse.json(ok({ accessTypes: mockUser.accessTypes, menus: mockMenus }))),
   http.get("/api/authentication/user_menu_paths", () =>
     HttpResponse.json(ok(mockMenus.map((m) => m.path)))),
 

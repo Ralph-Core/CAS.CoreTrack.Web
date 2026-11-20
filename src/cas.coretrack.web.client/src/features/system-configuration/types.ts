@@ -4,65 +4,75 @@
 
 export interface SystemMenuDto {
   id: number;
-  userAccessTypeId: number;
-  accessType: string;
   menuName: string;
   menuPath: string;
-  menuIcon?: string | null;
-  parentId?: number | null;
-  parentName?: string | null;
-  isParent?: boolean | null;
-  isSubParent?: boolean | null;
-  orderBy?: number | null;
+  menuIcon: string | null;
+  parentMenuId: number | null;
+  parentMenuName: string | null;
+  isParent: boolean;
+  isSubParent: boolean;
+  displayOrder: number | null;
+  isActive: boolean;
+  /** The multi-select value: every active access type this menu is granted to. */
+  userAccessTypeIds: number[];
+  /** Display only. */
+  accessTypeNames: string[];
 }
 
 export interface CreateSystemMenuRequest {
-  userAccessTypeId: number;
   menuName: string;
   menuPath: string;
   menuIcon?: string | null;
-  parentId?: number | null;
-  isParent?: boolean | null;
-  isSubParent?: boolean | null;
-  orderBy?: number | null;
+  parentMenuId?: number | null;
+  isParent: boolean;
+  isSubParent: boolean;
+  displayOrder?: number | null;
+  userAccessTypeIds: number[];
 }
 
-export type UpdateSystemMenuRequest = CreateSystemMenuRequest;
+export type UpdateSystemMenuRequest = CreateSystemMenuRequest & { isActive: boolean };
 
 export interface UserAccessDto {
   id: number;
   userId: number;
   userFullName: string;
   userEmail: string;
-  userAccessId: number;
-  accessType: string;
+  userAccessTypeId: number;
+  accessTypeCode: string;
+  accessTypeName: string;
   isActive: boolean;
-  createdDate: string;
+  createdAt: string;
 }
 
 export interface CreateUserAccessRequest {
   userId: number;
-  userAccessId: number;
+  userAccessTypeId: number;
 }
 
 export interface UpdateUserAccessRequest {
-  userAccessId: number;
+  userAccessTypeId: number;
   isActive: boolean;
 }
 
 export interface UserAccessTypeDto {
   id: number;
-  accessType: string;
+  accessTypeCode: string;
+  accessTypeName: string;
+  displayOrder: number | null;
   isActive: boolean;
   menuCount: number;
   activeGrantCount: number;
 }
 
 export interface CreateUserAccessTypeRequest {
-  accessType: string;
+  accessTypeCode: string;
+  accessTypeName: string;
+  displayOrder?: number | null;
 }
 
+/** No code: AccessTypeCode is read-only after create. */
 export interface UpdateUserAccessTypeRequest {
-  accessType: string;
+  accessTypeName: string;
+  displayOrder?: number | null;
   isActive: boolean;
 }

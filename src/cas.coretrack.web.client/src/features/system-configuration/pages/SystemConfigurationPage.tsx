@@ -45,9 +45,10 @@ export default function SystemConfigurationPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { has } = usePermission();
 
-  const canViewMenus = has("systemmenu.view");
-  const canViewUserAccess = has("useraccess.view");
-  const canViewAccessTypes = has("useraccesstype.view");
+  // All three tabs share one set of codes on the server, so a role sees all tabs or none.
+  const canViewMenus = has("systemsettings.view");
+  const canViewUserAccess = canViewMenus;
+  const canViewAccessTypes = canViewMenus;
 
   // The first tab (in display order) the user actually has permission to see.
   // Falls back to "menus" only when the user can see none of them — the tab
@@ -69,7 +70,7 @@ export default function SystemConfigurationPage() {
 
   const menuTable = useDataTable({ defaultSort: "MenuName" });
   const grantTable = useDataTable({ defaultSort: "UserEmail" });
-  const typeTable = useDataTable({ defaultSort: "AccessType" });
+  const typeTable = useDataTable({ defaultSort: "AccessTypeName" });
 
   const menus = systemMenuQueries.useTable(menuTable.request);
   const grants = userAccessQueries.useTable(grantTable.request);
@@ -92,7 +93,7 @@ export default function SystemConfigurationPage() {
     try {
       if (pending.kind === "menu") {
         await removeMenu.mutateAsync(pending.row.id);
-        toast.success("Menu deleted.");
+        toast.success("Menu removed.");
       } else if (pending.kind === "grant") {
         await removeGrant.mutateAsync(pending.row.id);
         toast.success("Access grant deactivated.");
@@ -110,10 +111,10 @@ export default function SystemConfigurationPage() {
 
   const deleteCopy: Record<PendingDelete["kind"], { title: string; description: string; label: string }> = {
     menu: {
-      title: "Delete menu?",
+      title: "Remove menu?",
       description:
-        "This removes the sidebar entry permanently. If it is this page's own menu, the page stays reachable at /system-configuration.",
-      label: "Delete",
+        "The menu will be removed and no longer available. If it is this page's own menu, the page stays reachable at /system-configuration.",
+      label: "Remove",
     },
     grant: {
       title: "Deactivate access grant?",
@@ -134,18 +135,15 @@ export default function SystemConfigurationPage() {
         description="Menus, user access, and access types for this system."
         action={
           tab === "menus" ? (
-            // The menu form's access-type picker is populated from useraccesstype.view;
-            // without it the dropdown is empty and userAccessTypeId cannot be set, so the
-            // "New menu" action is withheld rather than opening an unsaveable form.
-            has("systemmenu.create") && has("useraccesstype.view") ? (
+            <Can permission="systemsettings.create">
               <Button onClick={() => menuDialog.open()}>New menu</Button>
-            ) : undefined
+            </Can>
           ) : tab === "user-access" ? (
-            <Can permission="useraccess.create">
+            <Can permission="systemsettings.create">
               <Button onClick={() => grantDialog.open()}>Grant access</Button>
             </Can>
           ) : (
-            <Can permission="useraccesstype.create">
+            <Can permission="systemsettings.create">
               <Button onClick={() => typeDialog.open()}>New access type</Button>
             </Can>
           )

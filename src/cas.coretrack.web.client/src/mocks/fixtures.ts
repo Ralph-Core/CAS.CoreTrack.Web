@@ -24,6 +24,7 @@ export const MOCK_ROLE_PERMISSIONS = {
   full: [
     "category.view", "category.create", "category.edit", "category.delete",
     "item.view", "item.create", "item.edit", "item.delete",
+    "systemsettings.view", "systemsettings.create", "systemsettings.edit", "systemsettings.delete",
   ],
   readonly: ["category.view"],
 } as const;
@@ -71,6 +72,7 @@ export const mockUser = {
   email: "developer@onecoredevit.com",
   fullName: "Template Developer",
   departmentId: 1,
+  accessTypes: ["ADMIN"],
   userAccessId: 1,
   accessType: "Administrator",
   // The client reads permissions from this payload, not from the token claim, so this

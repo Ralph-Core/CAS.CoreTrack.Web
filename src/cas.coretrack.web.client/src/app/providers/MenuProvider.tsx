@@ -15,6 +15,12 @@ export interface UserSystemMenu {
   subMenus: UserSystemMenu[];
 }
 
+/** user_menus data: the caller's effective access-type codes and their menu tree. */
+interface UserMenusPayload {
+  accessTypes: string[];
+  menus: UserSystemMenu[];
+}
+
 interface MenuContextValue {
   menus: UserSystemMenu[];
   isLoading: boolean;
@@ -27,13 +33,14 @@ export function MenuProvider({ children }: { children: ReactNode }) {
 
   const { data, isLoading } = useQuery({
     queryKey: ["menus"],
-    queryFn: () => request<UserSystemMenu[]>({ url: API_ROUTES.auth.userMenus, method: "GET" }),
+    queryFn: () =>
+      request<UserMenusPayload>({ url: API_ROUTES.auth.userMenus, method: "GET" }),
     enabled: isAuthenticated,
     staleTime: 5 * 60 * 1000,
   });
 
   return (
-    <MenuContext.Provider value={{ menus: data ?? [], isLoading }}>
+    <MenuContext.Provider value={{ menus: data?.menus ?? [], isLoading }}>
       {children}
     </MenuContext.Provider>
   );

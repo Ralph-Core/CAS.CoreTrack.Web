@@ -27,7 +27,7 @@ export const router = createBrowserRouter(
               children: [{ path: ROUTES.items, element: <ItemsPage /> }],
             },
             {
-              element: <PermissionGuard permission="systemmenu.view" />,
+              element: <PermissionGuard permission="systemsettings.view" />,
               children: [
                 { path: ROUTES.systemConfiguration, element: <SystemConfigurationPage /> },
               ],

@@ -14,6 +14,8 @@ export interface CurrentUser {
   fullName: string;
   /** Null when the view's LEFT JOIN finds no employee/client record for the user. */
   departmentId: number | null;
+  /** Effective access-type codes (e.g. "ADMIN"). Type only; stored and used from Task 10. */
+  accessTypes: string[];
   userAccessId: number;
   accessType: string;
   /** Resolved server-side from this application's own tables, not from the token. */

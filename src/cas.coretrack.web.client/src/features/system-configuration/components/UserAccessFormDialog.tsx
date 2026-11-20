@@ -38,7 +38,7 @@ export function UserAccessFormDialog({ open, grant, onClose }: Props) {
   useEffect(() => {
     form.reset(
       grant
-        ? { userId: grant.userId, userAccessId: grant.userAccessId, isActive: grant.isActive }
+        ? { userId: grant.userId, userAccessTypeId: grant.userAccessTypeId, isActive: grant.isActive }
         : userAccessDefaults,
     );
   }, [grant, open, form]);
@@ -48,11 +48,11 @@ export function UserAccessFormDialog({ open, grant, onClose }: Props) {
       if (grant) {
         await update.mutateAsync({
           id: grant.id,
-          payload: { userAccessId: values.userAccessId, isActive: values.isActive },
+          payload: { userAccessTypeId: values.userAccessTypeId, isActive: values.isActive },
         });
         toast.success("Access grant updated.");
       } else {
-        await create.mutateAsync({ userId: values.userId, userAccessId: values.userAccessId });
+        await create.mutateAsync({ userId: values.userId, userAccessTypeId: values.userAccessTypeId });
         toast.success("Access granted.");
       }
       onClose();
@@ -85,7 +85,7 @@ export function UserAccessFormDialog({ open, grant, onClose }: Props) {
         <SelectField name="userId" label="User" options={userOptions} numeric />
       )}
       <SelectField
-        name="userAccessId"
+        name="userAccessTypeId"
         label="Access type"
         numeric
         options={(accessTypes ?? []).map((type) => ({ value: type.id, label: type.name }))}

@@ -41,6 +41,18 @@ function actionsColumn<T>(
   };
 }
 
+function statusColumn<T extends { isActive: boolean }>(): ColumnDef<T, unknown> {
+  return {
+    accessorKey: "isActive",
+    header: "Status",
+    cell: ({ row }) => (
+      <Badge variant={row.original.isActive ? "default" : "secondary"}>
+        {row.original.isActive ? "Active" : "Inactive"}
+      </Badge>
+    ),
+  };
+}
+
 const dash = <span className="text-muted-foreground">—</span>;
 
 /** Maps a column id to the server's SortableColumns entry. A column absent from this
@@ -49,8 +61,8 @@ const dash = <span className="text-muted-foreground">—</span>;
 export const SYSTEM_MENU_SORT_KEYS: Record<string, string> = {
   menuName: "MenuName",
   menuPath: "MenuPath",
-  accessType: "AccessType",
-  orderBy: "OrderBy",
+  displayOrder: "DisplayOrder",
+  isActive: "IsActive",
 };
 
 export function systemMenuColumns(
@@ -60,18 +72,23 @@ export function systemMenuColumns(
   return [
     { accessorKey: "menuName", header: "Menu" },
     { accessorKey: "menuPath", header: "Path" },
-    { accessorKey: "accessType", header: "Access type" },
     {
-      accessorKey: "parentName",
+      id: "accessTypeNames",
+      header: "Access types",
+      cell: ({ row }) => row.original.accessTypeNames.join(", ") || dash,
+    },
+    {
+      accessorKey: "parentMenuName",
       header: "Parent",
-      cell: ({ row }) => row.original.parentName ?? dash,
+      cell: ({ row }) => row.original.parentMenuName ?? dash,
     },
     {
-      accessorKey: "orderBy",
+      accessorKey: "displayOrder",
       header: "Order",
-      cell: ({ row }) => row.original.orderBy ?? dash,
+      cell: ({ row }) => row.original.displayOrder ?? dash,
     },
-    actionsColumn("systemmenu.edit", "systemmenu.delete", "Delete", onEdit, onDelete),
+    statusColumn<SystemMenuDto>(),
+    actionsColumn("systemsettings.edit", "systemsettings.delete", "Delete", onEdit, onDelete),
   ];
 }
 
@@ -79,7 +96,7 @@ export function systemMenuColumns(
  *  so it is not a sortable column. Email sorts in its place. */
 export const USER_ACCESS_SORT_KEYS: Record<string, string> = {
   userEmail: "UserEmail",
-  accessType: "AccessType",
+  accessTypeName: "AccessTypeName",
   isActive: "IsActive",
 };
 
@@ -90,24 +107,18 @@ export function userAccessColumns(
   return [
     { accessorKey: "userFullName", header: "User" },
     { accessorKey: "userEmail", header: "Email" },
-    { accessorKey: "accessType", header: "Access type" },
-    {
-      accessorKey: "isActive",
-      header: "Status",
-      cell: ({ row }) => (
-        <Badge variant={row.original.isActive ? "default" : "secondary"}>
-          {row.original.isActive ? "Active" : "Inactive"}
-        </Badge>
-      ),
-    },
-    actionsColumn("useraccess.edit", "useraccess.delete", "Deactivate", onEdit, onDelete),
+    { accessorKey: "accessTypeName", header: "Access type" },
+    statusColumn<UserAccessDto>(),
+    actionsColumn("systemsettings.edit", "systemsettings.delete", "Deactivate", onEdit, onDelete),
   ];
 }
 
 /** The two counts are correlated subqueries rather than columns, so they stay
  *  unsortable. */
 export const USER_ACCESS_TYPE_SORT_KEYS: Record<string, string> = {
-  accessType: "AccessType",
+  accessTypeName: "AccessTypeName",
+  accessTypeCode: "AccessTypeCode",
+  displayOrder: "DisplayOrder",
   isActive: "IsActive",
 };
 
@@ -116,18 +127,11 @@ export function userAccessTypeColumns(
   onDelete: (type: UserAccessTypeDto) => void,
 ): ColumnDef<UserAccessTypeDto, unknown>[] {
   return [
-    { accessorKey: "accessType", header: "Name" },
+    { accessorKey: "accessTypeName", header: "Name" },
+    { accessorKey: "accessTypeCode", header: "Code" },
     { accessorKey: "menuCount", header: "Menus" },
     { accessorKey: "activeGrantCount", header: "Users" },
-    {
-      accessorKey: "isActive",
-      header: "Status",
-      cell: ({ row }) => (
-        <Badge variant={row.original.isActive ? "default" : "secondary"}>
-          {row.original.isActive ? "Active" : "Inactive"}
-        </Badge>
-      ),
-    },
-    actionsColumn("useraccesstype.edit", "useraccesstype.delete", "Deactivate", onEdit, onDelete),
+    statusColumn<UserAccessTypeDto>(),
+    actionsColumn("systemsettings.edit", "systemsettings.delete", "Deactivate", onEdit, onDelete),
   ];
 }
