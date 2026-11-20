@@ -16,7 +16,7 @@ namespace CAS.CoreTrack.Infrastructure.Identity;
 /// Nothing here outlives the request: the scoped instance memoises the effective access types
 /// and the permissions for one request, and there is no IMemoryCache, no static and no claim.
 /// </summary>
-public sealed class CurrentUser(IHttpContextAccessor accessor, IServiceProvider services)
+public sealed class CurrentUser(IHttpContextAccessor accessor, IServiceProvider services, PreviewContext previewContext)
 	: ICurrentUser
 {
 	// Resolved on demand rather than injected, to break constructor cycles:
@@ -27,7 +27,12 @@ public sealed class CurrentUser(IHttpContextAccessor accessor, IServiceProvider 
 	private CurrentApplicationDbContext Db => services.GetRequiredService<CurrentApplicationDbContext>();
 	private IEmployeeDirectory Directory => services.GetRequiredService<IEmployeeDirectory>();
 
-	private IReadOnlyCollection<string>? _accessTypeCodes;
+	/// <summary>One request's access: the real types, the honoured preview (or null) and the
+	/// effective types everything else sees. Real types never leave this class.</summary>
+	private sealed record ResolvedAccess(
+		IReadOnlyCollection<string> Real, string? Preview, IReadOnlyCollection<string> Effective);
+
+	private ResolvedAccess? _access;
 	private IReadOnlyCollection<string>? _permissions;
 
 	public int? UserId =>
@@ -36,15 +41,37 @@ public sealed class CurrentUser(IHttpContextAccessor accessor, IServiceProvider 
 	public string? Email => accessor.HttpContext?.User.FindFirst("email")?.Value;
 
 	public async ValueTask<IReadOnlyCollection<string>> GetAccessTypeCodesAsync(CancellationToken ct = default) =>
-		_accessTypeCodes ??= await ResolveEffectiveAccessTypeCodesAsync(ct);
+		(await AccessAsync(ct)).Effective;
+
+	public async ValueTask<AccessPreview> GetPreviewAsync(CancellationToken ct = default)
+	{
+		var access = await AccessAsync(ct);
+		return new AccessPreview(access.Preview,
+			access.Real.Contains(AccessTypeCodes.Admin, StringComparer.OrdinalIgnoreCase));
+	}
 
 	/// <summary>
 	/// THE effective-access seam (ADR 0005): the only place that decides which access types this
-	/// request acts as. Permissions (below), the menu tree and verify_token all derive from its
-	/// result, and record scope (ADR 0006) is meant to as well, so narrowing it here (e.g. an
-	/// Admin previewing another role) narrows all of them together.
+	/// request acts as. Permissions (below), the menu tree, verify_token and record scope (ADR 0006)
+	/// all derive from <see cref="ResolvedAccess.Effective"/>.
+	/// <para>Order matters and is what prevents recursion: the REAL types are computed first, with
+	/// no knowledge of any preview; <see cref="PreviewContext"/> is then handed those real types
+	/// (it never calls back into this class) and answers with the preview to honour, if any. An
+	/// honoured preview REPLACES the effective types with the one preview type, so it narrows the
+	/// menus and the record scope; permissions are narrowed separately below.</para>
 	/// </summary>
-	private async Task<IReadOnlyCollection<string>> ResolveEffectiveAccessTypeCodesAsync(CancellationToken ct)
+	private async ValueTask<ResolvedAccess> AccessAsync(CancellationToken ct)
+	{
+		if (_access is not null) return _access;
+
+		var real = await ResolveRealAccessTypeCodesAsync(ct);
+		var preview = previewContext.Resolve(real);
+		return _access = new ResolvedAccess(real, preview, preview is null ? real : [preview]);
+	}
+
+	/// <summary>The caller's own access types from app.UserAccess (or the Agent fallback), ignoring
+	/// any preview. Only <see cref="AccessAsync"/> calls this.</summary>
+	private async Task<IReadOnlyCollection<string>> ResolveRealAccessTypeCodesAsync(CancellationToken ct)
 	{
 		if (UserId is not { } userId) return [];
 
@@ -74,12 +101,26 @@ public sealed class CurrentUser(IHttpContextAccessor accessor, IServiceProvider 
 	{
 		if (_permissions is not null) return _permissions;
 
-		var codes = await GetAccessTypeCodesAsync(ct);
-		if (codes.Count == 0) return _permissions = [];
+		var access = await AccessAsync(ct);
+		var granted = await GrantsOfAsync(access.Effective, ct);
+		if (access.Preview is null) return _permissions = granted;
+
+		// Narrow, never widen: during a preview the caller holds a permission only if the preview
+		// type grants it AND their real types do. Computed explicitly even though ADMIN holds every
+		// permission today, so a grant that exists only on AGENT or HR_PERSONNEL never leaks to a
+		// caller whose real access lacks it.
+		var real = await GrantsOfAsync(access.Real, ct);
+		return _permissions = granted.Intersect(real, StringComparer.OrdinalIgnoreCase).ToList();
+	}
+
+	/// <summary>Active permission codes granted to the given active access types.</summary>
+	private async Task<IReadOnlyCollection<string>> GrantsOfAsync(IReadOnlyCollection<string> codes, CancellationToken ct)
+	{
+		if (codes.Count == 0) return [];
 
 		var db = Db;
 
-		return _permissions = await (
+		return await (
 			from type in db.UserAccessTypes.AsNoTracking()
 			where codes.Contains(type.AccessTypeCode) && type.IsActive
 			join grant in db.UserAccessTypePermissions.AsNoTracking()

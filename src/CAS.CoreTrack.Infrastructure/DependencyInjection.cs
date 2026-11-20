@@ -53,6 +53,8 @@ public static class DependencyInjection
 				.UseSqlServer(currentConnectionString, sql => sql.EnableRetryOnFailure())
 				.AddInterceptors(provider.GetRequiredService<AuditableEntityInterceptor>()));
 
+		// The only reader of the X-CoreTrack-Preview header; CurrentUser asks it once per request.
+		services.AddScoped<PreviewContext>();
 		services.AddScoped<ICurrentUser, CurrentUser>();
 		services.AddSingleton<IDateTimeProvider, DateTimeProvider>();
 

@@ -28,11 +28,15 @@ public sealed class UserAuthenticationService(IUnitOfWork unitOfWork, ICurrentUs
 			?? throw new NotFoundException($"User {userId} was not found.");
 
 		// Attached here rather than in the repository: access is an authorization concern that
-		// ICurrentUser already owns and memoises for this request.
+		// ICurrentUser already owns and memoises for this request. During an Admin preview the
+		// codes and permissions are already the narrowed ones; the user's identity is unchanged.
+		var preview = await currentUser.GetPreviewAsync(ct);
 		return ApiResponses.Ok(user with
 		{
 			AccessTypes = codes,
-			Permissions = await currentUser.GetPermissionsAsync(ct)
+			Permissions = await currentUser.GetPermissionsAsync(ct),
+			Preview = preview.Code,
+			CanPreview = preview.CanPreview
 		});
 	}
 
@@ -40,8 +44,10 @@ public sealed class UserAuthenticationService(IUnitOfWork unitOfWork, ICurrentUs
 	{
 		_ = UserId;
 		var codes = await currentUser.GetAccessTypeCodesAsync(ct);
+		var preview = await currentUser.GetPreviewAsync(ct);
 
-		return ApiResponses.Ok(new UserMenusDto(codes, await unitOfWork.UserAccess.GetUserMenusAsync(codes, ct)));
+		return ApiResponses.Ok(new UserMenusDto(codes, await unitOfWork.UserAccess.GetUserMenusAsync(codes, ct),
+			preview.Code, preview.CanPreview));
 	}
 
 	public async Task<ApiResponse<List<string>>> GetMenuPathsAsync(CancellationToken ct = default)

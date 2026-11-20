@@ -23,6 +23,10 @@ public static class ApplicationBuilderExtensions
 		app.UseAuthentication();
 		app.UseAuthorization();
 
+		// After authentication (the preview is honoured only for a real Admin) and before any
+		// endpoint runs: a write during an Admin role preview answers 409 "Preview is read-only".
+		app.UseMiddleware<PreviewReadOnlyMiddleware>();
+
 		app.MapControllers();
 		// No SPA fallback on this branch: there is no client project yet. A later
 		// client plan restores the index.html fallback route here.

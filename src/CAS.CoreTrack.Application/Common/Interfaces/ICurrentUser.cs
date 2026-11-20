@@ -1,3 +1,5 @@
+using CAS.CoreTrack.Application.Common.Access;
+
 namespace CAS.CoreTrack.Application.Common.Interfaces;
 
 public interface ICurrentUser
@@ -23,4 +25,12 @@ public interface ICurrentUser
 	ValueTask<IReadOnlyCollection<string>> GetPermissionsAsync(CancellationToken ct = default);
 
 	ValueTask<bool> HasPermissionAsync(string permission, CancellationToken ct = default);
+
+	/// <summary>
+	/// The Admin role preview honoured for this request, if any, and whether the caller's REAL
+	/// access types allow one. When a preview is honoured, <see cref="GetAccessTypeCodesAsync"/>
+	/// already returns the preview type only and <see cref="GetPermissionsAsync"/> the preview
+	/// type's grants intersected with the real ones; this only reports it (payload, write block).
+	/// </summary>
+	ValueTask<AccessPreview> GetPreviewAsync(CancellationToken ct = default);
 }

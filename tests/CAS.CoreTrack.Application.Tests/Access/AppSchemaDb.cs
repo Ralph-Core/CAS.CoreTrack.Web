@@ -8,10 +8,12 @@ using CAS.CoreTrack.Infrastructure.Persistence.DbContexts;
 using CAS.CoreTrack.Infrastructure.Persistence.Interceptors;
 using CAS.CoreTrack.Infrastructure.Persistence.Repositories;
 using CAS.CoreTrack.Infrastructure.Persistence.UnitOfWork;
+using CAS.CoreTrack.Infrastructure.Records;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using NSubstitute;
 
 namespace CAS.CoreTrack.Application.Tests.Access;
@@ -73,9 +75,12 @@ public sealed class AppSchemaDb : IDisposable
 		services.AddDbContext<CurrentApplicationDbContext>((sp, options) => options
 			.UseSqlite(_connection)
 			.AddInterceptors(sp.GetRequiredService<AuditableEntityInterceptor>()));
+		services.AddLogging(logging => logging.SetMinimumLevel(LogLevel.Trace).AddProvider(Logs));
+		services.AddScoped<PreviewContext>();
 		services.AddScoped<ICurrentUser, CurrentUser>();
 		services.AddScoped<IEmployeeDirectorySource, EmployeeDirectorySource>();
 		services.AddScoped<IEmployeeDirectory, EmployeeDirectory>();
+		services.AddScoped<IRecordScope, RecordScope>();
 		services.AddScoped<IQueryExecutor, QueryExecutor>();
 		services.AddScoped<IDataTableBuilder, DataTableBuilder>();
 		services.AddScoped<IUserAccessRepository, UserAccessRepository>();
@@ -84,15 +89,30 @@ public sealed class AppSchemaDb : IDisposable
 		_provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
 	}
 
-	/// <summary>One HTTP request signed in as <paramref name="userId"/> (null = no user_id claim).</summary>
-	public AsyncServiceScope Request(int? userId)
+	/// <summary>Every log entry written through the container's loggers.</summary>
+	public CapturingLoggerProvider Logs { get; } = new();
+
+	/// <summary>
+	/// One HTTP request signed in as <paramref name="userId"/> (null = no user_id claim), with the
+	/// given method and, when <paramref name="preview"/> is not null, an <c>X-CoreTrack-Preview</c>
+	/// header carrying it (several values = the header sent several times).
+	/// </summary>
+	public AsyncServiceScope Request(int? userId, string? method = null, params string[]? preview)
 	{
 		var scope = _provider.CreateAsyncScope();
 		var claims = userId is { } id ? new[] { new Claim("user_id", id.ToString()) } : [];
-		scope.ServiceProvider.GetRequiredService<TestHttpContextAccessor>().HttpContext =
-			new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(claims, "test")) };
+		var context = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(claims, "test")) };
+		context.Request.Method = method ?? HttpMethods.Get;
+		context.Request.Path = "/api/test";
+		context.Response.Body = new MemoryStream();
+		if (preview is { Length: > 0 }) context.Request.Headers[PreviewContext.HeaderName] = preview;
+		context.RequestServices = scope.ServiceProvider;
+		scope.ServiceProvider.GetRequiredService<TestHttpContextAccessor>().HttpContext = context;
 		return scope;
 	}
+
+	public static HttpContext HttpContextOf(AsyncServiceScope scope) =>
+		scope.ServiceProvider.GetRequiredService<IHttpContextAccessor>().HttpContext!;
 
 	public void Exec(string sql)
 	{
@@ -152,5 +172,32 @@ public sealed class AppSchemaDb : IDisposable
 	private sealed class TestHttpContextAccessor : IHttpContextAccessor
 	{
 		public HttpContext? HttpContext { get; set; }
+	}
+}
+
+public sealed record LogEntry(string Category, LogLevel Level, string Message);
+
+/// <summary>Records every log entry (rendered message) so tests can assert on level and content.</summary>
+public sealed class CapturingLoggerProvider : ILoggerProvider
+{
+	private readonly List<LogEntry> _entries = [];
+
+	public IReadOnlyList<LogEntry> Entries { get { lock (_entries) return [.. _entries]; } }
+
+	public ILogger CreateLogger(string categoryName) => new Logger(this, categoryName);
+
+	public void Dispose() { }
+
+	private sealed class Logger(CapturingLoggerProvider owner, string category) : ILogger
+	{
+		public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+		public bool IsEnabled(LogLevel logLevel) => true;
+
+		public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+			Func<TState, Exception?, string> formatter)
+		{
+			lock (owner._entries) owner._entries.Add(new LogEntry(category, logLevel, formatter(state, exception)));
+		}
 	}
 }

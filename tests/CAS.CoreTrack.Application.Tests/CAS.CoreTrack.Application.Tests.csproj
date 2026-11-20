@@ -24,6 +24,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\CAS.CoreTrack.Application\CAS.CoreTrack.Application.csproj" />
     <ProjectReference Include="..\..\src\CAS.CoreTrack.Infrastructure\CAS.CoreTrack.Infrastructure.csproj" />
+    <!-- Preview write-block tests run the real ExceptionHandlingMiddleware + PreviewReadOnlyMiddleware. -->
+    <ProjectReference Include="..\..\src\CAS.CoreTrack.Web.Server\CAS.CoreTrack.Web.Server.csproj" />
   </ItemGroup>
 
 </Project>
