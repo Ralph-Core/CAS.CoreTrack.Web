@@ -1,6 +1,7 @@
 using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables;
 using CAS.CoreTrack.Domain.Entities.CurrentApplication.Views;
 using Microsoft.EntityFrameworkCore;
+using App = CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.App;
 
 namespace CAS.CoreTrack.Infrastructure.Persistence.DbContexts;
 
@@ -17,6 +18,19 @@ public class CurrentApplicationDbContext(DbContextOptions<CurrentApplicationDbCo
 	public DbSet<SystemSetting> SystemSettings => Set<SystemSetting>();
 	public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
 	public DbSet<VwCombinedUserInformation> VwCombinedUserInformations => Set<VwCombinedUserInformation>();
+
+	// CoreTrack app schema (references/database/Sql/App_Schema.sql). The "App" prefix keeps these
+	// apart from the template's dbo sets above until Task 4 moves their consumers and deletes the
+	// dbo ones; then these are renamed to the plain names.
+	public DbSet<App.UserAccessType> AppUserAccessTypes => Set<App.UserAccessType>();
+	public DbSet<App.Permission> AppPermissions => Set<App.Permission>();
+	public DbSet<App.UserAccessTypePermission> AppUserAccessTypePermissions => Set<App.UserAccessTypePermission>();
+	public DbSet<App.UserAccess> AppUserAccesses => Set<App.UserAccess>();
+	public DbSet<App.SystemMenu> AppSystemMenus => Set<App.SystemMenu>();
+	public DbSet<App.UserAccessTypeMenu> AppUserAccessTypeMenus => Set<App.UserAccessTypeMenu>();
+	public DbSet<App.EmployeeSavedSignature> AppEmployeeSavedSignatures => Set<App.EmployeeSavedSignature>();
+	public DbSet<App.RosterTeam> AppRosterTeams => Set<App.RosterTeam>();
+	public DbSet<App.EmployeeRoster> AppEmployeeRosters => Set<App.EmployeeRoster>();
 
 	protected override void OnModelCreating(ModelBuilder modelBuilder)
 	{

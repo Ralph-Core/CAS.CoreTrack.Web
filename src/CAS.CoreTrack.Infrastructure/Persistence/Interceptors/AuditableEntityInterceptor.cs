@@ -1,3 +1,4 @@
+using CAS.CoreTrack.Application.Common.Exceptions;
 using CAS.CoreTrack.Application.Common.Interfaces;
 using CAS.CoreTrack.Domain.Common;
 using Microsoft.EntityFrameworkCore;
@@ -52,6 +53,18 @@ public sealed class AuditableEntityInterceptor(ICurrentUser currentUser, IDateTi
 		{
 			if (entry.State == EntityState.Added)
 			{
+				// A table whose CreatedBy is NOT NULL (RosterTeams, EmployeeRosters) cannot take
+				// a null: refuse with a clear error instead of letting SQL Server reject it.
+				// "Required" comes from the mapping, not from a hard-coded list of types.
+				if (currentUser.UserId is null
+					&& !entry.Property(nameof(IAuditableRecord.CreatedBy)).Metadata.IsNullable)
+				{
+					throw new ConflictException(
+						$"Cannot save {entry.Metadata.ClrType.Name}: its CreatedBy is required " +
+						"and no user is signed in.");
+				}
+
+
 				entry.Entity.CreatedAt = now;
 				entry.Entity.CreatedBy = currentUser.UserId;
 			}
