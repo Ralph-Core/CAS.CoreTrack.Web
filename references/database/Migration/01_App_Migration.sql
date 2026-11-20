@@ -338,12 +338,13 @@ GO
 /* =============================================================================
    RESET  (commented out on purpose) - empties the tables this script fills so
    it can be run again from scratch. Only use before go-live.
-   Access types and permissions cannot be deleted while grants or user access
+   Access types and permissions cannot be deleted while grants, menu grants or user access
    you added by hand point to them: delete those first (the two lines marked
-   below) - they will have to be added again afterwards.
+   below) - they will have to be added again afterwards (re-run App_Menus_And_Grants.sql).
    ============================================================================= */
 /*
 BEGIN TRAN;
+    -- DELETE FROM app.UserAccessTypeMenus;         -- menu grants (App_Menus_And_Grants.sql or by hand; FK to UserAccessTypes)
     -- DELETE FROM app.UserAccessTypePermissions;   -- hand-made grants (only if any exist)
     -- DELETE FROM app.UserAccess;                  -- hand-made user access (only if any exist)
     DELETE FROM app.EmployeeRosters;

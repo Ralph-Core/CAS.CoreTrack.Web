@@ -10,20 +10,23 @@
 
    What this script writes (and only this):
      app.SystemMenus             26 rows: 5 section rows, the module rows, the 8 Trainee Attendance pages
-     app.UserAccessTypeMenus     126 grants (access type x menu)
-     app.UserAccessTypePermissions   291 grants (access type x permission code)
+     app.UserAccessTypeMenus     124 grants (access type x menu)
+     app.UserAccessTypePermissions   287 grants (access type x permission code)
    It never creates tables, never touches app.Permissions or app.UserAccessTypes, and never
    deletes. Run App_Schema.sql first (and, if the migration is used, 01_App_Migration.sql -
    see the run-order note below).
 
    How to run (Ralph)
      1  Set @SystemUserId below (the user id stamped as CreatedBy on every inserted row).
-     2  sqlcmd -S <server> -d "cas.coretrack" -I -i App_Menus_And_Grants.sql
-        (-I = QUOTED_IDENTIFIER ON; the script also sets it.)
+     2  sqlcmd -S <server> -d "cas.coretrack" -I -b -i App_Menus_And_Grants.sql
+        (-I = QUOTED_IDENTIFIER ON; the script also sets it. -b = stop with an error code when a
+        statement fails; without it sqlcmd carries on to the next batch. In SSMS use SQLCMD mode and
+        put ":on error exit" first.)
      3  Run it a SECOND time on the scratch copy. Every "changed" counter in the report must be 0.
-        The whole script is ONE batch after the first GO so the variable reaches every step.
+        Everything after the SECOND GO (the DECLARE of @SystemUserId, through the DRIFT REPORT) is ONE
+        batch, so the variable and the #temp tables reach every step. The QUICK CHECK is a separate batch.
 
-   Run order : schemas -> align -> 01_App_Migration (if used) -> THIS SCRIPT -> migrations 02+.
+   Run order : schemas -> align -> 01_App_Migration -> THIS SCRIPT (AFTER 01) -> migrations 02+.
                01_App_Migration requires app.UserAccessTypes / app.Permissions to be EMPTY, and its
                RESET block deletes them; this script's grants point at those rows, so run this one
                AFTER migration 01 (it joins by CODE, so the migrated ids do not matter).
@@ -88,6 +91,16 @@
        below shows the rows that decision 2 would add.
      - System Settings: design section 12 #4 default gives OM and BPM "SFR3 Employee Details";
        BR-SYS-001 (L174) and the ruling make Administration Admin only. Admin only here.
+       systemsettings.* also guards SystemMenusController, UserAccessTypesController and
+       UserAccessController (commit 1047736): granting it to OM/BPM would let them grant themselves
+       ADMIN. NEVER grant systemsettings.* beyond ADMIN. If decision 4 gives OM/BPM the SFR3 Employee
+       Details page, Plan 10 must add a SEPARATE catalog code (e.g. sfr3employee.view / .edit) to
+       App_Schema.sql section 6.2 and grant that here.
+     - Trainee Attendance, OM and BPM: BRR L154 gives them only "Enrol, raise EVRs" and "Approve,
+       issue, rosters". Notes, sign-as-head and team EVRs belong to DL/STL/TL (L155; prototype L173
+       puts "Sign as Immediate Head" on Team Violation Reports). So evr.note, evr.team and the Team
+       Violation Reports menu are NOT granted to OM/BPM (fail closed; this script never revokes).
+       Plan 09 Task 1 (business-analyst) may add them if confirmed.
    ============================================================================= */
 
 /* =============================================================================
@@ -140,10 +153,10 @@ DROP TABLE IF EXISTS #Menus, #MenuGrants, #PermGrants, #Problems;
    ============================================================================= */
 CREATE TABLE #Menus
 (
-    MenuPath      NVARCHAR(200) NOT NULL PRIMARY KEY,
-    ParentPath    NVARCHAR(200) NULL,
-    MenuName      NVARCHAR(100) NOT NULL,
-    MenuIcon      NVARCHAR(100) NULL,
+    MenuPath      NVARCHAR(200) COLLATE DATABASE_DEFAULT NOT NULL PRIMARY KEY,
+    ParentPath    NVARCHAR(200) COLLATE DATABASE_DEFAULT NULL,
+    MenuName      NVARCHAR(100) COLLATE DATABASE_DEFAULT NOT NULL,
+    MenuIcon      NVARCHAR(100) COLLATE DATABASE_DEFAULT NULL,
     IsParent      BIT           NOT NULL,
     IsSubParent   BIT           NOT NULL,
     DisplayOrder  INT           NOT NULL
@@ -186,8 +199,8 @@ VALUES
    ============================================================================= */
 CREATE TABLE #MenuGrants
 (
-    AccessTypeCode  NVARCHAR(50)  NOT NULL,
-    MenuPath        NVARCHAR(200) NOT NULL,
+    AccessTypeCode  NVARCHAR(50)  COLLATE DATABASE_DEFAULT NOT NULL,
+    MenuPath        NVARCHAR(200) COLLATE DATABASE_DEFAULT NOT NULL,
     PRIMARY KEY (AccessTypeCode, MenuPath)
 );
 
@@ -239,7 +252,6 @@ VALUES
     (N'OPERATIONS_MANAGER', N'/trainee-attendance/certification-summary'),   -- Certification Summary
     (N'OPERATIONS_MANAGER', N'/trainee-attendance/roster'),   -- Roster
     (N'OPERATIONS_MANAGER', N'/trainee-attendance/team-roster'),   -- Team Roster
-    (N'OPERATIONS_MANAGER', N'/trainee-attendance/team-violation-reports'),   -- Team Violation Reports
     (N'OPERATIONS_MANAGER', N'/trainee-attendance/my-evrs'),   -- My EVRs
     -- BUSINESS_PROCESS_MANAGER
     (N'BUSINESS_PROCESS_MANAGER', N'#overview'),   -- Overview
@@ -260,7 +272,6 @@ VALUES
     (N'BUSINESS_PROCESS_MANAGER', N'/trainee-attendance/certification-summary'),   -- Certification Summary
     (N'BUSINESS_PROCESS_MANAGER', N'/trainee-attendance/roster'),   -- Roster
     (N'BUSINESS_PROCESS_MANAGER', N'/trainee-attendance/team-roster'),   -- Team Roster
-    (N'BUSINESS_PROCESS_MANAGER', N'/trainee-attendance/team-violation-reports'),   -- Team Violation Reports
     (N'BUSINESS_PROCESS_MANAGER', N'/trainee-attendance/my-evrs'),   -- My EVRs
     -- HR_PERSONNEL
     (N'HR_PERSONNEL', N'#performance'),   -- Performance
@@ -336,6 +347,12 @@ VALUES
    Not granted to anyone (and why): none - every one of the 61 codes has at least one holder.
    Codes that do not exist and are NOT invented: announcement.* (Plan 14), executive.view (Plan 13).
 
+   OM / BPM do NOT hold evr.note or evr.team (BRR L154 vs L155; see the header). Plan 09 Task 1 may add
+       ('OPERATIONS_MANAGER', 'evr.note'), ('OPERATIONS_MANAGER', 'evr.team'),
+       ('BUSINESS_PROCESS_MANAGER', 'evr.note'), ('BUSINESS_PROCESS_MANAGER', 'evr.team')
+   and the menu rows ('OPERATIONS_MANAGER' / 'BUSINESS_PROCESS_MANAGER', '/trainee-attendance/team-violation-reports')
+   if the business analyst confirms them.
+
    HR_PERSONNEL has only performanceevaluation.view (decision D2). If decision 2 widens HR to
    "all records, view only" (BRR L18, L120, L156), add these rows and the matching menu rows:
        ('HR_PERSONNEL', 'scorecard.view'), ('HR_PERSONNEL', 'coaching.view'), ('HR_PERSONNEL', 'pip.view'),
@@ -345,8 +362,8 @@ VALUES
    ============================================================================= */
 CREATE TABLE #PermGrants
 (
-    AccessTypeCode  NVARCHAR(50)  NOT NULL,
-    PermissionCode  NVARCHAR(100) NOT NULL,
+    AccessTypeCode  NVARCHAR(50)  COLLATE DATABASE_DEFAULT NOT NULL,
+    PermissionCode  NVARCHAR(100) COLLATE DATABASE_DEFAULT NOT NULL,
     PRIMARY KEY (AccessTypeCode, PermissionCode)
 );
 
@@ -425,9 +442,7 @@ VALUES
     (N'OPERATIONS_MANAGER', N'evr.detect'),
     (N'OPERATIONS_MANAGER', N'evr.edit'),
     (N'OPERATIONS_MANAGER', N'evr.enrol'),
-    (N'OPERATIONS_MANAGER', N'evr.note'),
     (N'OPERATIONS_MANAGER', N'evr.roster'),
-    (N'OPERATIONS_MANAGER', N'evr.team'),
     (N'OPERATIONS_MANAGER', N'evr.view'),
     (N'OPERATIONS_MANAGER', N'global.view'),
     (N'OPERATIONS_MANAGER', N'ovr.acknowledge'),
@@ -474,9 +489,7 @@ VALUES
     (N'BUSINESS_PROCESS_MANAGER', N'evr.detect'),
     (N'BUSINESS_PROCESS_MANAGER', N'evr.edit'),
     (N'BUSINESS_PROCESS_MANAGER', N'evr.enrol'),
-    (N'BUSINESS_PROCESS_MANAGER', N'evr.note'),
     (N'BUSINESS_PROCESS_MANAGER', N'evr.roster'),
-    (N'BUSINESS_PROCESS_MANAGER', N'evr.team'),
     (N'BUSINESS_PROCESS_MANAGER', N'evr.view'),
     (N'BUSINESS_PROCESS_MANAGER', N'global.view'),
     (N'BUSINESS_PROCESS_MANAGER', N'ovr.acknowledge'),
@@ -655,7 +668,7 @@ VALUES
 /* =============================================================================
    4. CHECKS  (nothing is written if any of these finds a problem)
    ============================================================================= */
-CREATE TABLE #Problems (Problem NVARCHAR(500) NOT NULL);
+CREATE TABLE #Problems (Problem NVARCHAR(500) COLLATE DATABASE_DEFAULT NOT NULL);
 
 INSERT INTO #Problems
 SELECT DISTINCT N'access type code not in app.UserAccessTypes: ' + a.AccessTypeCode
@@ -814,7 +827,7 @@ GO
 
 /* =============================================================================
    QUICK CHECK  (expected counts when nothing was edited by hand:
-                 menus 26 rows; menu grants 126; permission grants 291)
+                 menus 26 rows; menu grants 124; permission grants 287)
    ============================================================================= */
 -- Menus and permissions granted per access type (active grants only).
 SELECT t.AccessTypeCode,
