@@ -54,7 +54,6 @@ export function CheckTileGroup({
     <fieldset
       className="min-w-0 space-y-2"
       aria-describedby={[description ? descriptionId : "", error ? errorId : ""].join(" ").trim() || undefined}
-      aria-invalid={error ? true : undefined}
     >
       <legend className="text-sm font-medium">{label}</legend>
       {description ? <div id={descriptionId} className="text-sm text-muted-foreground">{description}</div> : null}

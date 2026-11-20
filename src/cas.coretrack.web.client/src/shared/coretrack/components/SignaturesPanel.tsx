@@ -3,7 +3,7 @@ import { cn } from "@shared/lib/cn";
 import { StatusBadge } from "@shared/coretrack/components/StatusBadge";
 import { STATUS_DOT_CLASSES } from "@shared/coretrack/lib/status";
 import {
-  formatDateTime, isSigned, signatureTimeline, type SignatureEntry, type TimelineEvent,
+  formatDateTime, isPngDataUrl, isSigned, signatureTimeline, type SignatureEntry, type TimelineEvent,
 } from "@shared/coretrack/lib/recordView";
 
 export interface SignaturesPanelProps {
@@ -41,7 +41,7 @@ export function SignaturesPanel({
           <li key={s.role} className="space-y-1.5">
             <p className="text-xs font-medium text-muted-foreground">{s.label}</p>
             <div className="flex h-20 items-center justify-center rounded-lg border border-dashed border-border bg-background">
-              {s.imageDataUrl ? (
+              {isPngDataUrl(s.imageDataUrl) ? (
                 <img
                   src={s.imageDataUrl}
                   alt={`${s.label}${s.signerName ? ` of ${s.signerName}` : ""}`}

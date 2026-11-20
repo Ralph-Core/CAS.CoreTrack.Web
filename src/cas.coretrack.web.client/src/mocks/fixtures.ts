@@ -26,6 +26,7 @@ export const MOCK_ROLE_PERMISSIONS = {
     "category.view", "category.create", "category.edit", "category.delete",
     "item.view", "item.create", "item.edit", "item.delete",
     "systemsettings.view", "systemsettings.create", "systemsettings.edit", "systemsettings.delete",
+    "savedsignature.view", "savedsignature.create", "savedsignature.delete",
   ],
   readonly: ["category.view"],
 } as const;

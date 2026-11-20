@@ -41,6 +41,20 @@ export function initials(name: string): string {
   return (first + last).toUpperCase();
 }
 
+/**
+ * True only for a base64 PNG data URL (D5, the old portal's format). Anything else (another
+ * image type, an SVG, a remote URL, stray markup) is never put in an <img src>.
+ *
+ * @example
+ * isPngDataUrl("data:image/png;base64,iVBORw0KGgo=") // → true
+ * isPngDataUrl("data:image/svg+xml;base64,PHN2Zz4=") // → false
+ * isPngDataUrl("https://example.com/sig.png")       // → false
+ * isPngDataUrl(null)                                // → false
+ */
+export function isPngDataUrl(value: string | null | undefined): value is string {
+  return typeof value === "string" && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(value);
+}
+
 /** True once the slot has a signing time. */
 export function isSigned(entry: SignatureEntry): boolean {
   return Boolean(entry.signedAt);

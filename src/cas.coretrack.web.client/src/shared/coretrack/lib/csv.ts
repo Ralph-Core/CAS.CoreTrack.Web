@@ -20,14 +20,17 @@ const FORMULA_TRIGGERS = ["=", "+", "-", "@", "\t", "\r"];
  * One cell, ready to place between commas.
  * - `null`/`undefined` → empty; `Date` → ISO string; numbers and booleans → `String()`.
  * - Text starting with `=`, `+`, `-`, `@`, tab or CR gets a leading `'` so a spreadsheet
- *   shows it as text instead of running it. Numbers are left alone (a negative number is data).
+ *   shows it as text instead of running it. Leading spaces do not hide a trigger
+ *   (`"  =1+1"` is caught too). Numbers are left alone (a negative number is data).
  * - Quoted when it contains a comma, quote, CR or LF; inner quotes are doubled.
  *
  * @example
  * csvCell("Dela Cruz, Juan") // → "\"Dela Cruz, Juan\""
  * csvCell('He said "hi"')    // → "\"He said \"\"hi\"\"\""
  * csvCell("=SUM(A1:A9)")     // → "'=SUM(A1:A9)"
+ * csvCell("  =1+1")          // → "'  =1+1"
  * csvCell("-5 days")         // → "'-5 days"
+ * csvCell("\tx")             // → "'\tx"
  * csvCell(-5)                // → "-5"
  * csvCell(null)              // → ""
  * csvCell("line 1\nline 2")  // → "\"line 1\nline 2\""
@@ -36,8 +39,14 @@ export function csvCell(value: CsvValue): string {
   if (value === null || value === undefined) return "";
   if (typeof value === "number" || typeof value === "boolean") return quoteIfNeeded(String(value));
   let text = value instanceof Date ? value.toISOString() : value;
-  if (FORMULA_TRIGGERS.some((trigger) => text.startsWith(trigger))) text = `'${text}`;
+  if (startsWithFormulaTrigger(text)) text = `'${text}`;
   return quoteIfNeeded(text);
+}
+
+/** Tab and CR count as written; every trigger also counts after leading whitespace. */
+function startsWithFormulaTrigger(text: string): boolean {
+  const trimmed = text.trimStart();
+  return FORMULA_TRIGGERS.some((trigger) => text.startsWith(trigger) || trimmed.startsWith(trigger));
 }
 
 function quoteIfNeeded(text: string): string {

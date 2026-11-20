@@ -1,5 +1,6 @@
-import { useState, type ComponentType } from "react";
+import { useRef, useState, type ComponentType } from "react";
 import { IconDots } from "@tabler/icons-react";
+import { toast } from "sonner";
 import { ConfirmDialog } from "@shared/components/common/ConfirmDialog";
 import { Button } from "@shared/components/ui/button";
 import {
@@ -8,16 +9,12 @@ import {
 } from "@shared/components/ui/dropdown-menu";
 import { usePermission } from "@shared/hooks/usePermission";
 import { useIsPreviewing } from "@shared/coretrack/lib/preview";
-import { groupRowActions, type RowActionRule } from "@shared/coretrack/lib/rowActions";
+import {
+  confirmWording, groupRowActions, type ConfirmWording, type RowActionRule,
+} from "@shared/coretrack/lib/rowActions";
 
-export interface RowActionConfirm {
-  /** Default "Are you sure?" (the old portal's wording). */
-  title?: string;
-  /** Default "This record will be removed and will no longer be available." */
-  description?: string;
-  /** Default "Yes, Delete it!" */
-  confirmLabel?: string;
-}
+/** Confirm dialog wording; see `confirmWording` for the defaults. */
+export type RowActionConfirm = ConfirmWording;
 
 export interface RowAction extends RowActionRule {
   id: string;
@@ -26,8 +23,10 @@ export interface RowAction extends RowActionRule {
   /** Server permission string; the action is left out when the user lacks it. */
   permission?: string;
   /**
-   * Runs the action. For a confirmed action the dialog stays open (buttons disabled)
-   * until the returned promise settles, then closes. Handle errors (toast) inside.
+   * Runs the action. Counts as a write (hidden while read-only) unless `readonly: true`.
+   * For a confirmed action the dialog stays open (buttons disabled) until the returned
+   * promise settles, then closes. Show your own success/error toasts; a rejection that
+   * escapes is caught here and its message toasted, so nothing goes unhandled.
    */
   onSelect: () => void | Promise<unknown>;
   /** Ask first. Destructive actions always ask (BR-SIG-004); this only changes the wording. */
@@ -44,6 +43,12 @@ export interface RowActionsMenuProps {
   readOnly?: boolean;
 }
 
+const FALLBACK_ERROR = "Something went wrong. Please try again.";
+
+function toastFailure(error: unknown) {
+  toast.error(error instanceof Error && error.message ? error.message : FALLBACK_ERROR);
+}
+
 /**
  * The one ⋯ button in a table's first, untitled column. Shows only the actions that
  * apply to the row (status, flags, permission, read-only), destructive ones last after
@@ -53,7 +58,10 @@ export interface RowActionsMenuProps {
 export function RowActionsMenu({ label, actions, status, readOnly = false }: RowActionsMenuProps) {
   const { has } = usePermission();
   const previewing = useIsPreviewing();
+  // The target outlives `open` so the dialog keeps its wording while it animates closed.
   const [confirming, setConfirming] = useState<RowAction | null>(null);
+  const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const [pending, setPending] = useState(false);
 
   const gated = actions.map((action) =>
@@ -61,11 +69,19 @@ export function RowActionsMenu({ label, actions, status, readOnly = false }: Row
   );
   const { main, destructive } = groupRowActions(gated, { status, readOnly: readOnly || previewing });
 
-  if (main.length === 0 && destructive.length === 0 && !confirming) return null;
+  if (main.length === 0 && destructive.length === 0 && !open) return null;
 
   function choose(action: RowAction) {
-    if (action.destructive || action.confirm) setConfirming(action);
-    else void action.onSelect();
+    if (action.destructive || action.confirm) {
+      setConfirming(action);
+      setOpen(true);
+      return;
+    }
+    try {
+      void Promise.resolve(action.onSelect()).catch(toastFailure);
+    } catch (error) {
+      toastFailure(error);
+    }
   }
 
   async function runConfirmed() {
@@ -73,9 +89,11 @@ export function RowActionsMenu({ label, actions, status, readOnly = false }: Row
     setPending(true);
     try {
       await confirming.onSelect();
+    } catch (error) {
+      toastFailure(error);
     } finally {
       setPending(false);
-      setConfirming(null);
+      setOpen(false);
     }
   }
 
@@ -93,11 +111,13 @@ export function RowActionsMenu({ label, actions, status, readOnly = false }: Row
     );
   };
 
+  const wording = confirming ? confirmWording(confirming, label) : null;
+
   return (
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${label}`}>
+          <Button ref={triggerRef} variant="ghost" size="icon-sm" aria-label={`Actions for ${label}`}>
             <IconDots aria-hidden />
           </Button>
         </DropdownMenuTrigger>
@@ -111,16 +131,18 @@ export function RowActionsMenu({ label, actions, status, readOnly = false }: Row
       </DropdownMenu>
 
       <ConfirmDialog
-        open={confirming !== null}
-        title={confirming?.confirm?.title ?? "Are you sure?"}
-        description={
-          confirming?.confirm?.description ??
-          "This record will be removed and will no longer be available."
-        }
-        confirmLabel={confirming?.confirm?.confirmLabel ?? "Yes, Delete it!"}
+        open={open}
+        title={wording?.title ?? "Are you sure?"}
+        description={wording?.description ?? ""}
+        confirmLabel={wording?.confirmLabel}
         isPending={pending}
         onConfirm={() => void runConfirmed()}
-        onCancel={() => !pending && setConfirming(null)}
+        onCancel={() => !pending && setOpen(false)}
+        onCloseAutoFocus={(event) => {
+          // Back to the ⋯ button. After a delete the row and its button are gone: focus stays put.
+          event.preventDefault();
+          if (triggerRef.current?.isConnected) triggerRef.current.focus();
+        }}
       />
     </>
   );

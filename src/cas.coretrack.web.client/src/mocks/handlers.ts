@@ -11,6 +11,7 @@ import {
   mockPreviewUser,
   mockUser,
 } from "./fixtures";
+import { savedSignatureHandlers } from "./savedSignatures";
 
 function ok<T>(data: T, message = ""): ApiResponse<T> {
   return { isSuccess: true, message, data };
@@ -231,4 +232,6 @@ export const handlers = [
     items = items.map((i) => (i.id === id ? { ...i, isActive: false } : i));
     return HttpResponse.json({ isSuccess: true, message: "Item deactivated." });
   }),
+
+  ...savedSignatureHandlers,
 ];

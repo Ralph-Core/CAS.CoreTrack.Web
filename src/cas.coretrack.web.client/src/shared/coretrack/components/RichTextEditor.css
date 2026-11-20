@@ -1,0 +1,108 @@
+/*
+ * Quill "snow" theme on the template tokens (src/index.css), so the editor matches inputs in
+ * light and dark. Loaded only with the lazy RichTextEditor chunk. Scoped to .ct-rich-text.
+ */
+.ct-rich-text .ql-toolbar.ql-snow {
+  border: 1px solid var(--input);
+  border-bottom: 0;
+  border-radius: var(--radius) var(--radius) 0 0;
+  background: var(--muted);
+  font-family: inherit;
+  padding: 4px 6px;
+}
+
+.ct-rich-text .ql-container.ql-snow {
+  border: 1px solid var(--input);
+  border-radius: 0 0 var(--radius) var(--radius);
+  background: var(--background);
+  color: var(--foreground);
+  font-family: inherit;
+  font-size: 0.875rem;
+}
+
+.ct-rich-text .ql-editor {
+  min-height: var(--ct-rich-text-min-height, 8rem);
+  line-height: 1.5;
+}
+
+.ct-rich-text .ql-editor.ql-blank::before {
+  color: var(--muted-foreground);
+  font-style: normal;
+}
+
+.ct-rich-text:focus-within .ql-container.ql-snow,
+.ct-rich-text:focus-within .ql-toolbar.ql-snow {
+  border-color: var(--ring);
+}
+
+.ct-rich-text:focus-within {
+  border-radius: var(--radius);
+  box-shadow: 0 0 0 3px color-mix(in oklch, var(--ring) 50%, transparent);
+}
+
+.ct-rich-text[data-invalid] .ql-container.ql-snow,
+.ct-rich-text[data-invalid] .ql-toolbar.ql-snow {
+  border-color: var(--destructive);
+}
+
+.ct-rich-text[data-readonly] .ql-toolbar.ql-snow {
+  display: none;
+}
+
+.ct-rich-text[data-readonly] .ql-container.ql-snow {
+  border-radius: var(--radius);
+  background: var(--muted);
+}
+
+/* Toolbar icons and pickers follow the text colour. */
+.ct-rich-text .ql-snow .ql-stroke {
+  stroke: var(--muted-foreground);
+}
+
+.ct-rich-text .ql-snow .ql-fill {
+  fill: var(--muted-foreground);
+}
+
+.ct-rich-text .ql-snow.ql-toolbar button:hover .ql-stroke,
+.ct-rich-text .ql-snow.ql-toolbar button:focus-visible .ql-stroke,
+.ct-rich-text .ql-snow.ql-toolbar button.ql-active .ql-stroke {
+  stroke: var(--primary);
+}
+
+.ct-rich-text .ql-snow.ql-toolbar button:hover .ql-fill,
+.ct-rich-text .ql-snow.ql-toolbar button:focus-visible .ql-fill,
+.ct-rich-text .ql-snow.ql-toolbar button.ql-active .ql-fill {
+  fill: var(--primary);
+}
+
+.ct-rich-text .ql-snow.ql-toolbar button {
+  border-radius: calc(var(--radius) - 4px);
+}
+
+.ct-rich-text .ql-snow.ql-toolbar button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+/* The link tooltip. */
+.ct-rich-text .ql-snow .ql-tooltip {
+  z-index: 10;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.12);
+}
+
+.ct-rich-text .ql-snow .ql-tooltip input[type="text"] {
+  border: 1px solid var(--input);
+  border-radius: calc(var(--radius) - 2px);
+  background: var(--background);
+  color: var(--foreground);
+}
+
+.ct-rich-text .ql-snow a,
+.ct-rich-text .ql-snow .ql-tooltip a.ql-action,
+.ct-rich-text .ql-snow .ql-tooltip a.ql-remove {
+  color: var(--primary);
+}

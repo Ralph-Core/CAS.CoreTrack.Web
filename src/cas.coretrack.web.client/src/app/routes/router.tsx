@@ -44,6 +44,18 @@ export const router = createBrowserRouter(
                 { path: ROUTES.systemConfiguration, element: <SystemConfigurationPage /> },
               ],
             },
+            // Dev-only component showcase. `import.meta.env.DEV` is the literal `false` in a
+            // production build, so this branch and its lazy import are dropped from the bundle.
+            ...(import.meta.env.DEV
+              ? [
+                  {
+                    path: "/dev/components",
+                    lazy: async () => ({
+                      Component: (await import("@app/pages/dev/DevComponentsPage")).default,
+                    }),
+                  },
+                ]
+              : []),
             // generate-module inserts routes above this line
           ],
         },

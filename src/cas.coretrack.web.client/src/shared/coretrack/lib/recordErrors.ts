@@ -8,3 +8,16 @@ import { ApiError } from "@shared/api/httpClient";
 export function isNotFound(error: unknown): boolean {
   return error instanceof ApiError && error.status === 404;
 }
+
+/**
+ * The text to show for a failed call: the first field message of a 400 (e.g. the signature
+ * rules), else the server's message (e.g. the 409 "You can keep at most 3 saved signatures…"),
+ * else `fallback`.
+ */
+export function apiErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof ApiError) {
+    const first = Object.values(error.errors ?? {}).find((messages) => messages.length > 0)?.[0];
+    return first ?? (error.message || fallback);
+  }
+  return error instanceof Error && error.message ? error.message : fallback;
+}
