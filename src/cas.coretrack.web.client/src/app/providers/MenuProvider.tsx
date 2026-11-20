@@ -3,10 +3,12 @@ import { useQuery } from "@tanstack/react-query";
 import { request } from "@shared/api/httpClient";
 import { API_ROUTES } from "@shared/config/api.config";
 import { useAuth } from "@app/providers/AuthProvider";
+import { usePreviewChoice } from "@shared/coretrack/lib/preview";
 
 export interface UserSystemMenu {
   menuId: number;
   menuName: string;
+  /** A client route, or "#…" for a section row (IsParent), which is a header and never a link. */
   path: string;
   icon?: string | null;
   parentId?: number | null;
@@ -15,10 +17,16 @@ export interface UserSystemMenu {
   subMenus: UserSystemMenu[];
 }
 
-/** user_menus data: the caller's effective access-type codes and their menu tree. */
+/**
+ * user_menus data: the caller's effective access-type codes and their menu tree, plus the
+ * honoured preview and whether the caller may preview. The auth context is the source for
+ * the last two; they are typed here only so the payload is described in full.
+ */
 interface UserMenusPayload {
   accessTypes: string[];
   menus: UserSystemMenu[];
+  preview: string | null;
+  canPreview: boolean;
 }
 
 interface MenuContextValue {
@@ -30,9 +38,11 @@ const MenuContext = createContext<MenuContextValue>({ menus: [], isLoading: fals
 
 export function MenuProvider({ children }: { children: ReactNode }) {
   const { isAuthenticated } = useAuth();
+  // Keyed by the preview: the menu tree is the previewed type's while one is on.
+  const previewChoice = usePreviewChoice();
 
   const { data, isLoading } = useQuery({
-    queryKey: ["menus"],
+    queryKey: ["menus", previewChoice],
     queryFn: () =>
       request<UserMenusPayload>({ url: API_ROUTES.auth.userMenus, method: "GET" }),
     enabled: isAuthenticated,

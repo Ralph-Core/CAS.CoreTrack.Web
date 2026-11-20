@@ -1,5 +1,6 @@
-import { createBrowserRouter, Navigate } from "react-router-dom";
+import { createBrowserRouter } from "react-router-dom";
 import { DashboardLayout } from "@app/layouts/DashboardLayout";
+import ComingSoonPage from "@app/pages/ComingSoonPage";
 import NotFoundPage from "@app/pages/NotFoundPage";
 import UnauthorizedPage from "@app/pages/UnauthorizedPage";
 import { AuthGuard } from "@app/routes/AuthGuard";
@@ -17,7 +18,18 @@ export const router = createBrowserRouter(
         {
           element: <DashboardLayout />,
           children: [
-            { path: ROUTES.dashboard, element: <Navigate to={ROUTES.categories} replace /> },
+            // Placeholders until Plan 01 (Dashboard) and Plan 13 (Executive view). "/" stays
+            // ungated and inside the shell: every dead end links back to it, and the old
+            // redirect to a gated page left a previewing Admin on the full-screen 403 with
+            // no profile menu to exit the preview from.
+            {
+              path: ROUTES.dashboard,
+              element: <ComingSoonPage title="Dashboard" description="The home dashboard is coming soon." />,
+            },
+            {
+              path: ROUTES.executive,
+              element: <ComingSoonPage title="Executive view" description="Executive view — coming soon." />,
+            },
             {
               element: <PermissionGuard permission="category.view" />,
               children: [{ path: ROUTES.categories, element: <CategoriesPage /> }],

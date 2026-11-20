@@ -1,6 +1,7 @@
 import axios, { AxiosError, type AxiosRequestConfig } from "axios";
 import { API_BASE_URL, IDENTITY_URL } from "@shared/config/api.config";
 import { clearToken, getToken } from "@shared/lib/storage";
+import { PREVIEW_HEADER, forgetPreview, readPreview } from "@shared/coretrack/lib/preview";
 import type { ApiResponse } from "@shared/types/api.types";
 
 /** Every failed call surfaces as this, so callers never branch on axios internals. */
@@ -34,6 +35,12 @@ const httpClient = axios.create({
 httpClient.interceptors.request.use((config) => {
   const token = getToken();
   if (token) config.headers.Authorization = `Bearer ${token}`;
+  // Every call to this API carries the Admin preview while one is on, so lists, menus and
+  // verify_token all answer as the previewed role. Only this API is called through this
+  // client (sign-in goes to the identity server through its own fetch), so the header never
+  // leaves it. The server honours it for Admins only.
+  const preview = readPreview();
+  if (preview) config.headers[PREVIEW_HEADER] = preview;
   // Let the browser set the multipart boundary itself.
   if (config.data instanceof FormData) delete config.headers["Content-Type"];
   return config;
@@ -46,6 +53,8 @@ httpClient.interceptors.response.use(
       const body = error.response.data;
       if (error.response.status === 401) {
         clearToken();
+        // The next sign-in may be someone else; never carry a preview across it.
+        forgetPreview();
         if (IDENTITY_URL) window.location.href = IDENTITY_URL;
       }
       return Promise.reject(

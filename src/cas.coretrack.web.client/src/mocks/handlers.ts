@@ -2,7 +2,15 @@ import { HttpResponse, http } from "msw";
 import type { ApiResponse, DataTableRequest, DataTableResponse } from "@shared/types/api.types";
 import type { CategoryDto } from "@features/categories/types";
 import type { ItemDto } from "@features/items/types";
-import { MOCK_ROLE, mockCategories, mockItems, mockMenus, mockUser } from "./fixtures";
+import { isPreviewCode, PREVIEW_HEADER, type PreviewCode } from "@shared/coretrack/lib/preview";
+import {
+  MOCK_ROLE,
+  mockCategories,
+  mockItems,
+  mockMenusFor,
+  mockPreviewUser,
+  mockUser,
+} from "./fixtures";
 
 function ok<T>(data: T, message = ""): ApiResponse<T> {
   return { isSuccess: true, message, data };
@@ -11,6 +19,14 @@ function ok<T>(data: T, message = ""): ApiResponse<T> {
 function fail(message: string, errors?: Record<string, string[]>) {
   return { isSuccess: false, message, ...(errors ? { errors } : {}) };
 }
+
+/** The preview the server would honour: a valid header from a caller who may preview. */
+function honouredPreview(request: Request): PreviewCode | null {
+  const header = request.headers.get(PREVIEW_HEADER);
+  return mockUser.canPreview && isPreviewCode(header) ? header : null;
+}
+
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 // Mutable copies so create/update/delete are visible in the running app.
 let categories = [...mockCategories];
@@ -37,13 +53,38 @@ export const handlers = [
       ]
     : []),
 
+  // Admin previews are read-only (PreviewReadOnlyMiddleware): every write answers 409 with
+  // the standard envelope, except the POST …/table list reads the server marks
+  // [ReadDuringPreview]. Returning nothing falls through to the handlers below.
+  http.all("/api/*", ({ request }) => {
+    if (!honouredPreview(request) || SAFE_METHODS.has(request.method)) return;
+    if (request.method === "POST" && new URL(request.url).pathname.endsWith("/table")) return;
+    return HttpResponse.json({ isSuccess: false, message: "Preview is read-only", errors: null }, { status: 409 });
+  }),
+
   http.get("/api/health", () =>
     HttpResponse.json(ok({ status: "ok", serverTime: new Date().toISOString() }))),
 
-  http.get("/api/authentication/verify_token", () => HttpResponse.json(ok(mockUser))),
-  http.get("/api/authentication/user_menus", () => HttpResponse.json(ok({ accessTypes: mockUser.accessTypes, menus: mockMenus }))),
-  http.get("/api/authentication/user_menu_paths", () =>
-    HttpResponse.json(ok(mockMenus.map((m) => m.path)))),
+  http.get("/api/authentication/verify_token", ({ request }) => {
+    const preview = honouredPreview(request);
+    return HttpResponse.json(ok(preview ? { ...mockUser, ...mockPreviewUser[preview] } : mockUser));
+  }),
+  http.get("/api/authentication/user_menus", ({ request }) => {
+    const preview = honouredPreview(request);
+    return HttpResponse.json(
+      ok({
+        accessTypes: preview ? [preview] : mockUser.accessTypes,
+        menus: mockMenusFor(preview ?? "ADMIN"),
+        preview,
+        canPreview: mockUser.canPreview,
+      }),
+    );
+  }),
+  http.get("/api/authentication/user_menu_paths", ({ request }) => {
+    const flatten = (menus: ReturnType<typeof mockMenusFor>): string[] =>
+      menus.flatMap((menu) => [menu.path, ...flatten(menu.subMenus)]);
+    return HttpResponse.json(ok(flatten(mockMenusFor(honouredPreview(request) ?? "ADMIN"))));
+  }),
 
   http.get("/api/categories", () => HttpResponse.json(ok(categories))),
 

@@ -1,14 +1,25 @@
 import { NavLink, useMatch } from "react-router-dom";
 import {
+  IconAdjustments,
+  IconAlertTriangle,
+  IconCalendarCheck,
+  IconChartBar,
   IconChevronRight,
+  IconClipboardCheck,
+  IconFileText,
+  IconFolder,
   IconLayoutDashboard,
+  IconMessages,
   IconPackage,
   IconSettings,
+  IconSpeakerphone,
+  IconStar,
   IconTags,
+  IconTargetArrow,
   type Icon,
 } from "@tabler/icons-react";
-import { useMenus } from "@app/providers/MenuProvider";
-import { CoreMark } from "@shared/components/common/CoreMark";
+import { useMenus, type UserSystemMenu } from "@app/providers/MenuProvider";
+import { CoreTrackLockup } from "@shared/coretrack/components/CoreTrackLockup";
 import {
   Collapsible,
   CollapsibleContent,
@@ -20,6 +31,7 @@ import {
   SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
+  SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
   SidebarMenuAction,
@@ -28,15 +40,84 @@ import {
   SidebarMenuSub,
   SidebarMenuSubButton,
   SidebarMenuSubItem,
+  useSidebar,
 } from "@shared/components/ui/sidebar";
-import type { UserSystemMenu } from "@app/providers/MenuProvider";
 
 /** The server stores an icon name; map it to a component, defaulting rather than crashing. */
 const ICONS: Record<string, Icon> = { tags: IconTags, package: IconPackage, settings: IconSettings };
 
-/** end:false so a parent stays highlighted while one of its children is open. */
+/**
+ * The seed (App_Menus_And_Grants.sql) leaves most CoreTrack icons NULL, so the routes it
+ * defines get one here; without them the collapsed rail would be a column of identical icons.
+ * A server-set icon name still wins.
+ */
+const ICONS_BY_PATH: Record<string, Icon> = {
+  "/": IconLayoutDashboard,
+  "/scorecards": IconClipboardCheck,
+  "/performance-evaluations": IconStar,
+  "/coaching": IconMessages,
+  "/pips": IconTargetArrow,
+  "/violation-reports": IconAlertTriangle,
+  "/policies": IconFileText,
+  "/file-manager": IconFolder,
+  "/sfr3-analytics": IconChartBar,
+  "/trainee-attendance": IconCalendarCheck,
+  "/announcements": IconSpeakerphone,
+  "/system-settings": IconAdjustments,
+};
+
+/**
+ * The prototype's one selection rule: a pill; the selected item gets a light red tint,
+ * red text and a faint red outline. Dark mode uses the sidebar's lighter red so the
+ * text keeps AA contrast.
+ */
+const PILL =
+  "rounded-full border border-transparent data-active:border-primary/25 data-active:bg-primary/10 data-active:text-primary data-active:hover:bg-primary/15 data-active:hover:text-primary dark:data-active:border-sidebar-primary/30 dark:data-active:bg-sidebar-primary/10 dark:data-active:text-sidebar-primary dark:data-active:hover:text-sidebar-primary";
+
+/**
+ * end:false so a parent stays highlighted while one of its children is open. "/" would
+ * then match every route, so the Dashboard pill matches exactly.
+ */
 function useIsActive(path: string): boolean {
-  return useMatch({ path, end: false }) !== null;
+  return useMatch({ path, end: path === "/" }) !== null;
+}
+
+/** Section rows (IsParent, path "#…") are headers, never links. */
+function isSection(menu: UserSystemMenu): boolean {
+  return menu.isParent === true || menu.path.startsWith("#");
+}
+
+interface MenuBlock {
+  key: string;
+  label?: string;
+  items: UserSystemMenu[];
+}
+
+/**
+ * Sections become labelled groups in API order. A top-level page with no section (its
+ * parent not granted, or an older flat menu) still renders, in an unlabelled group, so a
+ * misconfigured row stays reachable. A section with nothing granted under it is skipped.
+ */
+function toBlocks(menus: UserSystemMenu[]): MenuBlock[] {
+  const blocks: MenuBlock[] = [];
+  for (const menu of menus) {
+    if (isSection(menu)) {
+      if (menu.subMenus.length) blocks.push({ key: `s${menu.menuId}`, label: menu.menuName, items: menu.subMenus });
+      continue;
+    }
+    const last = blocks.at(-1);
+    if (last && last.label === undefined) last.items.push(menu);
+    else blocks.push({ key: `p${menu.menuId}`, items: [menu] });
+  }
+  return blocks;
+}
+
+/** Closes the phone sheet once a page is picked; a no-op on desktop. */
+function useCloseOnNavigate(): () => void {
+  const { isMobile, setOpenMobile } = useSidebar();
+  return () => {
+    if (isMobile) setOpenMobile(false);
+  };
 }
 
 /**
@@ -44,23 +125,23 @@ function useIsActive(path: string): boolean {
  * rather than silently flattening.
  */
 function SubMenuItem({ menu }: { menu: UserSystemMenu }) {
-  const SubIcon = ICONS[menu.icon ?? ""] ?? IconLayoutDashboard;
+  const SubIcon = ICONS[menu.icon ?? ""] ?? ICONS_BY_PATH[menu.path];
   const isActive = useIsActive(menu.path);
-  const hasChildren = Boolean(menu.subMenus?.length);
+  const close = useCloseOnNavigate();
 
   return (
     <SidebarMenuSubItem>
       {/* The icon is a direct child of the button, which is where the primitive
           sizes and colours it; wrapping it in a span would skip that. */}
-      <SidebarMenuSubButton asChild size="sm" isActive={isActive} className="font-medium">
-        <NavLink to={menu.path}>
-          <SubIcon />
+      <SidebarMenuSubButton asChild size="sm" isActive={isActive} className={PILL}>
+        <NavLink to={menu.path} end onClick={close}>
+          {SubIcon && <SubIcon />}
           <span>{menu.menuName}</span>
         </NavLink>
       </SidebarMenuSubButton>
-      {hasChildren && (
+      {menu.subMenus.length > 0 && (
         <SidebarMenuSub>
-          {menu.subMenus!.map((submenu) => (
+          {menu.subMenus.map((submenu) => (
             <SubMenuItem key={submenu.menuId} menu={submenu} />
           ))}
         </SidebarMenuSub>
@@ -70,21 +151,17 @@ function SubMenuItem({ menu }: { menu: UserSystemMenu }) {
 }
 
 function MenuItem({ menu }: { menu: UserSystemMenu }) {
-  const MenuIcon = ICONS[menu.icon ?? ""] ?? IconLayoutDashboard;
+  const MenuIcon = ICONS[menu.icon ?? ""] ?? ICONS_BY_PATH[menu.path] ?? IconLayoutDashboard;
   const isActive = useIsActive(menu.path);
-  const hasChildren = Boolean(menu.subMenus?.length);
+  const close = useCloseOnNavigate();
+  const hasChildren = menu.subMenus.length > 0;
 
   // SidebarMenuButton renders the anchor itself via asChild, so NavLink goes
   // inside it. Wrapping it instead nests one anchor in another and leaves
   // isActive on the wrapper, where the button's active styling never sees it.
   const button = (
-    <SidebarMenuButton
-      asChild
-      isActive={isActive}
-      tooltip={menu.menuName}
-      className="text-xs font-medium"
-    >
-      <NavLink to={menu.path}>
+    <SidebarMenuButton asChild isActive={isActive} tooltip={menu.menuName} className={PILL}>
+      <NavLink to={menu.path} end={menu.path === "/"} onClick={close}>
         <MenuIcon />
         <span>{menu.menuName}</span>
       </NavLink>
@@ -100,14 +177,14 @@ function MenuItem({ menu }: { menu: UserSystemMenu }) {
       <SidebarMenuItem>
         {button}
         <CollapsibleTrigger asChild>
-          <SidebarMenuAction className="data-[state=open]:rotate-90">
+          <SidebarMenuAction className="rounded-full data-[state=open]:rotate-90">
             <IconChevronRight />
             <span className="sr-only">Toggle {menu.menuName}</span>
           </SidebarMenuAction>
         </CollapsibleTrigger>
         <CollapsibleContent>
           <SidebarMenuSub>
-            {menu.subMenus!.map((submenu) => (
+            {menu.subMenus.map((submenu) => (
               <SubMenuItem key={submenu.menuId} menu={submenu} />
             ))}
           </SidebarMenuSub>
@@ -134,23 +211,25 @@ export function Sidebar() {
           it cannot add space around the single child. */}
       <SidebarHeader className="h-14 shrink-0 gap-0 border-b p-0">
         {/* The mark stays visible in the collapsed rail; only the wordmark hides. */}
-        <div className="flex h-full items-center gap-2 px-4 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0">
-          <CoreMark className="size-6 shrink-0 text-[#E82629]" />
-          <span className="truncate text-sm font-semibold group-data-[collapsible=icon]:hidden">
-            CORE AGILE SYSTEM
-          </span>
+        <div className="flex h-full items-center px-4 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0">
+          <CoreTrackLockup wordmarkClassName="group-data-[collapsible=icon]:hidden" />
         </div>
       </SidebarHeader>
-      <SidebarContent>
-        <SidebarGroup className="px-3 group-data-[collapsible=icon]:px-2">
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {menus.map((menu) => (
-                <MenuItem key={menu.menuId} menu={menu} />
-              ))}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
+      <SidebarContent className="gap-0 py-1">
+        {toBlocks(menus).map((block) => (
+          <SidebarGroup key={block.key} className="px-3 py-1 group-data-[collapsible=icon]:px-2">
+            {block.label && (
+              <SidebarGroupLabel className="h-7 tracking-wide uppercase">{block.label}</SidebarGroupLabel>
+            )}
+            <SidebarGroupContent>
+              <SidebarMenu>
+                {block.items.map((menu) => (
+                  <MenuItem key={menu.menuId} menu={menu} />
+                ))}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        ))}
       </SidebarContent>
       <SidebarFooter>
         <div className="px-2 py-1 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">

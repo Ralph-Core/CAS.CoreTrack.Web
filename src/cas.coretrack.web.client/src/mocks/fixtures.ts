@@ -1,6 +1,7 @@
 import { decodeToken } from "@shared/lib/jwt";
 import type { CategoryDto } from "@features/categories/types";
 import type { ItemDto } from "@features/items/types";
+import type { PreviewCode } from "@shared/coretrack/lib/preview";
 
 /** A JWT-shaped token: base64url header.payload.signature. The signature is not
  *  verified anywhere in the client — only the server checks it — so a fixed
@@ -79,12 +80,104 @@ export const mockUser = {
   // is what VITE_MOCK_ROLE actually switches. The claim below is kept in step only so
   // isStaleFixtureToken can still detect a token left over from the other role.
   permissions: MOCK_ROLE_PERMISSIONS[MOCK_ROLE],
+  // Admin role previews. Only the full role may preview, so the readonly role shows the
+  // profile menu without the preview options.
+  preview: null as PreviewCode | null,
+  canPreview: MOCK_ROLE === "full",
 };
 
-export const mockMenus = [
-  { menuId: 1, menuName: "Categories", path: "/categories", icon: "tags", isParent: false, isSubParent: false, subMenus: [] },
-  { menuId: 2, menuName: "Items", path: "/items", icon: "package", isParent: false, isSubParent: false, subMenus: [] },
-];
+/**
+ * What verify_token answers while the full-role fixture Admin previews a role. As on the
+ * server, the previewed type's permissions are intersected with the Admin's own; none of
+ * the fixture Admin's (category/item/systemsettings) is granted to Agent or HR, so both
+ * previews carry none.
+ */
+export const mockPreviewUser: Record<
+  PreviewCode,
+  { accessTypes: string[]; accessType: string; permissions: string[]; preview: PreviewCode }
+> = {
+  AGENT: { accessTypes: ["AGENT"], accessType: "Agent", permissions: [], preview: "AGENT" },
+  HR_PERSONNEL: {
+    accessTypes: ["HR_PERSONNEL"],
+    accessType: "HR Personnel",
+    permissions: [],
+    preview: "HR_PERSONNEL",
+  },
+};
+
+interface MockMenuRow {
+  menuId: number;
+  menuName: string;
+  path: string;
+  icon: string | null;
+  parentId: number | null;
+  isParent: boolean;
+  isSubParent: boolean;
+}
+
+/** The 26 rows of references/database/Sql/App_Menus_And_Grants.sql, in its order. */
+const MENU_ROWS: MockMenuRow[] = [
+  ["Overview", "#overview", null, null, true, false],
+  ["Dashboard", "/", "#overview", null, false, false],
+  ["Performance", "#performance", null, null, true, false],
+  ["Scorecard", "/scorecards", "#performance", null, false, false],
+  ["Performance Evaluation", "/performance-evaluations", "#performance", null, false, false],
+  ["Coaching", "/coaching", "#performance", null, false, false],
+  ["PIP", "/pips", "#performance", null, false, false],
+  ["Compliance", "#compliance", null, null, true, false],
+  ["Violation Reports", "/violation-reports", "#compliance", null, false, false],
+  ["Policies", "/policies", "#compliance", null, false, false],
+  ["File Manager", "/file-manager", "#compliance", null, false, false],
+  ["Analytics & training", "#analytics-training", null, null, true, false],
+  ["SFR3 Analytic Dashboard", "/sfr3-analytics", "#analytics-training", null, false, false],
+  ["Trainee Attendance", "/trainee-attendance", "#analytics-training", null, false, true],
+  ["Attendance Tracker", "/trainee-attendance/tracker", "/trainee-attendance", null, false, false],
+  ["Violation Reports", "/trainee-attendance/violation-reports", "/trainee-attendance", null, false, false],
+  ["Certification Summary", "/trainee-attendance/certification-summary", "/trainee-attendance", null, false, false],
+  ["Roster", "/trainee-attendance/roster", "/trainee-attendance", null, false, false],
+  ["Team Roster", "/trainee-attendance/team-roster", "/trainee-attendance", null, false, false],
+  ["Team Violation Reports", "/trainee-attendance/team-violation-reports", "/trainee-attendance", null, false, false],
+  ["My EVRs", "/trainee-attendance/my-evrs", "/trainee-attendance", null, false, false],
+  ["Rule Settings", "/trainee-attendance/rule-settings", "/trainee-attendance", null, false, false],
+  ["Administration", "#administration", null, null, true, false],
+  ["Announcements", "/announcements", "#administration", null, false, false],
+  ["System Settings", "/system-settings", "#administration", "settings", false, false],
+  ["System Configuration", "/system-configuration", "#administration", "settings", false, false],
+].map(([menuName, path, parentPath, icon, isParent, isSubParent], index, rows) => ({
+  menuId: index + 1,
+  menuName: menuName as string,
+  path: path as string,
+  icon: icon as string | null,
+  parentId: parentPath ? rows.findIndex((row) => row[1] === parentPath) + 1 : null,
+  isParent: isParent as boolean,
+  isSubParent: isSubParent as boolean,
+}));
+
+/** Menu grants per access type, from the same seed. ADMIN has every row. */
+const MENU_GRANTS: Record<"ADMIN" | PreviewCode, ReadonlySet<string>> = {
+  ADMIN: new Set(MENU_ROWS.map((row) => row.path)),
+  AGENT: new Set([
+    "#overview", "/", "#performance", "/scorecards", "/performance-evaluations", "/coaching", "/pips",
+    "#compliance", "/violation-reports", "/policies", "#analytics-training", "/trainee-attendance",
+    "/trainee-attendance/my-evrs",
+  ]),
+  HR_PERSONNEL: new Set(["#performance", "/performance-evaluations"]),
+};
+
+export interface MockMenu extends MockMenuRow {
+  subMenus: MockMenu[];
+}
+
+/** The same nesting as UserAccessRepository.GetUserMenusAsync: children under parents, API order. */
+export function mockMenusFor(accessType: "ADMIN" | PreviewCode): MockMenu[] {
+  const granted = MENU_ROWS.filter((row) => MENU_GRANTS[accessType].has(row.path));
+  const byId = new Map(granted.map((row) => [row.menuId, { ...row, subMenus: [] as MockMenu[] }]));
+  for (const menu of byId.values()) {
+    if (menu.parentId !== null) byId.get(menu.parentId)?.subMenus.push(menu);
+  }
+  return [...byId.values()].filter((menu) => menu.parentId === null || !byId.has(menu.parentId));
+}
+
 
 export const mockCategories: CategoryDto[] = [
   { id: 1, name: "Stationery", description: "Pens, paper, folders", isActive: true, createdAt: "2026-09-01T09:00:00" },
