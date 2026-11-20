@@ -73,9 +73,17 @@ for (const [label, fn] of [
 
 // remove-module.mjs must refuse the core modules (also via --plural) before deleting anything.
 const removeScript = fileURLToPath(new URL("../remove-module.mjs", import.meta.url));
+const RESERVED = [
+  "UserAccess", "UserAccessType", "Permission", "UserAccessTypePermission", "SystemMenu",
+  "UserAccessTypeMenu", "EmployeeSavedSignature", "RosterTeam", "EmployeeRoster",
+  "SavedSignature", "SystemSetting", "AuditLog",
+  "VwCombinedUserInformation", "VwEvrShiftAttendanceLog", "VwEvrTraineeEmployee",
+  "VwOperationEmployee", "VwStaffing",
+];
 for (const args of [
-  ["SystemMenu"], ["UserAccess"], ["UserAccessType"], ["SavedSignature"], ["EmployeeSavedSignature"],
+  ...RESERVED.map((name) => [name]),
   ["SystemMenu", "--plural=Menus", "--partial", "--force"],
+  ["Permission", "--partial", "--force"],
 ]) {
   const run = spawnSync(process.execPath, [removeScript, ...args], { encoding: "utf8" });
   check(`remove-module refuses ${args.join(" ")}`, run.status === 1 && run.stderr.includes("cannot be removed by this script"), true);
