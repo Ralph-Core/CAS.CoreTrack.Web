@@ -2,6 +2,8 @@ using CAS.CoreTrack.Application.Common.Access;
 using CAS.CoreTrack.Application.Common.Exceptions;
 using CAS.CoreTrack.Application.Common.Files;
 using CAS.CoreTrack.Application.Common.Records;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 
@@ -88,17 +90,73 @@ public class RecordFileReaderTests
 		});
 	}
 
+	/// <summary>Application, Infrastructure and Web.Server: every assembly a module's code can live in.</summary>
+	private static readonly System.Reflection.Assembly[] ProductionAssemblies =
+	[
+		typeof(IRecordFileReader).Assembly,
+		typeof(CAS.CoreTrack.Infrastructure.DependencyInjection).Assembly,
+		typeof(CAS.CoreTrack.Web.Server.Controllers.ApiControllerBase).Assembly
+	];
+
+	private static bool TakesFileReader(System.Reflection.MethodBase method) =>
+		method.GetParameters().Any(p => p.ParameterType == typeof(IFileReader));
+
 	[Fact]
-	public void OnlyRecordFileReader_TakesAnIFileReaderInAConstructor()
+	public void L4_OnlyRecordFileReader_TakesAnIFileReader_InAnyProductionAssembly()
 	{
-		var offenders = typeof(IRecordFileReader).Assembly.GetTypes()
-			.Where(t => t.GetConstructors(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public
-				| System.Reflection.BindingFlags.NonPublic)
-				.Any(c => c.GetParameters().Any(p => p.ParameterType == typeof(IFileReader))))
-			.Select(t => t.Name)
+		const System.Reflection.BindingFlags all = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Static
+			| System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.DeclaredOnly;
+
+		// Constructors, and methods too (controller actions and middleware InvokeAsync take services as parameters).
+		var offenders = ProductionAssemblies.SelectMany(a => a.GetTypes())
+			.Where(t => t.GetConstructors(all).Any(TakesFileReader) || t.GetMethods(all).Any(TakesFileReader))
+			.Select(t => t.FullName)
 			.ToList();
 
-		Assert.Equal([nameof(RecordFileReader)], offenders);
+		Assert.Equal([typeof(RecordFileReader).FullName], offenders);
+	}
+
+	[Fact]
+	public void L4_NoTypeIsBothTheStoreAndTheReader()
+	{
+		// Otherwise any IFileStore holder can cast it to IFileReader and skip the scope check.
+		var both = ProductionAssemblies.SelectMany(a => a.GetTypes())
+			.Where(t => typeof(IFileStore).IsAssignableFrom(t) && typeof(IFileReader).IsAssignableFrom(t))
+			.Select(t => t.FullName)
+			.ToList();
+
+		Assert.Empty(both);
+	}
+
+	[Fact]
+	public void L4_AddInfrastructure_RegistersNoConcreteStore_AndTheStoreIsNotAReader()
+	{
+		var root = Path.Combine(Path.GetTempPath(), "ct-l4-" + Guid.NewGuid().ToString("N"));
+		var configuration = new Microsoft.Extensions.Configuration.ConfigurationBuilder()
+			.AddInMemoryCollection(new Dictionary<string, string?>
+			{
+				["ConnectionStrings:DefaultConnection"] = "Server=unused;Database=unused",
+				["ConnectionStrings:CoreTrack"] = "Server=unused;Database=unused",
+				["Files:Root"] = root
+			}).Build();
+		var environment = Substitute.For<Microsoft.Extensions.Hosting.IHostEnvironment>();
+		environment.EnvironmentName.Returns("Development");
+		environment.ContentRootPath.Returns(Path.GetTempPath());
+
+		var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
+		services.AddSingleton<Microsoft.Extensions.Configuration.IConfiguration>(configuration);
+		services.AddSingleton(environment);
+		CAS.CoreTrack.Infrastructure.DependencyInjection.AddInfrastructure(services, configuration, environment);
+
+		// Only the interfaces are registered: no concrete file class can be injected and cast.
+		Assert.DoesNotContain(services, d => d.ServiceType.Namespace == typeof(CAS.CoreTrack.Infrastructure.Files.LocalFileStore).Namespace);
+
+		using var provider = services.BuildServiceProvider();
+		using var scope = provider.CreateScope();
+		var store = scope.ServiceProvider.GetRequiredService<IFileStore>();
+		var reader = scope.ServiceProvider.GetRequiredService<IFileReader>();
+		Assert.False(store is IFileReader);
+		Assert.False(reader is IFileStore);
 	}
 
 	[Fact]

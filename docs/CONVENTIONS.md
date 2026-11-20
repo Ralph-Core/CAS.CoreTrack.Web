@@ -313,8 +313,10 @@ and 409 for a rule broken on a visible record.
 - A record-owned file is downloaded only through `IRecordFileReader.OpenForRecordAsync`: load the
   parent record with its stored-file column, pass it with a selector such as `r => r.StoredFileName`,
   and the scope check runs before the disk is touched. Never inject `IFileReader`, and never call a
-  store read for a record-owned file (a reflection test guards `Application`; `Web.Server` and
-  `Infrastructure` are guarded by review only).
+  store read for a record-owned file. A reflection test over `Application`, `Infrastructure` and
+  `Web.Server` allows `RecordFileReader` alone to take `IFileReader` (constructor or method parameter).
+  The store (`LocalFileStore`) and the reader (`LocalFileReader`) are separate classes registered by
+  interface only, so an `IFileStore` cannot be cast to an `IFileReader`.
 - Uploads go through `IFileStore.SaveAsync` with a `FilePurpose` (extension allow-list, size limit,
   magic-byte check). Upload endpoints carry `[RequestSizeLimit]` and `[RequestFormLimits]`.
   If the database save fails after an upload, call `PurgeAsync`.

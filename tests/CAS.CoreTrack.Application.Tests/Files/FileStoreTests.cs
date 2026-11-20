@@ -36,6 +36,17 @@ public sealed class FileStoreTests : IDisposable
 		return new LocalFileStore(config, env, policy ?? new DenyAllFileTypePolicySource());
 	}
 
+	/// <summary>The reader is a separate class (audit L4) over the same root and path rules.</summary>
+	private LocalFileReader CreateReader(string? root = null)
+	{
+		var config = new ConfigurationBuilder()
+			.AddInMemoryCollection(new Dictionary<string, string?> { ["Files:Root"] = root ?? _root }).Build();
+		var env = Substitute.For<IWebHostEnvironment>();
+		env.ContentRootPath.Returns(_content);
+		env.WebRootPath.Returns(Path.Combine(_content, "wwwroot"));
+		return new LocalFileReader(config, env);
+	}
+
 	private static MemoryStream Ms(byte[] b) => new(b);
 
 	private static string[] AllFiles(string root) =>
@@ -327,7 +338,7 @@ public sealed class FileStoreTests : IDisposable
 		Directory.CreateDirectory(folder);
 		var part = "00000000000000000000000000000000.pdf.part";
 		await File.WriteAllBytesAsync(Path.Combine(folder, part), PdfBytes);
-		await Assert.ThrowsAsync<NotFoundException>(() => sut.OpenReadAsync(part, FilePurpose.CoachingAttachment));
+		await Assert.ThrowsAsync<NotFoundException>(() => CreateReader().OpenReadAsync(part, FilePurpose.CoachingAttachment));
 	}
 
 	[Fact]
@@ -336,7 +347,7 @@ public sealed class FileStoreTests : IDisposable
 		var sut = CreateSut();
 		var stored = await sut.SaveAsync(Ms(PdfBytes), FilePurpose.CoachingAttachment, "a.pdf");
 
-		await using (var s = await sut.OpenReadAsync(stored.StoredFileName, FilePurpose.CoachingAttachment))
+		await using (var s = await CreateReader().OpenReadAsync(stored.StoredFileName, FilePurpose.CoachingAttachment))
 		{
 			using var copy = new MemoryStream();
 			await s.CopyToAsync(copy);
@@ -346,7 +357,7 @@ public sealed class FileStoreTests : IDisposable
 		await sut.PurgeAsync(stored.StoredFileName, FilePurpose.CoachingAttachment);
 		Assert.Empty(AllFiles(_root));
 		await Assert.ThrowsAsync<NotFoundException>(() =>
-			sut.OpenReadAsync(stored.StoredFileName, FilePurpose.CoachingAttachment));
+			CreateReader().OpenReadAsync(stored.StoredFileName, FilePurpose.CoachingAttachment));
 		await sut.PurgeAsync(stored.StoredFileName, FilePurpose.CoachingAttachment); // already gone: no error
 	}
 
@@ -356,7 +367,7 @@ public sealed class FileStoreTests : IDisposable
 		var sut = CreateSut();
 		var stored = await sut.SaveAsync(Ms(PdfBytes), FilePurpose.CoachingAttachment, "a.pdf");
 		await Assert.ThrowsAsync<NotFoundException>(() =>
-			sut.OpenReadAsync(stored.StoredFileName, FilePurpose.PolicyDocument));
+			CreateReader().OpenReadAsync(stored.StoredFileName, FilePurpose.PolicyDocument));
 	}
 
 	[Theory]
@@ -373,7 +384,7 @@ public sealed class FileStoreTests : IDisposable
 	public async Task OpenReadAndPurge_RejectMalformedNamesBeforeAnyPathJoin(string name)
 	{
 		var sut = CreateSut();
-		await Assert.ThrowsAsync<NotFoundException>(() => sut.OpenReadAsync(name, FilePurpose.CoachingAttachment));
+		await Assert.ThrowsAsync<NotFoundException>(() => CreateReader().OpenReadAsync(name, FilePurpose.CoachingAttachment));
 		await Assert.ThrowsAsync<NotFoundException>(() => sut.PurgeAsync(name, FilePurpose.CoachingAttachment));
 	}
 
@@ -381,7 +392,7 @@ public sealed class FileStoreTests : IDisposable
 	public async Task OpenRead_NullName_IsNotFound()
 	{
 		var sut = CreateSut();
-		await Assert.ThrowsAsync<NotFoundException>(() => sut.OpenReadAsync(null!, FilePurpose.CoachingAttachment));
+		await Assert.ThrowsAsync<NotFoundException>(() => CreateReader().OpenReadAsync(null!, FilePurpose.CoachingAttachment));
 	}
 
 	[Fact]
@@ -426,6 +437,15 @@ public sealed class FileStoreTests : IDisposable
 		env.ContentRootPath.Returns(_content);
 		var ex = Assert.Throws<InvalidOperationException>(() =>
 			new LocalFileStore(config, env, new DenyAllFileTypePolicySource()));
+		Assert.Contains("Files:Root", ex.Message);
+		var readerEx = Assert.Throws<InvalidOperationException>(() => new LocalFileReader(config, env));
+		Assert.Contains("Files:Root", readerEx.Message);
+	}
+
+	[Fact]
+	public void Startup_ReaderRootUnderWebRoot_IsRefused()
+	{
+		var ex = Assert.Throws<InvalidOperationException>(() => CreateReader(Path.Combine(_content, "wwwroot", "uploads")));
 		Assert.Contains("Files:Root", ex.Message);
 	}
 }

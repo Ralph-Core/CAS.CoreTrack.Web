@@ -72,10 +72,11 @@ public static class DependencyInjection
 		// Plan 06 registers its fmg-backed IFileTypePolicySource before/after; the default refuses everything.
 		// Scoped: the File Manager source reads the database. Files:Root is validated when it is resolved.
 		services.TryAddScoped<IFileTypePolicySource, DenyAllFileTypePolicySource>();
-		services.AddScoped<LocalFileStore>();
-		services.AddScoped<IFileStore>(sp => sp.GetRequiredService<LocalFileStore>());
-		// Reading is a separate seam: only RecordFileReader (Application) may take it.
-		services.AddScoped<IFileReader>(sp => sp.GetRequiredService<LocalFileStore>());
+		// Two classes, two objects, interfaces only (security audit L4): the store cannot be cast to a
+		// reader, and no concrete file class is registered to be injected and cast instead.
+		services.AddScoped<IFileStore, LocalFileStore>();
+		// Reading is a separate seam: only RecordFileReader (Application) may take it (reflection test).
+		services.AddScoped<IFileReader, LocalFileReader>();
 
 		return services;
 	}

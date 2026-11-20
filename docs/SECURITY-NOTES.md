@@ -199,9 +199,11 @@ access-control endpoints onto their own permission codes remains a possible late
   it is any ZIP, a doc if it is any OLE file, a pdf if it starts `%PDF-`. Content can still be hostile,
   so downloads are sent with `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`,
   and no virus scanning exists yet.
-- **`IFileReader` is injectable outside `Application`.** The reflection test that keeps modules off
-  `IFileReader` covers the `Application` assembly only. `Web.Server` and `Infrastructure` could inject
-  it and skip the record scope check; code review is the guard there.
+- ~~`IFileReader` is injectable outside `Application`~~ — **resolved 2026-11-21 (audit L4).** The
+  reflection test now covers `Application`, `Infrastructure` and `Web.Server` (constructor and method
+  parameters) and allows only `RecordFileReader`. The store and the reader are separate classes
+  registered by interface only, so an `IFileStore` holder cannot cast it to `IFileReader`. A class
+  that resolves `IFileReader` from `IServiceProvider` by hand is still only caught in review.
 - **Rich text is not sanitised on the server yet.** `RichTextField` is client-only; the first module
   that stores rich text must add a shared server-side sanitiser.
 
