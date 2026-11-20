@@ -1,0 +1,46 @@
+using CAS.CoreTrack.Infrastructure.Persistence.DbContexts;
+using Microsoft.EntityFrameworkCore;
+
+namespace CAS.CoreTrack.Infrastructure.Identity;
+
+public sealed class EmployeeDirectorySource(CurrentApplicationDbContext db) : IEmployeeDirectorySource
+{
+	public Task<EmployeeRow?> GetEmployeeAsync(int employeeId, CancellationToken ct) =>
+		db.VwEvrTraineeEmployees.AsNoTracking()
+			.Where(e => e.EmployeeId == employeeId)
+			.Select(e => new EmployeeRow(e.EmployeeId, e.FirstName, e.LastName, e.Position,
+				e.DepartmentId, e.DepartmentName, e.TeamName, e.IsActive))
+			.FirstOrDefaultAsync(ct);
+
+	public async Task<int?> EmployeeIdForUserAsync(int userId, CancellationToken ct) =>
+		// A client login has a reference id too, so insist on an HRIS employee behind it.
+		await (
+			from user in db.VwCombinedUserInformations.AsNoTracking()
+			where user.UserId == userId && user.IsActive
+			join employee in db.VwEvrTraineeEmployees.AsNoTracking()
+				on user.UserReferenceId equals employee.EmployeeId
+			select (int?)employee.EmployeeId).FirstOrDefaultAsync(ct);
+
+	public async Task<IReadOnlyList<string>> AccessTypeCodesAsync(int employeeId, CancellationToken ct) =>
+		await (
+			from user in db.VwCombinedUserInformations.AsNoTracking()
+			join employee in db.VwEvrTraineeEmployees.AsNoTracking()
+				on user.UserReferenceId equals employee.EmployeeId
+			join access in db.AppUserAccesses.AsNoTracking() on user.UserId equals access.UserId
+			join type in db.AppUserAccessTypes.AsNoTracking() on access.UserAccessTypeId equals type.UserAccessTypeId
+			where employee.EmployeeId == employeeId && access.IsActive && type.IsActive
+			select type.AccessTypeCode).Distinct().ToListAsync(ct);
+
+	public async Task<IReadOnlyList<RosterRow>> ActiveRosterAsync(CancellationToken ct) =>
+		await (
+			from roster in db.AppEmployeeRosters.AsNoTracking()
+			join team in db.AppRosterTeams.AsNoTracking() on roster.TeamId equals team.TeamId
+			where roster.IsActive && team.IsActive
+			select new RosterRow(roster.EmployeeId, roster.TeamLeadId, team.DefaultTeamLeadId))
+			.ToListAsync(ct);
+
+	public async Task<IReadOnlyList<int>> DepartmentEmployeeIdsAsync(int departmentId, CancellationToken ct) =>
+		await db.VwEvrTraineeEmployees.AsNoTracking()
+			.Where(e => e.DepartmentId == departmentId)
+			.Select(e => e.EmployeeId).ToListAsync(ct);
+}

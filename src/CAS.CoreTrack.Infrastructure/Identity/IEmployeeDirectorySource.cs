@@ -1,0 +1,28 @@
+namespace CAS.CoreTrack.Infrastructure.Identity;
+
+/// <summary>An active roster row joined to its active team.</summary>
+public sealed record RosterRow(int EmployeeId, int? TeamLeadId, int? DefaultTeamLeadId);
+
+public sealed record EmployeeRow(
+	int EmployeeId, string FirstName, string LastName, string? Position,
+	int DepartmentId, string DepartmentName, string? TeamName, bool IsActive);
+
+/// <summary>
+/// Narrow query seam under <see cref="EmployeeDirectory"/>: production wraps the DbContext, tests
+/// supply rows (keyless views do not work with the EF InMemory provider).
+/// </summary>
+public interface IEmployeeDirectorySource
+{
+	Task<EmployeeRow?> GetEmployeeAsync(int employeeId, CancellationToken ct);
+
+	/// <summary>The HRIS employee id behind a login (vw_combined_user_informations.UserReferenceId).</summary>
+	Task<int?> EmployeeIdForUserAsync(int userId, CancellationToken ct);
+
+	/// <summary>Active access type codes held by the login that belongs to this employee.</summary>
+	Task<IReadOnlyList<string>> AccessTypeCodesAsync(int employeeId, CancellationToken ct);
+
+	/// <summary>Every active roster row whose team is active.</summary>
+	Task<IReadOnlyList<RosterRow>> ActiveRosterAsync(CancellationToken ct);
+
+	Task<IReadOnlyList<int>> DepartmentEmployeeIdsAsync(int departmentId, CancellationToken ct);
+}

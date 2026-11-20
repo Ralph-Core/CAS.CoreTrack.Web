@@ -1,3 +1,4 @@
+using CAS.CoreTrack.Application.Common.Access;
 using CAS.CoreTrack.Application.Common.Interfaces;
 using CAS.CoreTrack.Infrastructure.Identity;
 using CAS.CoreTrack.Infrastructure.Persistence;
@@ -58,6 +59,8 @@ public static class DependencyInjection
 		services.AddScoped<IDataTableBuilder, DataTableBuilder>();
 		services.AddScoped<IUserAccessRepository, UserAccessRepository>();
 		services.AddScoped<IUnitOfWork, UnitOfWork>();
+		services.AddScoped<IEmployeeDirectorySource, EmployeeDirectorySource>();
+		services.AddScoped<IEmployeeDirectory, EmployeeDirectory>();
 
 		return services;
 	}
