@@ -9,7 +9,7 @@ using static CAS.CoreTrack.Application.Common.Access.AccessTypeCodes;
 namespace CAS.CoreTrack.Application.Tests.Access;
 
 /// <summary>
-/// Ruling 12: <see cref="IRecordScope.ApplyAsync{T}"/> must translate to SQL. These run the filter
+/// ADR 0006 (lists filter before paging): <see cref="IRecordScope.ApplyAsync{T}"/> must translate to SQL. These run the filter
 /// on SQLite (a relational provider, which throws on anything it cannot translate, unlike
 /// LINQ-to-objects or the InMemory provider) over a small scoped entity whose subject column has
 /// a module-style name.
@@ -109,10 +109,26 @@ public sealed class RecordScopeRelationalTests : IDisposable
 	}
 
 	[Fact]
-	public async Task Admin_GetsTheQueryUnfiltered()
+	public async Task BR_ACC_001_AdminReach_GetsTheQueryUnfiltered()
 	{
 		var (ids, sql) = await Run(Scope([Admin]));
 		Assert.Equal([1, 2, 3, 4, 5, 6, 7, 8], ids);
 		Assert.DoesNotContain("WHERE", sql);
+	}
+
+	[Fact]
+	public async Task BR_ACC_001_MultiType_HrPlusTeamLead_SeesEverySubject_Unfiltered()
+	{
+		var (ids, sql) = await Run(Scope([HrPersonnel, TeamLead]));
+		Assert.Equal([1, 2, 3, 4, 5, 6, 7, 8], ids); // HR reaches all and is not held back by the overlay
+		Assert.DoesNotContain("WHERE", sql);
+	}
+
+	[Fact]
+	public async Task BR_ACC_003_MultiType_OmPlusDepartmentLead_TranslatesToANotInFilter()
+	{
+		var (ids, sql) = await Run(Scope([OperationsManager, DepartmentLead]));
+		Assert.Equal([1, 2, 3, 4, 5, 8], ids); // neither type outranks the OM (6) or BPM (7) peers
+		Assert.Contains("NOT", sql);
 	}
 }

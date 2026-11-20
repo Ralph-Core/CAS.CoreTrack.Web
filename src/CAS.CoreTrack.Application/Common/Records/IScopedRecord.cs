@@ -19,7 +19,7 @@ public interface IScopedRecord
 	/// <summary>
 	/// The subject's department as snapshotted on the record. It is NOT used for reach: Department
 	/// reach compares the subject's CURRENT department from the employee directory with the
-	/// caller's (ruling 3, as the Ops Portal's PipVisibility did). It stays here for modules that
+	/// caller's (BR-ACC-001, as the Ops Portal's PipVisibility did). It stays here for modules that
 	/// display or report on the department the record was written in.
 	/// </summary>
 	int? DepartmentId { get; }

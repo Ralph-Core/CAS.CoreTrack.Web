@@ -37,7 +37,7 @@ public sealed record RecordCaller(int? UserId, int? EmployeeId, IReadOnlyCollect
 /// <see cref="ScopePolicies"/>, never changing the scope.
 /// </summary>
 /// <remarks>
-/// Every action is decided per access type and the answers are unioned (ruling 10): an action is
+/// Every action is decided per access type and the answers are unioned (BR-ACC-001): an action is
 /// allowed when ANY of the caller's types allows it. A type allows an action only when it reaches
 /// the subject itself (its <see cref="Reach"/> plus the overlay for its own rank) and is not in
 /// <see cref="ReadOnlyTypes"/>; so a caller is read-only only when every type they hold is.

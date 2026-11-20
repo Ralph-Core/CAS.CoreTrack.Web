@@ -177,16 +177,18 @@ public sealed class RecordScope(ICurrentUser currentUser, IEmployeeDirectory dir
 		var reaches = caller.Codes.Select(policy.ReachOf).ToHashSet();
 		var employeeId = caller.EmployeeId;
 
-		// Ruling 11: team and department reach need the caller's employee id; without one they reach nobody.
+		// BR-ACC-001: team and department reach need the caller's employee id; a non-employee login
+		// reaches nobody through them.
 		IReadOnlySet<int> team = new HashSet<int>(), teamAndSub = new HashSet<int>(), department = new HashSet<int>();
 		if (employeeId is { } me)
 		{
 			if (reaches.Contains(RecordReach.Team))
 				team = await directory.TeamMemberIdsAsync(me, includeSubTeams: false, ct);
-			// Ruling 2: STL = own team + sub-team, one level down.
+			// BR-ACC-001: STL = own team + sub-team, one level down (Ralph, 2026-11-20).
 			if (reaches.Contains(RecordReach.TeamAndSubTeam))
 				teamAndSub = await directory.TeamMemberIdsAsync(me, includeSubTeams: true, ct);
-			// Ruling 3: the subject's CURRENT department equals the caller's (never the record's snapshot).
+			// BR-ACC-001: the subject's CURRENT department equals the caller's, never the record's
+			// snapshot (as the Ops Portal's PipVisibility did).
 			if (reaches.Contains(RecordReach.Department) && await directory.GetAsync(me, ct) is { } info)
 				department = await directory.DepartmentEmployeeIdsAsync(info.DepartmentId, ct);
 		}
@@ -210,7 +212,7 @@ public sealed class RecordScope(ICurrentUser currentUser, IEmployeeDirectory dir
 
 		public bool HasAllReach => caller.Codes.Any(code => policy.ReachOf(code) == RecordReach.All);
 
-		/// <summary>Ruling 10: read-only only when every type the caller holds is read-only.</summary>
+		/// <summary>BR-ACC-001: a caller is read-only only when every type they hold is read-only.</summary>
 		public bool AllReadOnly => caller.Codes.Count > 0 && caller.Codes.All(policy.ReadOnlyTypes.Contains);
 
 		/// <summary>The only subjects an All-reach type can fail to see.</summary>
@@ -231,7 +233,7 @@ public sealed class RecordScope(ICurrentUser currentUser, IEmployeeDirectory dir
 
 		public bool IsSelf(int subject) => caller.EmployeeId == subject;
 
-		/// <summary>Ruling 7: "own" = created by this login.</summary>
+		/// <summary>BR-SIG-002: "own" = created by this login (CreatedBy as the audit interceptor stamps it).</summary>
 		public bool IsOwn(IScopedRecord record) => record.CreatedBy is { } by && by == caller.UserId;
 
 		/// <summary>BR-ACC-002 self-reach, or any of the caller's types covering the subject.</summary>
@@ -244,7 +246,7 @@ public sealed class RecordScope(ICurrentUser currentUser, IEmployeeDirectory dir
 		/// <summary>
 		/// One access type reaches the subject (BR-ACC-001) and, for an overlay subject, outranks
 		/// them (BR-ACC-003). Each type is judged on its own rank, so a second type never lends its
-		/// reach or rank to another (ruling 10 union).
+		/// reach or rank to another; a multi-type caller gets the union of the per-type answers.
 		/// </summary>
 		public bool TypeCovers(string code, int subject)
 		{
@@ -262,18 +264,21 @@ public sealed class RecordScope(ICurrentUser currentUser, IEmployeeDirectory dir
 
 		private bool PassesOverlay(string code, int subject)
 		{
+			// BR-ACC-003 (amended 2026-11-21): anyone holding OM, BPM or STL is an overlay subject,
+			// whatever else they hold (an Admin who is also an OM included).
 			if (!policy.SeniorStaffOverlay || !seniorCodes.TryGetValue(subject, out var subjectCodes)) return true;
-			if (!AccessTypeCodes.IsOverlaySubject(subjectCodes)) return true;
+			if (AccessTypeCodes.BestSeniorRank(subjectCodes) is not { } subjectRank) return true;
 
-			// BR-ACC-003 (ruling 4): Admin and HR see senior staff; otherwise a strictly better rank.
+			// BR-ACC-003: Admin and HR see senior staff; any other type must rank strictly better than
+			// the subject's best SENIOR code. Self-reach (BR-ACC-002) is handled by Visible.
 			if (string.Equals(code, AccessTypeCodes.Admin, StringComparison.OrdinalIgnoreCase)
 				|| string.Equals(code, AccessTypeCodes.HrPersonnel, StringComparison.OrdinalIgnoreCase))
 				return true;
-			return AccessTypeCodes.RankOf(code) is { } rank && rank < AccessTypeCodes.BestRank(subjectCodes);
+			return AccessTypeCodes.RankOf(code) is { } rank && rank < subjectRank;
 		}
 	}
 
-	// ---- Translatable filter (ruling 12) -----------------------------------------------------
+	// ---- Translatable filter (ADR 0006: lists filter in SQL, before paging) ----------------------
 
 	/// <summary>
 	/// <c>subject IN (ids)</c> / <c>subject NOT IN (ids)</c>: the ids are an in-memory list captured

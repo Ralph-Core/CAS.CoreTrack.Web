@@ -11,7 +11,7 @@ public static class ScopePolicies
 	/// </summary>
 	public static readonly ScopePolicy EmployeeRecord = new()
 	{
-		// BR-ACC-001 (ruling 1): STL reach is own team + sub-team, decided by Ralph 2026-11-20.
+		// BR-ACC-001: STL reach is own team + sub-team, decided by Ralph 2026-11-20.
 		Reach = new Dictionary<string, RecordReach>
 		{
 			[Admin] = RecordReach.All,

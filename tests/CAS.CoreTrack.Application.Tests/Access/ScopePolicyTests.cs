@@ -111,7 +111,7 @@ public class ScopePolicyTests
 	// Records are created by the caller (so "own" for DL/STL/TL), except the self record, which
 	// someone else wrote about the caller (BR-ACC-004 forbids writing it yourself).
 	//
-	// Matrix lines (business-rules-reference §0 and the 2026-11-20 rulings):
+	// Matrix lines (business-rules-reference §0, ADR 0006, and the decisions recorded with BR-ACC-001…006):
 	// - Admin/OM/BPM: view all, create, edit any until signed, delete any even signed  -> A A A C A A
 	// - HR: view all, read-only                                                        -> A C C C C C
 	// - DL: own department; STL: own team + sub-team; TL: own team; create; edit own until
@@ -119,6 +119,7 @@ public class ScopePolicyTests
 	// - Agent: own records only                                                         -> self only
 	// - Out of reach (BR-ACC-001) or hidden by the overlay (BR-ACC-003)                 -> N N N N N N
 	// - BR-ACC-003 ranks: Admin 0, OM = BPM 1, DL 2, STL 3, TL 4, Agent 5; Admin and HR see all.
+	//   Anyone holding OM, BPM or STL is covered, and the caller must outrank their best senior code.
 	//   OM/BPM do not see each other; DL (2) sees the STL (3) in their department; STL and TL do not.
 	// - BR-ACC-002: everyone views the record about themselves; BR-ACC-004: nobody creates one, and
 	//   (with NoSelfRecords) nobody edits or deletes one either                         -> A C C C C C
@@ -324,7 +325,7 @@ public class ScopePolicyTests
 		Assert.Contains("yourself", ex.Message);
 	}
 
-	// ---- Ruling 10: multi-type callers are a union of per-type answers -----------------------
+	// ---- BR-ACC-001: a caller with several types gets the union of what each type allows ---------
 
 	[Fact]
 	public async Task BR_ACC_001_MultiType_HrPlusTeamLead_IsTheUnionOfBothTypes()
@@ -364,7 +365,7 @@ public class ScopePolicyTests
 		Assert.Contains("view-only", ex.Message);
 	}
 
-	// ---- Ruling 3: department reach uses the CURRENT department --------------------------------
+	// ---- BR-ACC-001: department reach uses the subject's CURRENT department -------------------
 
 	[Fact]
 	public async Task BR_ACC_001_DepartmentReach_UsesTheSubjectsCurrentDepartment_NotTheSnapshot()
@@ -388,32 +389,54 @@ public class ScopePolicyTests
 		await Assert.ThrowsAsync<NotFoundException>(() => scope.EnsureCanViewAsync(Policy, Ref, RecordAbout(stlElsewhere)));
 	}
 
-	[Fact]
-	public async Task BR_ACC_003_OverlayFollowsTheSubjectsBestCode()
+	// BR-ACC-003 (amended 2026-11-21): anyone holding OM, BPM or STL is an overlay subject, whatever
+	// else they hold. A caller type must rank strictly better than the subject's best SENIOR code
+	// (OM = BPM 1, STL 3), or be Admin, HR or the subject. Reach is unchanged: the subject sits in
+	// the caller's team and department, so every lead reaches them and only the overlay decides.
+	[Theory]
+	[InlineData(new[] { Admin, OperationsManager }, OperationsManager, 'N')]
+	[InlineData(new[] { Admin, OperationsManager }, BusinessProcessManager, 'N')]
+	[InlineData(new[] { Admin, OperationsManager }, DepartmentLead, 'N')]
+	[InlineData(new[] { Admin, OperationsManager }, TeamLead, 'N')]
+	[InlineData(new[] { Admin, OperationsManager }, Admin, 'A')]
+	[InlineData(new[] { Admin, OperationsManager }, HrPersonnel, 'A')]
+	[InlineData(new[] { DepartmentLead, SeniorTeamLead }, DepartmentLead, 'A')]
+	[InlineData(new[] { DepartmentLead, SeniorTeamLead }, OperationsManager, 'A')]
+	[InlineData(new[] { DepartmentLead, SeniorTeamLead }, SeniorTeamLead, 'N')]
+	[InlineData(new[] { DepartmentLead, SeniorTeamLead }, TeamLead, 'N')]
+	[InlineData(new[] { HrPersonnel, SeniorTeamLead }, TeamLead, 'N')]
+	[InlineData(new[] { HrPersonnel, SeniorTeamLead }, DepartmentLead, 'A')]
+	[InlineData(new[] { Agent, SeniorTeamLead }, TeamLead, 'N')]
+	[InlineData(new[] { Agent, SeniorTeamLead }, DepartmentLead, 'A')]
+	public async Task BR_ACC_003_AnyoneHoldingASeniorCode_IsAnOverlaySubject(string[] subjectCodes, string callerType, char expected)
 	{
-		const int adminAndOm = 30, dlAndStl = 31, hrAndStl = 32, stlAndAgent = 33;
-		var scope = Make([TeamLead],
-			extraCodes: new()
-			{
-				[adminAndOm] = [Admin, OperationsManager],
-				[dlAndStl] = [DepartmentLead, SeniorTeamLead],
-				[hrAndStl] = [HrPersonnel, SeniorTeamLead],
-				[stlAndAgent] = [Agent, SeniorTeamLead]
-			},
-			extraDepartments: new() { [adminAndOm] = 10, [dlAndStl] = 10, [hrAndStl] = 10, [stlAndAgent] = 10 },
-			extraTeam: [adminAndOm, dlAndStl, hrAndStl, stlAndAgent]).Scope;
+		const int subject = 30;
+		var scope = Make([callerType],
+			extraCodes: new() { [subject] = subjectCodes },
+			extraDepartments: new() { [subject] = 10 },
+			extraTeam: [subject]).Scope;
 
-		// Best code Admin / DL: not overlay subjects (ruling 4).
-		await scope.EnsureCanViewAsync(Policy, Ref, RecordAbout(adminAndOm));
-		await scope.EnsureCanViewAsync(Policy, Ref, RecordAbout(dlAndStl));
-		// Best code STL (HR is outside the ranks; Agent is lower): hidden from a TL.
-		await Assert.ThrowsAsync<NotFoundException>(() => scope.EnsureCanViewAsync(Policy, Ref, RecordAbout(hrAndStl)));
-		await Assert.ThrowsAsync<NotFoundException>(() => scope.EnsureCanViewAsync(Policy, Ref, RecordAbout(stlAndAgent)));
+		Assert.Equal(expected, await Outcome(() => scope.EnsureCanViewAsync(Policy, Ref, RecordAbout(subject))));
 
-		var rows = new[] { adminAndOm, dlAndStl, hrAndStl, stlAndAgent }
-			.Select(id => new ScopedRecord(id, null, null, false)).AsQueryable();
-		var listed = (await scope.ApplyAsync(rows, Policy, r => r.SubjectEmployeeId)).Select(r => r.SubjectEmployeeId);
-		Assert.Equal([adminAndOm, dlAndStl], listed.Order());
+		// The list filter agrees with the detail check.
+		var rows = new[] { new ScopedRecord(subject, null, null, false) }.AsQueryable();
+		var listed = await scope.ApplyAsync(rows, Policy, r => r.SubjectEmployeeId);
+		Assert.Equal(expected == 'A' ? 1 : 0, listed.Count());
+	}
+
+	[Fact]
+	public async Task BR_ACC_003_SeniorSubjectWithAnAdminCode_StillSeesTheirOwnRecords()
+	{
+		var scope = Make([Admin, OperationsManager], extraCodes: new() { [Self] = [Admin, OperationsManager] }).Scope;
+		await scope.EnsureCanViewAsync(Policy, Ref, RecordAbout(Self));
+	}
+
+	[Fact]
+	public async Task BR_ACC_003_SeniorTeamLead_CannotSeeAnStlPeerInTheirSubTeam()
+	{
+		var scope = Make([SeniorTeamLead], extraCodes: new() { [SubTeam] = [SeniorTeamLead] }).Scope;
+		await Assert.ThrowsAsync<NotFoundException>(() => scope.EnsureCanViewAsync(Policy, Ref, RecordAbout(SubTeam)));
+		await scope.EnsureCanViewAsync(Policy, Ref, RecordAbout(Team));
 	}
 
 	[Fact]
@@ -427,7 +450,7 @@ public class ScopePolicyTests
 		Assert.Single(await scope.ApplyAsync(rows, Policy, r => r.SubjectEmployeeId));
 	}
 
-	// ---- Ruling 11: non-employee logins ---------------------------------------------------------
+	// ---- BR-ACC-001: a non-employee login has no self, team or department reach ----------------
 
 	[Fact]
 	public async Task BR_ACC_001_NonEmployeeLogin_OnlyAllReachSeesAnything()
@@ -519,17 +542,28 @@ public class ScopePolicyTests
 
 	// ---- Ranks ----------------------------------------------------------------------------------
 
+	// BR-ACC-003 ranks: Admin 0, OM = BPM 1, DL 2, STL 3, TL 4, Agent 5; HR is outside the ranks.
 	[Theory]
-	[InlineData(new[] { Admin }, 0)]
-	[InlineData(new[] { OperationsManager }, 1)]
+	[InlineData(Admin, 0)]
+	[InlineData(OperationsManager, 1)]
+	[InlineData(BusinessProcessManager, 1)]
+	[InlineData(DepartmentLead, 2)]
+	[InlineData(SeniorTeamLead, 3)]
+	[InlineData(TeamLead, 4)]
+	[InlineData(Agent, 5)]
+	[InlineData(HrPersonnel, null)]
+	public void BR_ACC_003_RankOf(string code, int? expected) =>
+		Assert.Equal(expected, AccessTypeCodes.RankOf(code));
+
+	// The overlay compares with the subject's best SENIOR code; anyone without one is not an overlay subject.
+	[Theory]
+	[InlineData(new[] { Admin, OperationsManager }, 1)]
 	[InlineData(new[] { BusinessProcessManager }, 1)]
-	[InlineData(new[] { DepartmentLead }, 2)]
-	[InlineData(new[] { SeniorTeamLead }, 3)]
-	[InlineData(new[] { TeamLead }, 4)]
-	[InlineData(new[] { Agent }, 5)]
-	[InlineData(new string[0], 5)]
-	[InlineData(new[] { HrPersonnel }, 5)]
-	[InlineData(new[] { HrPersonnel, TeamLead, SeniorTeamLead }, 3)]
-	public void BR_ACC_003_BestRank(string[] codes, int expected) =>
-		Assert.Equal(expected, AccessTypeCodes.BestRank(codes));
+	[InlineData(new[] { DepartmentLead, SeniorTeamLead }, 3)]
+	[InlineData(new[] { HrPersonnel, SeniorTeamLead }, 3)]
+	[InlineData(new[] { OperationsManager, SeniorTeamLead }, 1)]
+	[InlineData(new[] { Admin, DepartmentLead, TeamLead, Agent, HrPersonnel }, null)]
+	[InlineData(new string[0], null)]
+	public void BR_ACC_003_BestSeniorRank(string[] codes, int? expected) =>
+		Assert.Equal(expected, AccessTypeCodes.BestSeniorRank(codes));
 }

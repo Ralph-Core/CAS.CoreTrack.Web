@@ -38,9 +38,25 @@ public enum SignerRole
 /// <remarks>
 /// Outcomes (BR-ACC-005, design §3.5): a record the caller cannot see throws
 /// <see cref="NotFoundException"/> with exactly the message of a missing id; a visible record
-/// whose action is refused throws <see cref="ConflictException"/>. The <c>record</c> parameters
-/// accept null so a module passes its lookup result straight in and a missing id and a hidden
-/// one take the same path.
+/// whose action is refused throws <see cref="ConflictException"/>.
+/// <para>Contract for module services:</para>
+/// <list type="number">
+/// <item>Pass the lookup result straight in, null included: the <c>record</c> parameters accept
+/// null, so a missing id and a hidden one take the same path. A module never throws its own
+/// <see cref="NotFoundException"/> for a scoped entity (if it must, use <see cref="RecordRef.NotFound"/>).</item>
+/// <item>Call <see cref="EnsureCanCreateAboutAsync"/> BEFORE any FK or existence check on the
+/// subject employee. It answers an unknown employee and an out-of-scope one with the same 404;
+/// an earlier "employee missing" 409 would tell the caller which ids exist.</item>
+/// <item>The subject comments on and signs their own record through
+/// <see cref="EnsureCanSignAsync"/> with <see cref="SignerRole.Employee"/>, never through
+/// <see cref="EnsureCanEditAsync"/>. Edit and delete of a record about yourself are refused for
+/// every type, Admin included (BR-ACC-004 as applied by the record scope; pending Ralph's confirmation).</item>
+/// </list>
+/// <code>
+/// var row = await executor.FirstOrDefaultAsync(repo.Query().Where(e => e.EvaluationId == id).ProjectToType&lt;EvaluationScope&gt;());
+/// await scope.EnsureCanEditAsync(ScopePolicies.EmployeeRecord, new RecordRef("Evaluation", id), row);
+/// var page = await scope.ApplyAsync(repo.Query(), ScopePolicies.EmployeeRecord, e => e.EmployeeId); // before paging
+/// </code>
 /// </remarks>
 public interface IRecordScope
 {
@@ -62,13 +78,14 @@ public interface IRecordScope
 	/// BR-ACC-004: about yourself throws <see cref="ConflictException"/>. An unknown or
 	/// out-of-scope employee throws <see cref="NotFoundException"/> with the message of
 	/// <see cref="RecordRef.Employee"/>. In scope without a create right (HR, Agent) throws
-	/// <see cref="ConflictException"/>.
+	/// <see cref="ConflictException"/>. Call it before any FK or existence check on the employee.
 	/// </summary>
 	Task EnsureCanCreateAboutAsync(ScopePolicy policy, int employeeId, CancellationToken ct = default);
 
 	/// <summary>
 	/// BR-SIG-002. Missing or out of scope: <see cref="NotFoundException"/>. Visible but signed,
-	/// not own, read-only, or about the caller: <see cref="ConflictException"/>.
+	/// not own, read-only, or about the caller: <see cref="ConflictException"/>. Not for the
+	/// subject's own comment: that goes through <see cref="EnsureCanSignAsync"/> with <see cref="SignerRole.Employee"/>.
 	/// </summary>
 	Task EnsureCanEditAsync(ScopePolicy policy, RecordRef reference, [NotNull] IScopedRecord? record,
 		CancellationToken ct = default);
