@@ -29,7 +29,7 @@ public sealed class EmployeeDirectorySource(CurrentApplicationDbContext db) : IE
 				on user.UserReferenceId equals employee.EmployeeId
 			join access in db.AppUserAccesses.AsNoTracking() on user.UserId equals access.UserId
 			join type in db.AppUserAccessTypes.AsNoTracking() on access.UserAccessTypeId equals type.UserAccessTypeId
-			where user.UserType == LoginUserTypes.Employee && user.IsActive
+			where user.UserType == LoginUserTypes.Employee
 				&& employee.EmployeeId == employeeId && access.IsActive && type.IsActive
 			select type.AccessTypeCode).Distinct().ToListAsync(ct);
 

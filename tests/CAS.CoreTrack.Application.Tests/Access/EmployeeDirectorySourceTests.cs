@@ -93,13 +93,13 @@ public sealed class EmployeeDirectorySourceTests : IDisposable
 	}
 
 	[Fact]
-	public async Task InactiveLogin_GivesNoEmployeeId_AndNoCodes()
+	public async Task BR_ACC_003_InactiveLogin_GivesNoEmployeeId_ButKeepsItsCodes()
 	{
 		Employee(7);
 		Login(100, LoginUserTypes.Employee, 7, active: false);
-		Grant(100, 1, "ADMIN");
+		Grant(100, 1, "OPERATIONS_MANAGER");
 		Assert.Null(await _source.EmployeeIdForUserAsync(100, default));
-		Assert.Empty(await _source.AccessTypeCodesAsync(7, default));
+		Assert.Equal(["OPERATIONS_MANAGER"], await _source.AccessTypeCodesAsync(7, default));
 	}
 
 	[Fact]

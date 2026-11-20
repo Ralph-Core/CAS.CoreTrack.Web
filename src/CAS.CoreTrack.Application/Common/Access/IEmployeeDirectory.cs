@@ -1,6 +1,10 @@
 namespace CAS.CoreTrack.Application.Common.Access;
 
-/// <summary>An HRIS employee as the access rules need them. BusinessUnit is the employee's team.</summary>
+/// <summary>
+/// An HRIS employee as the access rules need them. BusinessUnit is the employee's team.
+/// AccessTypeCodes are the active grants of the employee login and ignore login state on purpose
+/// (BR-ACC-003: a deactivated senior employee stays senior).
+/// </summary>
 public sealed record EmployeeInfo(
 	int EmployeeId,
 	string FirstName,
@@ -18,6 +22,10 @@ public sealed record EmployeeInfo(
 /// </summary>
 public interface IEmployeeDirectory
 {
+	/// <remarks>
+	/// <see cref="EmployeeInfo.AccessTypeCodes"/> ignore login state on purpose (BR-ACC-003: a deactivated
+	/// senior employee stays senior). Identify the caller through <see cref="CurrentEmployeeIdAsync"/> first.
+	/// </remarks>
 	Task<EmployeeInfo?> GetAsync(int employeeId, CancellationToken ct = default);
 
 	/// <summary>The signed-in user's HRIS employee id, or null when there is none.</summary>

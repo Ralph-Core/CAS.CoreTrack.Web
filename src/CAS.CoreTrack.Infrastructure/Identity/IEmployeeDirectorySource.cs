@@ -18,7 +18,11 @@ public interface IEmployeeDirectorySource
 	/// <summary>The HRIS employee id behind a login (vw_combined_user_informations.UserReferenceId).</summary>
 	Task<int?> EmployeeIdForUserAsync(int userId, CancellationToken ct);
 
-	/// <summary>Active access type codes held by the login that belongs to this employee.</summary>
+	/// <summary>
+	/// Active UserAccess grants of the employee's employee login. Deliberately ignores the login's
+	/// own active flag: a deactivated senior employee must still count as senior (BR-ACC-003).
+	/// Callers identify the caller through <see cref="EmployeeIdForUserAsync"/>, which does check it.
+	/// </summary>
 	Task<IReadOnlyList<string>> AccessTypeCodesAsync(int employeeId, CancellationToken ct);
 
 	/// <summary>Every active roster row whose team is active.</summary>
