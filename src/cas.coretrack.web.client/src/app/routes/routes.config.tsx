@@ -1,7 +1,5 @@
 export const ROUTES = {
   dashboard: "/",
-  categories: "/categories",
-  items: "/items",
   systemConfiguration: "/system-configuration",
   /** Placeholder until Plan 13 (Executive view). */
   executive: "/executive",
@@ -16,8 +14,6 @@ export const ROUTES = {
  */
 export const ROUTE_TITLES: Record<string, string> = {
   "/": "Dashboard",
-  "/categories": "Categories",
-  "/items": "Items",
   "/system-configuration": "System Configuration",
   "/executive": "Executive view",
 };

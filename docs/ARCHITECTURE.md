@@ -17,7 +17,7 @@ depends on how it is persisted or served. This is enforced, not incidental: a
 persistence concerns had leaked into the one project every other project depends on.
 
 `CAS.CoreTrack.Application` references `Domain` only. It holds the feature
-services (`Features/Categories/`, `Features/Items/`, `Features/Authentication/`), the
+services (`Features/SystemMenus/`, `Features/UserAccesses/`, `Features/UserAccessTypes/`, `Features/Authentication/`), the
 cross-cutting contracts every service is written against (`Common/Interfaces/`), and
 the shared response/paging models (`Common/Models/`). It has no Entity Framework
 package reference — see `docs/CONVENTIONS.md` for why, and how services materialise
@@ -133,11 +133,11 @@ and there is nothing truthful left to write.
 
 ## Request lifecycle
 
-A request to, say, `POST /api/categories` flows:
+A request to, say, `POST /api/system-menus` flows:
 
-1. **Controller** (`CategoriesController.Create`) — `[Authorize]` (from
-   `ApiControllerBase`) and `[HasPermission("category.create")]` gate the action;
-   `[FromBody] CreateCategoryRequest` binds the payload. The action body is one line:
+1. **Controller** (`SystemMenusController.Create`) — `[Authorize]` (from
+   `ApiControllerBase`) and `[HasPermission("systemsettings.create")]` gate the action;
+   `[FromBody] CreateSystemMenuRequest` binds the payload. The action body is one line:
    call the service, wrap the result in `Ok(...)`. No `try`/`catch`, no envelope
    construction — see `docs/CONVENTIONS.md`.
 2. **Filters**, in the order ASP.NET Core runs them for this pipeline:
@@ -149,11 +149,11 @@ A request to, say, `POST /api/categories` flows:
      registered (FluentValidation validators from `AddApplication`), runs it and throws
      `ValidationException` on failure. Exists so no controller or service needs to ask
      "is this valid" itself.
-3. **Service** (`CategoryService.CreateAsync`, `Application/Features/Categories/CategoryService.cs`)
-   holds the actual business rule (the uniqueness check that raises `ConflictException`),
-   builds the `Category` entity, and calls the unit of work.
+3. **Service** (`SystemMenuService.CreateAsync`, `Application/Features/SystemMenus/SystemMenuService.cs`)
+   holds the actual business rule (the active-access-type and parent checks that raise `ConflictException`),
+   builds the `SystemMenu` entity, and calls the unit of work.
 4. **Unit of work** (`Infrastructure/Persistence/UnitOfWork/UnitOfWork.cs`) —
-   `Repository<Category>().AddAsync(...)` stages the add against the tracked
+   `Repository<SystemMenu>().AddAsync(...)` stages the add against the tracked
    `CurrentApplicationDbContext`; `SaveChangesAsync` commits it.
 5. **Interceptor** (`AuditableEntityInterceptor`,
    `Infrastructure/Persistence/Interceptors/AuditableEntityInterceptor.cs`) runs inside
@@ -170,7 +170,7 @@ A request to, say, `POST /api/categories` flows:
    `ConflictException` → 409, anything else → 500 with a trace-id reference, logging the
    full exception server-side only).
 
-A read path that uses server-side paging (`POST /api/items/table`) is the same shape
+A read path that uses server-side paging (`POST /api/system-menus/table`) is the same shape
 through steps 1-2, then the service calls `IDataTableBuilder.BuildAsync`
 (`Infrastructure/Persistence/DataTableBuilder.cs`), which counts, filters
 (`QueryableExtensions.ApplySearch`), sorts (`ApplySearch`/`ApplySort`, guarded by the

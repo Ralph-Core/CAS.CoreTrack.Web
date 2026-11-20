@@ -114,8 +114,8 @@ to `src/app/routes/routes.config.tsx` and a permission-guarded route to
 ## Which shape: default or `--table`
 
 The default shape fetches the whole list once (`GetAllAsync`) and filters it in the
-browser — this is what `Categories` does. Reach for `--table` when the list needs
-server-side paging, sorting, or search instead — what `Items` does: the service
+browser — the System Configuration tables are the closest hand-built reference. Reach for `--table` when the list needs
+server-side paging, sorting, or search instead — what `SystemMenuService` does: the service
 exposes `GetTableAsync(DataTableRequest)`, backed by a `DataTableOptions` with
 `SortableColumns`/`SearchableColumns`, and the client page uses `useDataTable` with
 a `sortKeyFor` map. Choose `--table` when you expect enough rows that shipping the
@@ -251,9 +251,10 @@ database, and deleting the file would not undo the table it created — it would
 just make the numbering lie about what has and hasn't been applied. If you are
 removing a module that was never deployed, delete that file yourself.
 
-`Category` and `Item` cannot be removed by this script — they are the reference
-modules every template file was derived from — the script refuses with an
-explanation if you try.
+The template's sample modules (`Category`, `Item`) no longer exist in this repo; the
+reference slice is System Configuration (`Features/SystemMenus`, `Features/UserAccesses`,
+`Features/UserAccessTypes`, `src/features/system-configuration`), which was not generated
+by this tool, so do not point the script at it.
 
 ## Verifying the templates still work
 

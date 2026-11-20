@@ -198,7 +198,7 @@ configuration.
 
 ## Where permission strings come from
 
-`[HasPermission("category.view")]` checks the `permissions` claim of the CAS bearer
+`[HasPermission("systemsettings.view")]` checks the `permissions` claim of the CAS bearer
 token — a single comma-separated string, read in
 `src/CAS.CoreTrack.Infrastructure/Identity/CurrentUser.cs`. **Permission strings are
 issued by the identity server** (`Authentication:Authority`); they are not stored in this
@@ -209,9 +209,9 @@ system access** only: `user_access` says whether a user may reach this system at
 (`verify_token` 404s without a row), and `system_menus` says which menu entries their
 access type sees. Neither table has a permission column, and **granting a `user_access`
 row grants no API permission whatsoever** — a user with a `user_access` row but no
-`item.create` in their token still gets 403 from `POST /api/items`.
+`systemsettings.create` still gets 403 from `POST /api/system-menus`.
 
-So the path from "valid CAS token" to "token containing `item.create`" does not run
+So the path from "valid CAS token" to "token containing `systemsettings.create`" does not run
 through this repository: ask whoever administers the identity server to have the
 permission issued for the relevant role, then re-issue the token. Until they do, the
 endpoint 403s no matter what this database contains.
@@ -302,12 +302,14 @@ and audit fields come from `IDateTimeProvider`/the audit interceptor and not fro
 service, new entities use `unitOfWork.Repository<T>()` rather than a per-entity
 repository class, DataTable sortable/searchable columns are server-owned, permission
 strings follow `<module>.<action>`, and table/column names are snake_case set only in
-`IEntityTypeConfiguration<T>`. `Features/Categories/` and `Features/Items/` are the
-reference implementations of every one of these rules — copy their shape, not just
+`IEntityTypeConfiguration<T>`. The System Configuration slice (`Features/SystemMenus/`, `Features/UserAccesses/` and
+`Features/UserAccessTypes/`, with `SystemMenusController`, `UserAccessController` and
+`UserAccessTypesController`) is the
+reference implementation of every one of these rules — copy their shape, not just
 their intent.
 
 Then read `docs/ADDING-A-MODULE.md` for the actual walkthrough: run
-`node tools/generate-module.mjs <Entity>` rather than copying `Categories`/`Items` by
+`node tools/generate-module.mjs <Entity>` rather than copying the System Configuration slice by
 hand — the generator produces exactly the shape these conventions describe, and
 `npm run verify:templates` is what keeps it that way.
 

@@ -28,11 +28,11 @@ public sealed class PreviewEndpointMetadataTests
 	private static string Name(MethodInfo action) => $"{action.DeclaringType!.Name}.{action.Name}";
 
 	[Fact]
-	public void Preview_TheScanFindsTheTemplateTableActions()
+	public void Preview_TheScanFindsTheSystemConfigurationTableActions()
 	{
-		// Guards the scan itself: if it found nothing, the rules below would pass vacuously.
+		// Guards the scan itself (SystemMenus, UserAccess, UserAccessTypes each have one): if it found nothing, the rules below would pass vacuously.
 		var tables = Actions().Where(a => a.GetCustomAttributes<HttpPostAttribute>().Any(p => p.Template == "table")).ToList();
-		Assert.True(tables.Count >= 5, string.Join(", ", tables.Select(Name)));
+		Assert.True(tables.Count >= 3, string.Join(", ", tables.Select(Name)));
 	}
 
 	[Fact]

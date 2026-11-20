@@ -1,9 +1,8 @@
 # CORE AGILE SYSTEM — Client
 
 The React + TypeScript client of the CORE AGILE SYSTEM. It is a reusable starting
-point: `features/categories` and `features/items` are reference modules, not product
-features to keep — copy their shape when you add a real one and delete them when the
-template graduates into an actual project.
+point: `features/system-configuration` is the reference slice (the template's sample
+modules were removed) — copy its shape when you add a real feature.
 
 ## Prerequisites
 
@@ -130,17 +129,11 @@ guard, not the variable name. Keep these in `.env.development.local` (gitignored
 `MOCK_TOKEN` (`src/mocks/fixtures.ts`) normally carries all eight permission strings,
 which means the client's permission-*denial* code never runs in a mocked session. Set
 `VITE_MOCK_ROLE=readonly` (in `.env.development.local` or `.env`) to seed the reduced
-fixture token instead — it carries `category.view` only:
-
-- `/categories` renders, with its New / edit / deactivate controls hidden — `<Can>`'s
-  fallback branch (`src/shared/components/common/Can.tsx`).
-- `/items` renders "You do not have permission to view this page." instead of the page —
-  `PermissionGuard`'s message branch (`src/app/routes/PermissionGuard.tsx`).
-- `POST /api/categories` answers 403 with the server's envelope
-  (`{ isSuccess: false, message: "Missing permission 'category.create'." }`), so the
-  403 path is reachable from the devtools console even though no button offers it. Add
-  `"item.view"` to `MOCK_ROLE_PERMISSIONS.readonly` if you would rather have both pages
-  render read-only.
+fixture token instead — it carries `systemsettings.view` only, so
+`/system-configuration` renders with its New / edit / deactivate controls hidden —
+`<Can>`'s fallback branch (`src/shared/components/common/Can.tsx`). Drop that permission
+from `MOCK_ROLE_PERMISSIONS.readonly` to see `PermissionGuard`'s message branch
+(`src/app/routes/PermissionGuard.tsx`) instead.
 
 Changing `VITE_MOCK_ROLE` takes effect on the next reload: `main.tsx` replaces a stored
 fixture token whose permissions no longer match the selected role, and leaves any
@@ -168,8 +161,8 @@ openapi-typescript https://localhost:7013/swagger/v1/swagger.json -o src/shared/
 
 This requires the .NET API running with a reachable database — the OpenAPI document is
 generated at runtime from the live controllers, not from a static file. Until you run
-it, `src/shared/types/api.types.ts` and both feature `types.ts` files
-(`src/features/categories/types.ts`, `src/features/items/types.ts`) are **hand-written
+it, `src/shared/types/api.types.ts` and the feature `types.ts` file
+(`src/features/system-configuration/types.ts`) are **hand-written
 to match the server's DTOs exactly** — each carries a header comment saying so. Treat
 any disagreement between a hand-written type and the generated output as a bug in the
 hand-written file, not the other way around.
@@ -183,8 +176,7 @@ src/
     providers/      AppProviders, AuthProvider, MenuProvider, QueryProvider
     routes/         AuthGuard, PermissionGuard, router, routes.config
   features/
-    categories/     reference module — client-side list
-    items/          reference module — server-side DataTable
+    system-configuration/  reference slice — three server-side DataTables as tabs
   mocks/            MSW handlers and fixtures (dev-only)
   shared/
     api/            httpClient (the response-unwrapping interceptor), crudFactory, queryFactory
@@ -199,7 +191,7 @@ src/
 
 ## Adding a module
 
-Don't copy `src/features/categories/` or `src/features/items/` by hand — run the
+Don't copy `src/features/system-configuration/` by hand — run the
 generator from the repository root instead:
 
 ```
@@ -219,7 +211,7 @@ matching backend files and one SQL script, and patches the router:
 4. **`schema.ts`** — a `yup` schema mirroring the server's FluentValidation rules, for
    immediate feedback only (the server validates regardless).
 5. **`components/columns.tsx`** — the table's `ColumnDef` list, including the
-   Active/Inactive badge that makes a soft delete visible (both reference modules have
+   Active/Inactive badge that makes a soft delete visible (the System Configuration tables have
    one; a module without it looks like deactivating does nothing).
 6. **`components/<Entity>FormDialog.tsx`** — the create/edit dialog, built from
    `<FormDialog>` and the field components in `shared/components/common/fields/`, with
@@ -229,15 +221,15 @@ matching backend files and one SQL script, and patches the router:
    logic belongs in `components/` or a hook, not the page.
 
 Pass `--table` instead of the default shape for server-side paging/sorting/search —
-what `src/features/items/` does, with `useDataTable` and a `sortKeyFor` map from
+what `src/features/system-configuration/` does, with `useDataTable` and a `sortKeyFor` map from
 column id to the server's `SortableColumns` entries — rather than a client-side
-filter over the full list, what `src/features/categories/` does.
+filter over the full list, which is the default shape.
 
 See `docs/ADDING-A-MODULE.md` at the repository root for the full walkthrough — what
 the generator does not do (run the SQL, get permissions issued, register anything in
 DI), and how to add a field beyond the generated `Name`/`Description`/`IsActive`. See
-`docs/CONVENTIONS.md`'s "Client conventions" section for the rules both reference
-modules follow and why.
+`docs/CONVENTIONS.md`'s "Client conventions" section for the rules the reference
+slice follows and why.
 
 ## shadcn/ui components
 
@@ -297,7 +289,7 @@ removing something the next module was meant to find already there.
   returned but unused: `DataTable` currently renders a fixed page size. It is the hook's
   API surface, not the reference module's.
 - **`usePermission`'s `hasAny`** (`src/shared/hooks/usePermission.ts`) is likewise
-  exported but uncalled — both reference modules gate on exactly one permission at a
+  exported but uncalled — the reference slice gates each action on exactly one permission at a
   time. A screen reachable by either of two permissions is the case it exists for.
 - **`card.tsx`, `checkbox.tsx`, `dropdown-menu.tsx`** under
   `src/shared/components/ui/` — see "The generated set is a starter palette" above.

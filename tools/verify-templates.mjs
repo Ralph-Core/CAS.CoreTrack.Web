@@ -7,10 +7,9 @@
  *
  * What this guarantees, and what it does not:
  *
- *   A byte-exact diff of a generated module against the real Categories/Items
- *   modules is not achievable, and this script does not attempt one - those
- *   modules legitimately carry domain specifics a generic template must not
- *   have. What it does guarantee is the drift that actually matters: if
+ *   A byte-exact diff of a generated module against a real module (e.g. the System
+ *   Configuration slice) is not achievable, and this script does not attempt one - real
+ *   modules legitimately carry domain specifics a generic template must not have. What it does guarantee is the drift that actually matters: if
  *   someone changes createCrudApi's signature, renames IQueryExecutor, or
  *   alters DataTableOptions, a module generated from today's templates stops
  *   compiling, and this check fails loudly instead of that discovery
@@ -46,9 +45,7 @@ function runNpm(args, cwd) {
   return execSync(["npm", ...args].join(" "), { cwd, encoding: "utf8", stdio: "pipe" });
 }
 
-// A probe name that cannot collide with a real or plausible module, and is
-// not one of the reserved reference modules (Category, Item) that
-// remove-module.mjs refuses to delete by name.
+// A probe name that cannot collide with a real or plausible module.
 //
 // naming.mjs is the single source of truth for every derived form of this
 // name - no other script may derive names by hand, generate-module.mjs and

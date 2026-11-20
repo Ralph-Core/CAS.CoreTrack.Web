@@ -17,7 +17,7 @@ function titleFrom(segment: string): string {
 }
 
 /**
- * Builds one crumb per path segment, so /items/42 yields Dashboard / Items / 42.
+ * Builds one crumb per path segment, so /system-configuration/42 yields Dashboard / System Configuration / 42.
  * Every crumb but the last links to its own prefix.
  */
 function crumbsFor(pathname: string): { href: string; label: string }[] {

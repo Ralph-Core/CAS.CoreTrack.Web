@@ -73,22 +73,6 @@ try {
   fail(error.message);
 }
 
-// Category and Item are the template's hand-authored reference modules - every
-// template file under tools/templates was derived from them, and they live at
-// exactly the paths this script's naming convention would target. Matched on
-// the derived Entity (not the raw argument or the plural), so --plural cannot
-// be used to route around the check: deriveNames always sets Entity to the
-// literal singular input, regardless of any --plural override.
-const RESERVED_ENTITIES = ["Category", "Item"];
-if (RESERVED_ENTITIES.includes(names.Entity)) {
-  fail(
-    `"${names.Entity}" is one of the template's reference modules ` +
-      `(${RESERVED_ENTITIES.join(", ")}) and cannot be removed by this script.\n` +
-      `  The generator and every template file were derived from these two modules.\n` +
-      `  If you genuinely need to remove it, delete its files by hand.`,
-  );
-}
-
 // ---------- targets: must match generate-module.mjs's write list path-for-path ----------
 //
 // generate-module.mjs writes 14 files:

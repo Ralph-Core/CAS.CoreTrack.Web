@@ -471,7 +471,7 @@ public sealed class PreviewTests : IDisposable
 	{
 		// Endpoint metadata other than the marker (route, permission, HttpPost...) never opens a write.
 		var sent = await SendAsync(AdminUser, method, [Agent], null,
-			new HasPermissionAttribute("category.view"), new Microsoft.AspNetCore.Mvc.HttpPostAttribute("table"));
+			new HasPermissionAttribute("systemsettings.view"), new Microsoft.AspNetCore.Mvc.HttpPostAttribute("table"));
 
 		Assert.False(sent.ActionRan);
 		Assert.Equal(StatusCodes.Status409Conflict, sent.Status);

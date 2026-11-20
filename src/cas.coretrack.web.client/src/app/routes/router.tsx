@@ -6,8 +6,6 @@ import UnauthorizedPage from "@app/pages/UnauthorizedPage";
 import { AuthGuard } from "@app/routes/AuthGuard";
 import { PermissionGuard } from "@app/routes/PermissionGuard";
 import { ROUTES } from "@app/routes/routes.config";
-import CategoriesPage from "@features/categories/pages/CategoriesPage";
-import ItemsPage from "@features/items/pages/ItemsPage";
 import SystemConfigurationPage from "@features/system-configuration/pages/SystemConfigurationPage";
 
 export const router = createBrowserRouter(
@@ -29,14 +27,6 @@ export const router = createBrowserRouter(
             {
               path: ROUTES.executive,
               element: <ComingSoonPage title="Executive view" description="Executive view — coming soon." />,
-            },
-            {
-              element: <PermissionGuard permission="category.view" />,
-              children: [{ path: ROUTES.categories, element: <CategoriesPage /> }],
-            },
-            {
-              element: <PermissionGuard permission="item.view" />,
-              children: [{ path: ROUTES.items, element: <ItemsPage /> }],
             },
             {
               element: <PermissionGuard permission="systemsettings.view" />,

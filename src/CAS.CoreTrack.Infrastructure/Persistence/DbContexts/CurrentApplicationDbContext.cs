@@ -9,9 +9,7 @@ namespace CAS.CoreTrack.Infrastructure.Persistence.DbContexts;
 public class CurrentApplicationDbContext(DbContextOptions<CurrentApplicationDbContext> options)
 	: DbContext(options)
 {
-	// Template sample module (removed in Task 12) and template tables.
-	public DbSet<Category> Categories => Set<Category>();
-	public DbSet<Item> Items => Set<Item>();
+	// Template tables.
 	public DbSet<SystemSetting> SystemSettings => Set<SystemSetting>();
 	public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
 	public DbSet<VwCombinedUserInformation> VwCombinedUserInformations => Set<VwCombinedUserInformation>();

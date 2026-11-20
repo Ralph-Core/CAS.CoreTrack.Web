@@ -1,7 +1,9 @@
 # Conventions
 
-These are the rules this template's code follows, taken from the `Categories` and
-`Items` reference modules in `src/CAS.CoreTrack.Application/Features/`. A later
+These are the rules this template's code follows, taken from the System
+Configuration slice (`SystemMenus`, `UserAccesses`, `UserAccessTypes` in
+`src/CAS.CoreTrack.Application/Features/`), the reference slice now that the template's sample
+modules are gone (design D7). A later
 plan's code generator is written against this document — the rules stated here become
 the rules every generated module follows. Each rule is stated with the reason it
 exists, because a rule without its reason is the first thing the next developer
@@ -20,7 +22,7 @@ only a trace-id reference to the caller — never the exception's own message.
 
 ## Services return `ApiResponse` / `ApiResponse<T>`; controllers never build envelopes
 
-Every method on `ICategoryService` / `IItemService` returns `ApiResponse` or
+Every method on `ISystemMenuService` / `IUserAccessTypeService` / `IUserAccessService` returns `ApiResponse` or
 `ApiResponse<T>` (see `Common/Models/ApiResponse.cs`), built with `ApiResponses.Ok(...)`.
 Controller actions just `return Ok(await service.XAsync(...))`. If controllers built
 their own envelopes, two endpoints could disagree on the shape of "success", and the
@@ -45,7 +47,7 @@ clock and the same timezone. `CreatedAt`/`CreatedBy`/`UpdatedAt`/`UpdatedBy` are
 assigned by a service — `AuditableEntityInterceptor`
 (`src/CAS.CoreTrack.Infrastructure/Persistence/Interceptors/AuditableEntityInterceptor.cs`)
 stamps every tracked `IAuditableRecord` (INT user ids) in `SavingChanges`/`SavingChangesAsync`, and throws a `ConflictException` when a NOT NULL `CreatedBy` has no signed-in user. Look at
-`CategoryService.CreateAsync`: it never sets `CreatedAt`, yet the row it returns has one.
+`SystemMenuService.CreateAsync` (`Features/SystemMenus/SystemMenuService.cs`): it never sets `CreatedAt`, yet the row it returns has one.
 If a service stamped these fields itself, an update path that forgets to touch
 `UpdatedAt` would silently keep a stale value — the interceptor makes that omission
 impossible because it runs on every save, not on every code path a developer remembered
@@ -57,8 +59,8 @@ to write.
 `IGenericRepository<T>` backed by `GenericRepository<T>`
 (`src/CAS.CoreTrack.Infrastructure/Persistence/Repositories/GenericRepository.cs`),
 with `GetByIdAsync`, `GetAllAsync`, `FindAsync`, `ExistsAsync`, `Query()`, `AddAsync`,
-`Update`, `Remove`. Both `CategoryService` and `ItemService` use only this surface for
-`Category` and `Item` — neither has a dedicated repository class. Writing a new
+`Update`, `Remove`. `SystemMenuService`, `UserAccessTypeService` and `UserAccessService` use only this surface
+for `SystemMenu`, `UserAccessType` and `UserAccess` — none has a dedicated repository class. Writing a new
 `IFooRepository`/`FooRepository` pair for every entity is exactly the kind of
 boilerplate a template exists to eliminate, and it multiplies the number of places a
 future bug can hide. Add a typed repository — the way `IUserAccessRepository` /
@@ -84,8 +86,8 @@ exclusively.
 
 `DataTableRequest` (`Common/Models/DataTable.cs`) is client-supplied and every value on
 it is untrusted; `DataTableOptions.SortableColumns`/`SearchableColumns` is server-owned
-and defined once per service — see `ItemService.TableOptions`
-(`Features/Items/ItemService.cs`). `QueryableExtensions.ApplySort`/`ApplySearch`
+and defined once per service — see `SystemMenuService.TableOptions`
+(`Features/SystemMenus/SystemMenuService.cs`). `QueryableExtensions.ApplySort`/`ApplySearch`
 (`Common/Extensions/QueryableExtensions.cs`) build `System.Linq.Dynamic.Core`
 expressions from these column names. If a column name reached Dynamic LINQ straight
 from the request body, a client could supply an arbitrary expression
@@ -111,14 +113,15 @@ verify a searchable column's CLR type is `string` before adding it.
 
 ## Permissions are `<module>.<action>`; the same string appears in two places
 
-`[HasPermission("category.view")]` on the controller action
+`[HasPermission("systemsettings.view")]` on the controller action
 (`src/CAS.CoreTrack.Web.Server/Authorization/HasPermissionAttribute.cs`,
-used in `Controllers/CategoriesController.cs` and `Controllers/ItemsController.cs`) and
-the client's `<Can permission="category.view">` gate use the exact same string — those
+used in `Controllers/SystemMenusController.cs`, `Controllers/UserAccessController.cs` and
+`Controllers/UserAccessTypesController.cs`) and
+the client's `<Can permission="systemsettings.create">` gate use the exact same string — those
 two, and nowhere else. `HasPermission` throws `ForbiddenException` when
 `ICurrentUser.HasPermission` returns false, which the exception middleware turns into
-403. If the two spellings drifted — say `category.view` on the server and
-`categories.view` on the client — the UI element would render (the client's own copy of
+403. If the two spellings drifted — say `systemsettings.view` on the server and
+`systemsetting.view` on the client — the UI element would render (the client's own copy of
 the permission list would say it can) but every call it makes would 403, which is a much
 harder bug to notice than an element that simply does not render.
 
@@ -135,22 +138,21 @@ in `app.Permissions` plus a grant (the seeded catalog is in
 
 ## Create and update return the DTO by re-reading through the projection only when it carries a joined field
 
-`ItemService.CreateAsync`/`UpdateAsync` return `await ReadAsync(id, ct)`, a second
-round trip through `ProjectToType<ItemDto>()`; `CategoryService.CreateAsync`/`UpdateAsync`
-return `category.Adapt<CategoryDto>()` from the tracked entity, with no extra query.
-The difference is not style. `ItemDto` carries `CategoryName`, which lives on the joined
-`categories` row, and `Adapt` can only copy what the tracked `Item` already holds — the
-navigation property was never loaded, so `Adapt` would return an item whose
-`categoryName` is null on every create and update. `CategoryDto` carries nothing from
-another table, so the re-read would buy nothing but a second query. Rule: **re-read
+`SystemMenuService.CreateAsync`/`UpdateAsync` return `await GetByIdAsync(id, ct)`, a second
+round trip through the `ProjectedQuery()` projection. `SystemMenuDto` carries `ParentMenuName`
+(a joined value) and the granted access types (rows of another table), and `Adapt` can only
+copy what the tracked `SystemMenu` already holds — those were never loaded, so `Adapt` would
+return a menu whose `parentMenuName` and access types are empty on every create and update.
+A DTO carrying nothing from another table could `Adapt` the tracked entity and skip the
+second query. Rule: **re-read
 through the projection when the DTO carries a field from a joined table; `Adapt` the
 tracked entity otherwise.**
 
 ## List endpoints return every row; dropdown endpoints return active rows only
 
-`CategoryService.GetAllAsync` has no `IsActive` filter and
-`CategoryService.GetDropDownAsync` has `.Where(c => c.IsActive)`; `ItemService`'s table
-query is likewise unfiltered. This is deliberate on both sides. A list (or DataTable)
+`SystemMenuService.GetAllAsync` has no `IsActive` filter and
+`SystemMenuService.GetDropDownAsync` has `.Where(m => m.IsActive)`; its table query is
+likewise unfiltered. This is deliberate on both sides. A list (or DataTable)
 endpoint feeds an admin screen, and an administrator who cannot see a soft-deleted row
 cannot reactivate it — the row would be invisible and permanent. A dropdown feeds a
 picker for a record being created *now*, and offering a deactivated parent there produces
@@ -159,16 +161,17 @@ return all rows including deactivated ones; dropdown endpoints return active row
 
 ## Soft delete deactivates, and uniqueness is scoped to active rows
 
-`DeleteAsync` on both reference services sets `IsActive = false` and issues no `DELETE`
+`DeleteAsync` on the System Configuration services (e.g. `SystemMenuService.DeleteAsync`) sets `IsActive = false` and issues no `DELETE`
 — rows are referenced by other tables and by history, so removing one rewrites the past.
 The consequence is that a deactivated row keeps its name, which is why every uniqueness
 guard and every unique index must be scoped to active rows as well:
-`CategoryService.CreateAsync`/`UpdateAsync` check
-`c.Name == request.Name && c.IsActive`, and `UX_categories_name` is created
-`WHERE is_active = 1` in both `db/seed/002_reference_module.sql` and
-`CategoryConfiguration.cs` (`.HasFilter("[is_active] = 1")`). Scope only one of the two
+`UserAccessTypeService` checks
+`t.AccessTypeName == name && t.IsActive && t.UserAccessTypeId != exceptId`, and a unique index
+backing such a guard must carry the same `IsActive = 1` filter in both
+`references/database/Sql/App_Schema.sql` and the entity's configuration (`.HasFilter(...)`).
+Note `UQ_UserAccessTypes_AccessTypeCode` is deliberately unfiltered, so a code is never reusable. Scope only one of the two
 and the halves disagree: an unfiltered index turns a re-created name into a 500 from
-SQL Server, and an unfiltered guard turns it into a 409 for a category the user cannot
+SQL Server, and an unfiltered guard turns it into a 409 for a row the user cannot
 see. Rule: **deactivate with `IsActive = false`; scope uniqueness guards *and* unique
 indexes to active rows so a deactivated name can be reused.** Do not "reactivate the
 existing row" instead — resurrecting a soft-deleted record with new field values hides
@@ -176,12 +179,13 @@ the history the soft delete existed to keep.
 
 ## A create or update naming a missing or inactive foreign key answers 409, not 400
 
-`ItemService.EnsureCategoryExistsAsync` throws `ConflictException` — 409 — when
-`categoryId` matches no active `categories` row, and the FluentValidation rules in
-`ItemValidators.cs` never touch it. The split is by *what went wrong*, not by
-convenience: FluentValidation owns malformed input (a missing name, a negative price)
-and answers 400, because the request itself is unusable. A well-formed request naming a
-category that does not exist or has been deactivated is a conflict with the current
+`SystemMenuService.EnsureAccessTypesActiveAsync` and `EnsureParentIsActiveAsync` throw
+`ConflictException` — 409 — when a requested access type or parent menu matches no active
+row, and the FluentValidation rules in `Features/SystemMenus/SystemMenuValidators.cs` never
+touch it. The split is by *what went wrong*, not by
+convenience: FluentValidation owns malformed input (a missing name, an over-long path)
+and answers 400, because the request itself is unusable. A well-formed request naming an
+access type that does not exist or has been deactivated is a conflict with the current
 state of the referenced set — the same request would have succeeded yesterday and may
 succeed again tomorrow — which is what 409 means. Rule: **referential guards throw
 `ConflictException`; validators never query the database.**
@@ -201,10 +205,10 @@ exists — if a module needs an audit trail, it must write one.
 
 ## Table and column names are snake_case and set only in `IEntityTypeConfiguration<T>`
 
-Every table, e.g. `builder.ToTable("categories")`, and every column, e.g.
-`builder.Property(e => e.Name).HasColumnName("name")`
-(`src/CAS.CoreTrack.Infrastructure/Persistence/Configurations/CurrentApplication/Tables/CategoryConfiguration.cs`,
-`ItemConfiguration.cs`), is named in its own `IEntityTypeConfiguration<T>` class, never
+Every table, e.g. `builder.ToTable("UserAccessTypes", "app")`, and every column, e.g.
+`builder.Property(e => e.AccessTypeName).HasColumnName("AccessTypeName")`
+(`src/CAS.CoreTrack.Infrastructure/Persistence/Configurations/CurrentApplication/Tables/App/UserAccessTypeConfiguration.cs`,
+`SystemMenuConfiguration.cs`), is named in its own `IEntityTypeConfiguration<T>` class, never
 inferred from the C# property name and never overridden with a `[Column]` /
 `[Table]` data annotation on the entity itself. Entities in
 `src/CAS.CoreTrack.Domain/Entities/` stay Pascal-case C# with zero persistence
@@ -254,7 +258,7 @@ See `docs/SECURITY-NOTES.md` for the open findings and
 ## Generated modules
 
 `node tools/generate-module.mjs <Entity>` is the default way to add a module — not a
-convenience alongside hand-copying `Categories`/`Items`, but the intended path. It
+convenience alongside hand-copying the System Configuration slice, but the intended path. It
 writes files derived from `tools/templates/`, which is the source of truth for a
 module's shape: every rule stated in this document, on both the backend and the
 client, is encoded there as a template, not just as prose here.
@@ -278,8 +282,8 @@ fields are added in by hand, and why that order.
 
 ## Client conventions
 
-These rules govern `src/cas.coretrack.web.client/`, taken from the `categories`
-and `items` reference modules in `src/features/`. As with the backend rules above, a
+These rules govern `src/cas.coretrack.web.client/`, taken from the
+`system-configuration` feature in `src/cas.coretrack.web.client/src/features/`. As with the backend rules above, a
 later plan's code generator is written against this section — the rules stated here
 become the rules every generated client module follows.
 
@@ -290,7 +294,7 @@ become the rules every generated client module follows.
 `createCrudQueries` (`src/shared/api/queryFactory.ts`) wraps that surface in TanStack
 Query hooks whose mutations already invalidate the resource's whole key space on
 success. A feature's `api.ts` and `queries.ts` are each one function call — see
-`src/features/categories/api.ts` and `queries.ts`. A hand-written `axios` call in a
+`src/features/system-configuration/api.ts` and `queries.ts`. A hand-written `axios` call in a
 feature bypasses that invalidation wiring: a create would resolve successfully but
 leave the on-screen list stale, because nothing told TanStack Query the cached list
 query is now out of date.
@@ -306,18 +310,19 @@ it, instead of the one interceptor.
 
 ### A list page is composition, not logic
 
-`CategoriesPage.tsx` and `ItemsPage.tsx` are each `PageHeader` + `DataTable` + a form
+A generated `<Entity>Page.tsx` is `PageHeader` + `DataTable` + a form
 dialog + `ConfirmDialog`, wired together with a couple of `useState`/`useDisclosure`
-calls — nothing else. Both are held to a target of **100 lines or fewer**
-(`wc -l src/features/categories/pages/CategoriesPage.tsx` /
-`.../items/pages/ItemsPage.tsx`). Logic that would push a page past that — a derived
+calls — nothing else — and is held to a target of **100 lines or fewer**. The one
+hand-built slice, `src/features/system-configuration/pages/SystemConfigurationPage.tsx`,
+composes three such tables as tabs and is longer (about 240 lines) for that reason; the
+target still applies to a single-table page. Logic that would push a page past that — a derived
 filter, a multi-step confirmation, anything beyond wiring — belongs in the feature's
 `components/` or a hook, not inline in the page. A page that accretes logic stops being
 the thing a developer can read top-to-bottom to understand what the screen does.
 
 ### Permission strings are duplicated deliberately
 
-`[HasPermission("category.view")]` on the server and `<Can permission="category.view">`
+`[HasPermission("systemsettings.view")]` on the server and `<Can permission="systemsettings.view">`
 / `PermissionGuard` on the client spell the identical string, in exactly two places —
 see this file's backend section, "Permissions are `<module>.<action>`". They must never
 drift: `<Can>` decides whether an element renders using the permission list the server
@@ -329,26 +334,26 @@ button is wired to a permission at all.
 
 ### Server-side tables pass `sortKeyFor`
 
-`ItemsPage.tsx` passes `<DataTable sortKeyFor={(columnId) => ITEM_SORT_KEYS[columnId]}
+`SystemConfigurationPage.tsx` passes `<DataTable sortKeyFor={(columnId) => SYSTEM_MENU_SORT_KEYS[columnId]}
 .../>`, mapping each table column id to the server's `SortableColumns` entry
-(`ITEM_SORT_KEYS` in `src/features/items/components/columns.tsx`). A column absent from
+(`SYSTEM_MENU_SORT_KEYS` in `src/features/system-configuration/components/columns.tsx`). A column absent from
 that map is unsortable by design: `QueryableExtensions.ApplySort` on the server rejects
 any `sortColumn` not in its own `SortableColumns` list and falls back to
 `DefaultSortColumn` silently (see this file's "DataTable sortable and searchable column
 names" rule) — so a client that let a user click a column not in the map would produce
-a sort request that quietly does nothing, with no error to explain why. `CategoriesPage`
+a sort request that quietly does nothing, with no error to explain why. A default-shape generated page
 skips `sortKeyFor` because it fetches the full list client-side and never sends a sort
 request to the server at all.
 
 ### Client validation mirrors the server's validators and is never trusted
 
-`categorySchema` / `itemSchema` (`src/features/*/schema.ts`) are `yup` schemas that
-restate the same rules as `CreateCategoryRequestValidator` /
-`CreateItemRequestValidator` on the server — same required fields, same length limits,
+`systemMenuSchema` / `userAccessTypeSchema` (`src/features/system-configuration/schema.ts`)
+are `yup` schemas that restate the same rules as `CreateSystemMenuRequestValidator` /
+`CreateUserAccessTypeRequestValidator` on the server — same required fields, same length limits,
 same numeric bounds. The server validates every request regardless of what the client
 checked; `yup` exists only to give a user immediate feedback without a round trip. When
 the server rejects a request anyway (a 400 with field-keyed errors, or a race the
-client-side check could not see), both dialogs hand the error to `applyServerErrors`
+client-side check could not see), the dialogs hand the error to `applyServerErrors`
 (`src/shared/lib/applyServerErrors.ts`), which maps each server error back onto the
 matching form field via `form.setError` and toasts anything that does not map to a
 field the form has. That helper is shared rather than copied per feature for the same
@@ -359,8 +364,8 @@ Never treat a passing client-side schema as a reason to skip handling that 400 p
 
 ### The soft-delete indicator is part of a module, not a decoration
 
-Both reference modules' `columns.tsx` carry an `isActive` Active/Inactive badge, and
-both `ConfirmDialog`s say the row will be *deactivated and hidden from pickers* rather
+`system-configuration/components/columns.tsx` carries an `isActive` Active/Inactive badge
+(`statusColumn`), and the `ConfirmDialog`s say the row will be *deactivated and hidden from pickers* rather
 than that it disappears. This follows directly from the backend rules above: soft delete
 sets `IsActive = false` and list endpoints return every row, so after a "delete" the row
 is still there. Without the badge the operation looks like a no-op and the user clicks
@@ -379,23 +384,16 @@ never the real contract; only `docs/RUNTIME-ACCEPTANCE.md`'s "Client" section, r
 against the real .NET API, verifies the contract itself.
 
 `VITE_MOCK_ROLE=readonly` swaps the seeded fixture token for one carrying
-`category.view` only, so `<Can>`'s fallback and `PermissionGuard`'s message branch
+`systemsettings.view` only, so `<Can>`'s fallback and `PermissionGuard`'s message branch
 actually render under mocks; see the client README's "Mock permission roles".
 
 **Where the mocks are more permissive than the server.** `src/mocks/handlers.ts` gets
 every *shape* right — the `ApiResponse` envelope, the `DataTableResponse` counts, the
 field-keyed 400 — but three error branches the server does enforce are unreachable
-under it, so a mocked run cannot prove the client handles them:
-
-- **Category update does not check for a duplicate name.** `CategoryService.UpdateAsync`
-  409s when another *active* row already has the name; the mock accepts it.
-- **Item update does not require an active category.** `ItemService.UpdateAsync` runs
-  `EnsureCategoryExistsAsync` on update as well as create and 409s; the mock's `PUT
-  /api/items/:id` looks the category up without an `IsActive` filter and never rejects.
-- **Category delete never 404s.** The mock maps over its array, so deleting an id that
-  does not exist succeeds silently; the server throws `NotFoundException`.
-
-The create paths for both resources *do* mock their 409s, so the conflict shape itself
-is exercised. Do not read the gaps above as "the mocks are wrong" — read them as the
-reason `RUNTIME-ACCEPTANCE.md`'s client section exists, and do not assume mock parity is
+under it, so a mocked run cannot prove the client handles them. Since the template's
+sample modules were removed, `src/mocks/handlers.ts` mocks only the authentication and
+saved-signature endpoints, so System Configuration under mocks has no API behind it at all and
+these branches (e.g. the 409s `SystemMenuService` throws for an inactive parent or access type,
+and its 404s) are exercised only against the real server. Do not read the gap as "the mocks
+are wrong" — read it as the reason `RUNTIME-ACCEPTANCE.md`'s client section exists, and do not assume mock parity is
 total when adding a branch that depends on one of them.
