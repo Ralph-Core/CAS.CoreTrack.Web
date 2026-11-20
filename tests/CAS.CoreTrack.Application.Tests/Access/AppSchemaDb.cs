@@ -92,6 +92,9 @@ public sealed class AppSchemaDb : IDisposable
 	/// <summary>Every log entry written through the container's loggers.</summary>
 	public CapturingLoggerProvider Logs { get; } = new();
 
+	/// <summary>The open SQLite connection (main + attached app database), for hosts that bring their own DbContext registration.</summary>
+	public SqliteConnection Connection => _connection;
+
 	/// <summary>
 	/// One HTTP request signed in as <paramref name="userId"/> (null = no user_id claim), with the
 	/// given method and, when <paramref name="preview"/> is not null, an <c>X-CoreTrack-Preview</c>

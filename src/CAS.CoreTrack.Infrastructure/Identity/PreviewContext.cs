@@ -1,4 +1,3 @@
-using System.Text;
 using CAS.CoreTrack.Application.Common.Access;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
@@ -19,9 +18,6 @@ namespace CAS.CoreTrack.Infrastructure.Identity;
 public sealed class PreviewContext(IHttpContextAccessor accessor, ILogger<PreviewContext> logger)
 {
 	public const string HeaderName = "X-CoreTrack-Preview";
-
-	/// <summary>How much of an unrecognised value is ever written to a log.</summary>
-	internal const int LoggedValueCap = 32;
 
 	/// <summary>
 	/// The preview code to act as, or null. Honoured only when <paramref name="realCodes"/>
@@ -54,22 +50,9 @@ public sealed class PreviewContext(IHttpContextAccessor accessor, ILogger<Previe
 			return value;
 		}
 
-		var raw = string.Join(",", values.ToArray());
-		logger.LogInformation("Ignored {Header}: unrecognised value '{Value}' (length {Length}).",
-			HeaderName, Sanitise(raw), raw.Length);
+		// Only the length: nothing the caller sent is echoed into the log.
+		logger.LogInformation("Ignored {Header}: unrecognised value (length {Length}, {Count} value(s)).",
+			HeaderName, values.Sum(v => v?.Length ?? 0), values.Count);
 		return null;
-	}
-
-	/// <summary>Letters, digits, '_' and '-' only, at most <see cref="LoggedValueCap"/> of them:
-	/// enough to diagnose a client typo, never enough to forge a log line or dump a payload.</summary>
-	private static string Sanitise(string raw)
-	{
-		var safe = new StringBuilder(LoggedValueCap + 1);
-		foreach (var c in raw)
-		{
-			if (safe.Length == LoggedValueCap) return safe.Append('…').ToString();
-			safe.Append(char.IsAsciiLetterOrDigit(c) || c is '_' or '-' ? c : '?');
-		}
-		return safe.ToString();
 	}
 }

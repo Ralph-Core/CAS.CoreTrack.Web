@@ -13,7 +13,13 @@ public interface IUserAccessRepository
 	/// among <paramref name="accessTypeCodes"/>; null when the login is not in the view.</summary>
 	Task<UserDto?> GetLoggedUserAsync(int userId, IReadOnlyCollection<string> accessTypeCodes, CancellationToken ct = default);
 
-	Task<List<UserSystemMenuDto>> GetUserMenusAsync(IReadOnlyCollection<string> accessTypeCodes, CancellationToken ct = default);
+	/// <summary>The menu tree granted to <paramref name="accessTypeCodes"/>. When
+	/// <paramref name="withinAccessTypeCodes"/> is not null (an Admin role preview's ceiling,
+	/// <see cref="ICurrentUser.GetPreviewCeilingAsync"/>), only menus ALSO granted to one of those types.</summary>
+	Task<List<UserSystemMenuDto>> GetUserMenusAsync(IReadOnlyCollection<string> accessTypeCodes,
+		IReadOnlyCollection<string>? withinAccessTypeCodes = null, CancellationToken ct = default);
 
-	Task<List<string>> GetUserMenuPathsAsync(IReadOnlyCollection<string> accessTypeCodes, CancellationToken ct = default);
+	/// <summary>The paths of <see cref="GetUserMenusAsync"/>'s menus, with the same narrowing.</summary>
+	Task<List<string>> GetUserMenuPathsAsync(IReadOnlyCollection<string> accessTypeCodes,
+		IReadOnlyCollection<string>? withinAccessTypeCodes = null, CancellationToken ct = default);
 }

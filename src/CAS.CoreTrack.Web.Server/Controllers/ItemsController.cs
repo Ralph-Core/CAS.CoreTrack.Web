@@ -9,6 +9,7 @@ namespace CAS.CoreTrack.Web.Server.Controllers;
 public class ItemsController(IItemService service) : ApiControllerBase
 {
 	[HttpPost("table")]
+	[ReadDuringPreview] // a read sent as POST: allowed during an Admin role preview
 	[HasPermission("item.view")]
 	public async Task<ActionResult<ApiResponse<DataTableResponse<ItemDto>>>> GetTable(
 		[FromBody] DataTableRequest request, [FromQuery] int? categoryId, CancellationToken ct) =>

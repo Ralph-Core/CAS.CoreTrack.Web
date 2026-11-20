@@ -33,4 +33,12 @@ public interface ICurrentUser
 	/// type's grants intersected with the real ones; this only reports it (payload, write block).
 	/// </summary>
 	ValueTask<AccessPreview> GetPreviewAsync(CancellationToken ct = default);
+
+	/// <summary>
+	/// The ceiling an Admin role preview may never exceed: during an honoured preview, the caller's
+	/// REAL access type codes; null when no preview is honoured. For NARROWING ONLY: intersect what
+	/// the effective codes yield with what these yield (menus do). Never grant, scope or authorise
+	/// from it; access decisions use <see cref="GetAccessTypeCodesAsync"/> and <see cref="GetPermissionsAsync"/>.
+	/// </summary>
+	ValueTask<IReadOnlyCollection<string>?> GetPreviewCeilingAsync(CancellationToken ct = default);
 }

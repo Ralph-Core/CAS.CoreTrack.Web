@@ -40,12 +40,12 @@ public sealed class UserAccessRepository(CurrentApplicationDbContext db) : IUser
 			: user with { UserAccessId = primary.UserAccessTypeId, AccessType = primary.AccessTypeName };
 	}
 
-	public async Task<List<UserSystemMenuDto>> GetUserMenusAsync(
-		IReadOnlyCollection<string> accessTypeCodes, CancellationToken ct = default)
+	public async Task<List<UserSystemMenuDto>> GetUserMenusAsync(IReadOnlyCollection<string> accessTypeCodes,
+		IReadOnlyCollection<string>? withinAccessTypeCodes = null, CancellationToken ct = default)
 	{
 		if (accessTypeCodes.Count == 0) return [];
 
-		var flat = await GrantedMenus(accessTypeCodes)
+		var flat = await GrantedMenus(accessTypeCodes, withinAccessTypeCodes)
 			.OrderBy(m => m.DisplayOrder ?? int.MaxValue).ThenBy(m => m.MenuName)
 			.Select(m => new UserSystemMenuDto
 			{
@@ -71,12 +71,13 @@ public sealed class UserAccessRepository(CurrentApplicationDbContext db) : IUser
 			.ToList();
 	}
 
-	public async Task<List<string>> GetUserMenuPathsAsync(
-		IReadOnlyCollection<string> accessTypeCodes, CancellationToken ct = default)
+	public async Task<List<string>> GetUserMenuPathsAsync(IReadOnlyCollection<string> accessTypeCodes,
+		IReadOnlyCollection<string>? withinAccessTypeCodes = null, CancellationToken ct = default)
 	{
 		if (accessTypeCodes.Count == 0) return [];
 
-		return await GrantedMenus(accessTypeCodes).Select(m => m.MenuPath).Distinct().ToListAsync(ct);
+		return await GrantedMenus(accessTypeCodes, withinAccessTypeCodes)
+			.Select(m => m.MenuPath).Distinct().ToListAsync(ct);
 	}
 
 	private IQueryable<UserAccessType> ActiveTypes(IReadOnlyCollection<string> accessTypeCodes) =>
@@ -89,15 +90,24 @@ public sealed class UserAccessRepository(CurrentApplicationDbContext db) : IUser
 	/// as the note's SELECT DISTINCT, without making SQL compare every menu column.
 	/// The UserAccess step of the note's query is done once, by ICurrentUser.
 	/// </summary>
-	private IQueryable<SystemMenu> GrantedMenus(IReadOnlyCollection<string> accessTypeCodes)
+	/// <remarks>With <paramref name="withinAccessTypeCodes"/> (an Admin role preview's real types), a
+	/// menu must also be granted to one of those: a preview never shows a menu its Admin lacks.</remarks>
+	private IQueryable<SystemMenu> GrantedMenus(IReadOnlyCollection<string> accessTypeCodes,
+		IReadOnlyCollection<string>? withinAccessTypeCodes)
 	{
-		var grantedMenuIds =
-			from type in ActiveTypes(accessTypeCodes)
-			join grant in db.UserAccessTypeMenus.AsNoTracking()
-				on type.UserAccessTypeId equals grant.UserAccessTypeId
-			where grant.IsActive
-			select grant.MenuId;
+		var grantedMenuIds = GrantedMenuIds(accessTypeCodes);
+		var menus = db.SystemMenus.AsNoTracking().Where(m => m.IsActive && grantedMenuIds.Contains(m.MenuId));
 
-		return db.SystemMenus.AsNoTracking().Where(m => m.IsActive && grantedMenuIds.Contains(m.MenuId));
+		if (withinAccessTypeCodes is null) return menus;
+
+		var ceilingMenuIds = GrantedMenuIds(withinAccessTypeCodes);
+		return menus.Where(m => ceilingMenuIds.Contains(m.MenuId));
 	}
+
+	private IQueryable<int> GrantedMenuIds(IReadOnlyCollection<string> accessTypeCodes) =>
+		from type in ActiveTypes(accessTypeCodes)
+		join grant in db.UserAccessTypeMenus.AsNoTracking()
+			on type.UserAccessTypeId equals grant.UserAccessTypeId
+		where grant.IsActive
+		select grant.MenuId;
 }

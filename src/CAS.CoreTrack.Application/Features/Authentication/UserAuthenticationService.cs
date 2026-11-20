@@ -45,8 +45,10 @@ public sealed class UserAuthenticationService(IUnitOfWork unitOfWork, ICurrentUs
 		_ = UserId;
 		var codes = await currentUser.GetAccessTypeCodesAsync(ct);
 		var preview = await currentUser.GetPreviewAsync(ct);
+		// During an Admin role preview: the preview type's menus within the Admin's own (never add).
+		var ceiling = await currentUser.GetPreviewCeilingAsync(ct);
 
-		return ApiResponses.Ok(new UserMenusDto(codes, await unitOfWork.UserAccess.GetUserMenusAsync(codes, ct),
+		return ApiResponses.Ok(new UserMenusDto(codes, await unitOfWork.UserAccess.GetUserMenusAsync(codes, ceiling, ct),
 			preview.Code, preview.CanPreview));
 	}
 
@@ -54,7 +56,8 @@ public sealed class UserAuthenticationService(IUnitOfWork unitOfWork, ICurrentUs
 	{
 		_ = UserId;
 		var codes = await currentUser.GetAccessTypeCodesAsync(ct);
+		var ceiling = await currentUser.GetPreviewCeilingAsync(ct);
 
-		return ApiResponses.Ok(await unitOfWork.UserAccess.GetUserMenuPathsAsync(codes, ct));
+		return ApiResponses.Ok(await unitOfWork.UserAccess.GetUserMenuPathsAsync(codes, ceiling, ct));
 	}
 }

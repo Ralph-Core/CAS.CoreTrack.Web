@@ -1,3 +1,5 @@
+using System.Collections.Frozen;
+
 namespace CAS.CoreTrack.Application.Common.Access;
 
 /// <summary>
@@ -15,8 +17,8 @@ public readonly record struct AccessPreview(string? Code, bool CanPreview)
 	public const string ReadOnlyMessage = "Preview is read-only";
 
 	/// <summary>The access types an Admin may preview as, exactly as the client sends them.</summary>
-	public static readonly IReadOnlySet<string> PreviewableCodes =
-		new HashSet<string>(StringComparer.Ordinal) { AccessTypeCodes.Agent, AccessTypeCodes.HrPersonnel };
+	public static readonly FrozenSet<string> PreviewableCodes =
+		FrozenSet.Create(StringComparer.Ordinal, AccessTypeCodes.Agent, AccessTypeCodes.HrPersonnel);
 
 	public bool IsActive => Code is not null;
 }

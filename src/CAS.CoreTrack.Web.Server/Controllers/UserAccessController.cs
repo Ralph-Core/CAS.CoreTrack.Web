@@ -9,6 +9,7 @@ namespace CAS.CoreTrack.Web.Server.Controllers;
 public class UserAccessController(IUserAccessService service) : ApiControllerBase
 {
 	[HttpPost("table")]
+	[ReadDuringPreview] // a read sent as POST: allowed during an Admin role preview
 	[HasPermission("systemsettings.view")]
 	public async Task<ActionResult<ApiResponse<DataTableResponse<UserAccessDto>>>> GetTable(
 		[FromBody] DataTableRequest request, CancellationToken ct) =>

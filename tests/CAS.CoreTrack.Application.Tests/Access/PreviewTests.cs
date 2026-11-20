@@ -6,6 +6,7 @@ using CAS.CoreTrack.Application.Common.Interfaces;
 using CAS.CoreTrack.Application.Common.Records;
 using CAS.CoreTrack.Application.Features.Authentication;
 using CAS.CoreTrack.Infrastructure.Identity;
+using CAS.CoreTrack.Web.Server.Authorization;
 using CAS.CoreTrack.Web.Server.Middleware;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -57,9 +58,12 @@ public sealed class PreviewTests : IDisposable
 		_db.Menu(3, "MyRecords", 3);
 		_db.Menu(4, "Reports", 4);
 		_db.Menu(5, "Team", 5);
+		_db.Menu(6, "AgentOnly", 6); // granted to AGENT only: the Admin's real menus lack it
 		foreach (var type in new[] { 1, 4, 7, 8 }) _db.GrantMenu(type, 1);
 		_db.GrantMenu(1, 2);
+		_db.GrantMenu(1, 3); // the Admin also has MyRecords
 		_db.GrantMenu(8, 3);
+		_db.GrantMenu(8, 6);
 		_db.GrantMenu(4, 4);
 		_db.GrantMenu(7, 5);
 
@@ -74,7 +78,7 @@ public sealed class PreviewTests : IDisposable
 
 	private sealed record Resolved(
 		IReadOnlyCollection<string> Codes, IReadOnlyCollection<string> Permissions, AccessPreview Preview,
-		UserDto User, UserMenusDto Menus);
+		UserDto User, UserMenusDto Menus, IReadOnlyCollection<string> Paths);
 
 	private async Task<Resolved> ResolveAsync(int userId, params string[] preview)
 	{
@@ -86,7 +90,8 @@ public sealed class PreviewTests : IDisposable
 			(await current.GetPermissionsAsync()).Order().ToList(),
 			await current.GetPreviewAsync(),
 			(await auth.VerifyTokenAsync()).Data!,
-			(await auth.GetMenusAsync()).Data!);
+			(await auth.GetMenusAsync()).Data!,
+			(await auth.GetMenuPathsAsync()).Data!.Order().ToList());
 	}
 
 	private static List<string> MenuNames(UserMenusDto menus) => menus.Menus.Select(m => m.MenuName).ToList();
@@ -125,7 +130,7 @@ public sealed class PreviewTests : IDisposable
 
 		Assert.Equal([AccessTypeCodes.Admin], resolved.Codes);
 		Assert.Equal(["coaching.create", "coaching.view", "hr.reports", "systemsettings.view"], resolved.Permissions);
-		Assert.Equal(["Dashboard", "Settings"], MenuNames(resolved.Menus));
+		Assert.Equal(["Dashboard", "Settings", "MyRecords"], MenuNames(resolved.Menus));
 		Assert.Equal(new AccessPreview(null, true), resolved.Preview);
 	}
 
@@ -159,6 +164,34 @@ public sealed class PreviewTests : IDisposable
 		Assert.Equal(["coaching.view"], resolved.Permissions);
 		Assert.Equal(["Dashboard", "MyRecords"], MenuNames(resolved.Menus));
 		Assert.Equal(new AccessPreview(Agent, true), resolved.Preview);
+	}
+
+	[Fact]
+	public async Task Preview_Menus_AreThePreviewTypesMenusWithinTheRealOnes()
+	{
+		var agent = await ResolveAsync(AdminUser, Agent);
+		// AGENT has Dashboard, MyRecords and AgentOnly; the Admin's real menus lack AgentOnly.
+		Assert.Equal(["Dashboard", "MyRecords"], MenuNames(agent.Menus));
+		Assert.Equal(["/dashboard", "/myrecords"], agent.Paths);
+
+		var hr = await ResolveAsync(AdminUser, Hr);
+		// HR has Dashboard and Reports; the Admin's real menus lack Reports.
+		Assert.Equal(["Dashboard"], MenuNames(hr.Menus));
+		Assert.Equal(["/dashboard"], hr.Paths);
+
+		// ...and never the Admin's own extras: Settings is the Admin's, not the preview type's.
+		Assert.DoesNotContain("/settings", agent.Paths);
+		Assert.DoesNotContain("/settings", hr.Paths);
+	}
+
+	[Fact]
+	public async Task Preview_Menus_WithoutAPreview_AreNotIntersected()
+	{
+		var lead = await ResolveAsync(LeadUser, Agent);
+		Assert.Equal(["/dashboard", "/team"], lead.Paths);
+
+		var admin = await ResolveAsync(AdminUser);
+		Assert.Equal(["/dashboard", "/myrecords", "/settings"], admin.Paths);
 	}
 
 	[Fact]
@@ -209,13 +242,13 @@ public sealed class PreviewTests : IDisposable
 	// ---- Admin as HR ------------------------------------------------------------------------
 
 	[Fact]
-	public async Task Preview_AdminAsHr_GetsHrGrants_AndHrMenus()
+	public async Task Preview_AdminAsHr_GetsHrGrants_AndHrMenusWithinReal()
 	{
 		var resolved = await ResolveAsync(AdminUser, Hr);
 
 		Assert.Equal([Hr], resolved.Codes);
 		Assert.Equal(["coaching.view", "hr.reports"], resolved.Permissions);
-		Assert.Equal(["Dashboard", "Reports"], MenuNames(resolved.Menus));
+		Assert.Equal(["Dashboard"], MenuNames(resolved.Menus));
 		Assert.Equal(new AccessPreview(Hr, true), resolved.Preview);
 	}
 
@@ -302,17 +335,20 @@ public sealed class PreviewTests : IDisposable
 		_db.Logs.Entries.Where(e => e.Category == typeof(PreviewContext).FullName).ToList();
 
 	[Fact]
-	public async Task Preview_UnknownValueFromAnAdmin_IsLoggedAtInformation_CappedAndSanitised()
+	public async Task Preview_UnknownValueFromAnAdmin_IsLoggedAtInformation_LengthOnly()
 	{
 		var hostile = "EVIL\r\nFAKE LOG LINE " + new string('x', 500);
 
 		await ResolveAsync(AdminUser, hostile);
 
 		var entry = Assert.Single(PreviewLogs(), e => e.Level == LogLevel.Information);
+		// Nothing of the value is echoed, only its length.
+		Assert.DoesNotContain("EVIL", entry.Message);
+		Assert.DoesNotContain("FAKE", entry.Message);
+		Assert.DoesNotContain("xx", entry.Message);
 		Assert.DoesNotContain("\n", entry.Message);
-		Assert.DoesNotContain("\r", entry.Message);
-		Assert.DoesNotContain(new string('x', 100), entry.Message);
-		Assert.True(entry.Message.Length < 200, entry.Message);
+		Assert.Contains(hostile.Length.ToString(), entry.Message);
+		Assert.True(entry.Message.Length < 120, entry.Message);
 		Assert.DoesNotContain(PreviewLogs(), e => e.Level > LogLevel.Information);
 	}
 
@@ -330,10 +366,12 @@ public sealed class PreviewTests : IDisposable
 	private sealed record Sent(bool ActionRan, int Status, string Body);
 
 	/// <summary>The real ExceptionHandlingMiddleware around the real PreviewReadOnlyMiddleware.</summary>
-	private async Task<Sent> SendAsync(int userId, string method, string[] preview, RequestDelegate? action = null)
+	private async Task<Sent> SendAsync(int userId, string method, string[] preview, RequestDelegate? action = null,
+		params object[] endpointMetadata)
 	{
 		await using var request = _db.Request(userId, method, preview);
 		var context = AppSchemaDb.HttpContextOf(request);
+		context.SetEndpoint(new Endpoint(null, new EndpointMetadataCollection(endpointMetadata), "test endpoint"));
 		var ran = false;
 		var terminal = action ?? (c => { c.Response.StatusCode = StatusCodes.Status200OK; return Task.CompletedTask; });
 
@@ -412,5 +450,45 @@ public sealed class PreviewTests : IDisposable
 
 		Assert.True(sent.ActionRan);
 		Assert.Equal(StatusCodes.Status200OK, sent.Status);
+	}
+
+	[Theory]
+	[InlineData(Agent)]
+	[InlineData(Hr)]
+	public async Task Preview_PostToAReadDuringPreviewEndpoint_PassesThrough(string code)
+	{
+		var sent = await SendAsync(AdminUser, HttpMethods.Post, [code], null, new ReadDuringPreviewAttribute());
+
+		Assert.True(sent.ActionRan);
+		Assert.Equal(StatusCodes.Status200OK, sent.Status);
+	}
+
+	[Theory]
+	[InlineData("POST")]
+	[InlineData("PUT")]
+	[InlineData("DELETE")]
+	public async Task Preview_WriteToAnEndpointWithoutTheMarker_Is409_WhateverElseItCarries(string method)
+	{
+		// Endpoint metadata other than the marker (route, permission, HttpPost...) never opens a write.
+		var sent = await SendAsync(AdminUser, method, [Agent], null,
+			new HasPermissionAttribute("category.view"), new Microsoft.AspNetCore.Mvc.HttpPostAttribute("table"));
+
+		Assert.False(sent.ActionRan);
+		Assert.Equal(StatusCodes.Status409Conflict, sent.Status);
+	}
+
+	[Fact]
+	public async Task Preview_WriteWithNoEndpointMatched_Is409()
+	{
+		await using var request = _db.Request(AdminUser, HttpMethods.Post, Agent);
+		var context = AppSchemaDb.HttpContextOf(request);
+		var ran = false;
+		var readOnly = new PreviewReadOnlyMiddleware(_ => { ran = true; return Task.CompletedTask; });
+
+		var thrown = await Assert.ThrowsAsync<ConflictException>(() =>
+			readOnly.InvokeAsync(context, request.ServiceProvider.GetRequiredService<ICurrentUser>()));
+
+		Assert.Equal(AccessPreview.ReadOnlyMessage, thrown.Message);
+		Assert.False(ran);
 	}
 }

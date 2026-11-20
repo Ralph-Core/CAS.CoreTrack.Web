@@ -9,6 +9,7 @@ namespace CAS.CoreTrack.Web.Server.Controllers;
 public class SystemMenusController(ISystemMenuService service) : ApiControllerBase
 {
 	[HttpPost("table")]
+	[ReadDuringPreview] // a read sent as POST: allowed during an Admin role preview
 	[HasPermission("systemsettings.view")]
 	public async Task<ActionResult<ApiResponse<DataTableResponse<SystemMenuDto>>>> GetTable(
 		[FromBody] DataTableRequest request, CancellationToken ct) =>

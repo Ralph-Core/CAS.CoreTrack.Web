@@ -28,7 +28,8 @@ public sealed class CurrentUser(IHttpContextAccessor accessor, IServiceProvider 
 	private IEmployeeDirectory Directory => services.GetRequiredService<IEmployeeDirectory>();
 
 	/// <summary>One request's access: the real types, the honoured preview (or null) and the
-	/// effective types everything else sees. Real types never leave this class.</summary>
+	/// effective types everything else sees. Real types leave this class only as the
+	/// narrowing-only preview ceiling (GetPreviewCeilingAsync).</summary>
 	private sealed record ResolvedAccess(
 		IReadOnlyCollection<string> Real, string? Preview, IReadOnlyCollection<string> Effective);
 
@@ -48,6 +49,12 @@ public sealed class CurrentUser(IHttpContextAccessor accessor, IServiceProvider 
 		var access = await AccessAsync(ct);
 		return new AccessPreview(access.Preview,
 			access.Real.Contains(AccessTypeCodes.Admin, StringComparer.OrdinalIgnoreCase));
+	}
+
+	public async ValueTask<IReadOnlyCollection<string>?> GetPreviewCeilingAsync(CancellationToken ct = default)
+	{
+		var access = await AccessAsync(ct);
+		return access.Preview is null ? null : access.Real;
 	}
 
 	/// <summary>

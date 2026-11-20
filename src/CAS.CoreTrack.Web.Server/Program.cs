@@ -18,3 +18,6 @@ app.UseSerilogRequestLogging();
 app.UseWebServerPipeline();
 
 app.Run();
+
+// Visible to the pipeline smoke tests (WebApplicationFactory<Program>).
+public partial class Program;

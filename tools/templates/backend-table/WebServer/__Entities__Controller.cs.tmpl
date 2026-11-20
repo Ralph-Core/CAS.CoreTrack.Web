@@ -9,6 +9,7 @@ namespace CAS.CoreTrack.Web.Server.Controllers;
 public class __Entities__Controller(I__Entity__Service service) : ApiControllerBase
 {
 	[HttpPost("table")]
+	[ReadDuringPreview] // a read sent as POST: allowed during an Admin role preview
 	[HasPermission("__permission__.view")]
 	public async Task<ActionResult<ApiResponse<DataTableResponse<__Entity__Dto>>>> GetTable(
 		[FromBody] DataTableRequest request, CancellationToken ct) =>
