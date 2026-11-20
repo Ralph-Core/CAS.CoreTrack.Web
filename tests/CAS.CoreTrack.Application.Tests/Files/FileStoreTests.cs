@@ -231,6 +231,105 @@ public sealed class FileStoreTests : IDisposable
 		public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 	}
 
+	[Theory]
+	[InlineData("x.pdf:evil")]
+	[InlineData("x.pdf.")]
+	[InlineData("x.pdf ")]
+	public async Task Save_StreamAndTrailingDotOrSpaceNames_AreRefused(string name)
+	{
+		var sut = CreateSut();
+		await Assert.ThrowsAsync<ValidationException>(() =>
+			sut.SaveAsync(Ms(PdfBytes), FilePurpose.CoachingAttachment, name));
+		Assert.Empty(AllFiles(_root));
+	}
+
+	[Fact]
+	public async Task Save_ReservedDeviceName_IsStoredUnderAGuid()
+	{
+		var sut = CreateSut();
+		var stored = await sut.SaveAsync(Ms(PdfBytes), FilePurpose.CoachingAttachment, "CON.pdf");
+		Assert.Matches(new Regex("^[0-9a-f]{32}\\.pdf$"), stored.StoredFileName);
+	}
+
+	[Fact]
+	public async Task Save_Success_LeavesOnlyTheFinalFile_NoPartFile()
+	{
+		var sut = CreateSut();
+		var stored = await sut.SaveAsync(Ms(PdfBytes), FilePurpose.CoachingAttachment, "a.pdf");
+		var files = AllFiles(_root);
+		Assert.Single(files);
+		Assert.EndsWith(stored.StoredFileName, files[0]);
+	}
+
+	private sealed class CancellingStream(CancellationTokenSource cts) : Stream
+	{
+		private int _reads;
+		public override bool CanRead => true;
+		public override bool CanSeek => false;
+		public override bool CanWrite => false;
+		public override long Length => 0;
+		public override long Position { get => 0; set => throw new NotSupportedException(); }
+		public override void Flush() { }
+		public override int Read(byte[] buffer, int offset, int count)
+		{
+			_reads++;
+			if (_reads == 2) cts.Cancel();
+			var n = Math.Min(count, 4096);
+			if (_reads == 1) PdfBytes.CopyTo(buffer, offset);
+			return n;
+		}
+		public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+		public override void SetLength(long value) => throw new NotSupportedException();
+		public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+	}
+
+	[Fact]
+	public async Task Save_CancelledMidStream_LeavesNeitherPartNorFinalFile()
+	{
+		var sut = CreateSut();
+		using var cts = new CancellationTokenSource();
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+			sut.SaveAsync(new CancellingStream(cts), FilePurpose.CoachingAttachment, "a.pdf", cts.Token));
+		Assert.Empty(AllFiles(_root));
+	}
+
+	[Fact]
+	public async Task Save_FileManagerLimit_IsTheSmallerOfTypeAndPurposeLimit()
+	{
+		var policy = Substitute.For<IFileTypePolicySource>();
+		policy.GetFileManagerTypesAsync(Arg.Any<CancellationToken>()).Returns([new AllowedFileType("pdf", 1_000_000)]);
+
+		// Configured purpose limit smaller than the type's: the purpose limit wins.
+		var small = CreateSut(new() { ["Files:Purposes:FileManager:MaxBytes"] = "5" }, policy);
+		await Assert.ThrowsAsync<ValidationException>(() =>
+			small.SaveAsync(Ms(PdfBytes), FilePurpose.FileManager, "a.pdf"));
+
+		// Type limit smaller than the (default) purpose limit: the type limit wins.
+		policy.GetFileManagerTypesAsync(Arg.Any<CancellationToken>()).Returns([new AllowedFileType("pdf", 5)]);
+		var sut = CreateSut(policy: policy);
+		await Assert.ThrowsAsync<ValidationException>(() =>
+			sut.SaveAsync(Ms(PdfBytes), FilePurpose.FileManager, "a.pdf"));
+
+		// A type limit above the default purpose limit cannot raise it.
+		policy.GetFileManagerTypesAsync(Arg.Any<CancellationToken>())
+			.Returns([new AllowedFileType("pdf", FilePurposes.DocumentMaxBytes * 10)]);
+		var big = new byte[FilePurposes.DocumentMaxBytes + 1];
+		PdfBytes.CopyTo(big, 0);
+		await Assert.ThrowsAsync<ValidationException>(() =>
+			CreateSut(policy: policy).SaveAsync(Ms(big), FilePurpose.FileManager, "a.pdf"));
+	}
+
+	[Fact]
+	public async Task OpenRead_PartFileName_IsNeverServed()
+	{
+		var sut = CreateSut();
+		var folder = Path.Combine(_root, "coaching-attachments");
+		Directory.CreateDirectory(folder);
+		var part = "00000000000000000000000000000000.pdf.part";
+		await File.WriteAllBytesAsync(Path.Combine(folder, part), PdfBytes);
+		await Assert.ThrowsAsync<NotFoundException>(() => sut.OpenReadAsync(part, FilePurpose.CoachingAttachment));
+	}
+
 	[Fact]
 	public async Task OpenRead_RoundTripsAndPurgeDeletesPhysically()
 	{
@@ -314,6 +413,11 @@ public sealed class FileStoreTests : IDisposable
 	[InlineData("")]
 	[InlineData("   ")]
 	[InlineData("relative/files")]
+	[InlineData("C:files")]
+	[InlineData(@"\files")]
+	[InlineData(@"\\?\C:\files")]
+	[InlineData(@"\\.\C:\files")]
+	[InlineData(@"//?/C:/files")]
 	public void Startup_RootMissingOrRelative_IsRefused(string? root)
 	{
 		var config = new ConfigurationBuilder()

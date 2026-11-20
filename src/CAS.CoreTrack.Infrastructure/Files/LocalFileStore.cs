@@ -14,7 +14,7 @@ namespace CAS.CoreTrack.Infrastructure.Files;
 /// <see cref="InvalidOperationException"/> otherwise, so a misconfigured host fails on first use with a
 /// clear message rather than serving uploads publicly.
 /// </summary>
-public sealed partial class LocalFileStore : IFileStore
+public sealed partial class LocalFileStore : IFileStore, IFileReader
 {
 	private const string ErrorKey = "file";
 
@@ -40,8 +40,11 @@ public sealed partial class LocalFileStore : IFileStore
 	{
 		if (string.IsNullOrWhiteSpace(configured))
 			throw new InvalidOperationException("Files:Root is not configured. Set an absolute folder outside the web root.");
-		if (!Path.IsPathRooted(configured) || configured.Trim().Length != configured.Length)
-			throw new InvalidOperationException("Files:Root must be an absolute path.");
+		// Fully qualified refuses "C:files" and "\files"; the device prefixes skip normalisation, so refuse them too.
+		if (!Path.IsPathFullyQualified(configured) || configured.Trim().Length != configured.Length
+		    || configured.StartsWith(@"\\?\", StringComparison.Ordinal) || configured.StartsWith(@"\\.\", StringComparison.Ordinal)
+		    || configured.StartsWith("//?/", StringComparison.Ordinal) || configured.StartsWith("//./", StringComparison.Ordinal))
+			throw new InvalidOperationException("Files:Root must be a fully qualified absolute path (no drive-relative, root-relative or \\\\?\\ device path).");
 
 		var root = Path.GetFullPath(configured);
 
@@ -75,12 +78,16 @@ public sealed partial class LocalFileStore : IFileStore
 		if (!allowed)
 			throw Refuse(await DescribeAllowedAsync(purpose, ct));
 
-		var max = ConfiguredMax(purpose) ?? typeMax ?? FilePurposes.DefaultMaxBytes(purpose);
+		// The purpose limit (configured or default) is the ceiling; a per-type value can only lower it.
+		var max = ConfiguredMax(purpose) ?? FilePurposes.DefaultMaxBytes(purpose);
+		if (typeMax is { } perType) max = Math.Min(max, perType);
 
 		var folder = PurposeFolder(purpose);
 		Directory.CreateDirectory(folder);
 		var storedName = Guid.NewGuid().ToString("N") + "." + extension;
 		var path = Path.Combine(folder, storedName);
+		// Written under a name Open can never match; renamed only after every check passes.
+		var partPath = path + ".part";
 
 		var completed = false;
 		try
@@ -90,8 +97,9 @@ public sealed partial class LocalFileStore : IFileStore
 			var buffer = new byte[FileContentCheck.HeadLength];
 			var headChecked = false;
 
-			await using var target = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None,
-				81920, FileOptions.Asynchronous);
+			await using (var target = new FileStream(partPath, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+				81920, FileOptions.Asynchronous))
+			{
 			while (true)
 			{
 				// Fill the buffer (the first block must hold the whole head), then count and write.
@@ -123,14 +131,19 @@ public sealed partial class LocalFileStore : IFileStore
 			if (size == 0) throw Refuse("The file is empty.");
 
 			await target.FlushAsync(ct);
+			}
+
+			// No overwrite: a final file that somehow exists is never replaced (and never deleted by us).
+			File.Move(partPath, path, overwrite: false);
 			completed = true;
 			return new StoredFile(storedName, size, Convert.ToHexString(sha.GetHashAndReset()).ToLowerInvariant(),
 				FileContentCheck.ContentTypeFor(extension));
 		}
 		finally
 		{
+			// Only the .part file is ever cleaned up here, on every failure including cancellation.
 			if (!completed)
-				TryDelete(path);
+				TryDelete(partPath);
 		}
 	}
 
