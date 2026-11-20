@@ -59,5 +59,23 @@ public sealed class AuditableEntityInterceptor(ICurrentUser currentUser, IDateTi
 				entry.Entity.UpdatedBy = currentUser.UserId;
 			}
 		}
+
+		// Security audit L6: CreatedBy is what "own" (BR-SIG-002) compares, so it and CreatedAt are
+		// immutable after insert. Repository.Update(entity) marks EVERY property modified, and a
+		// Mapster Adapt or a careless assignment could carry a new value. On every Modified entry that
+		// has the columns (IAuditableRecord, and tables such as UserAccessTypeMenus that only have the
+		// Created pair), the stored value wins: the current value is reset and the column is left out
+		// of the UPDATE.
+		foreach (var entry in context.ChangeTracker.Entries().Where(e => e.State == EntityState.Modified).ToList())
+			foreach (var name in CreationColumns)
+				if (entry.Metadata.FindProperty(name) is not null)
+				{
+					var property = entry.Property(name);
+					property.CurrentValue = property.OriginalValue;
+					property.IsModified = false;
+				}
 	}
+
+	private static readonly string[] CreationColumns =
+		[nameof(IAuditableRecord.CreatedBy), nameof(IAuditableRecord.CreatedAt)];
 }

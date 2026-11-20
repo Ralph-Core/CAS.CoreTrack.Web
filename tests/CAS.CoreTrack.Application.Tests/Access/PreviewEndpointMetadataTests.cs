@@ -10,13 +10,11 @@ namespace CAS.CoreTrack.Application.Tests.Access;
 /// <summary>
 /// The preview write block opens only for actions marked <see cref="ReadDuringPreviewAttribute"/>.
 /// These keep the marker where reads travel as POST (DataTable <c>POST .../table</c>) and away from
-/// every write, over every controller in Web.Server, so a new controller cannot drift.
+/// every write, over every controller in Web.Server, so a new controller cannot drift. The rule is a
+/// whitelist on the route template (<c>table</c> or <c>.../table</c>), not a list of write-like names.
 /// </summary>
 public sealed class PreviewEndpointMetadataTests
 {
-	private static readonly string[] WriteNamePrefixes =
-		["Create", "Update", "Delete", "Toggle", "Activate", "Deactivate", "Sign", "Upload"];
-
 	private static IEnumerable<MethodInfo> Actions() =>
 		typeof(ApiControllerBase).Assembly.GetTypes()
 			.Where(t => t is { IsClass: true, IsAbstract: false } && typeof(ControllerBase).IsAssignableFrom(t))
@@ -45,14 +43,47 @@ public sealed class PreviewEndpointMetadataTests
 		Assert.Empty(missing);
 	}
 
-	[Fact]
-	public void Preview_NoWriteNamedAction_IsReadDuringPreview()
-	{
-		var wrong = Actions()
-			.Where(a => Marked(a) && WriteNamePrefixes.Any(p => a.Name.StartsWith(p, StringComparison.OrdinalIgnoreCase)))
+	/// <summary>A DataTable read: the route template is <c>table</c> or ends in <c>/table</c>.</summary>
+	private static bool IsTableRoute(string? template) =>
+		template is not null
+		&& (template.Equals("table", StringComparison.OrdinalIgnoreCase)
+			|| template.EndsWith("/table", StringComparison.OrdinalIgnoreCase));
+
+	/// <summary>
+	/// The marked actions the rule refuses. A WHITELIST: [ReadDuringPreview] is allowed only on an
+	/// action whose every route template is a table route, whatever the action is called.
+	/// </summary>
+	private static List<string> Violations(IEnumerable<MethodInfo> actions) =>
+		actions.Where(a => Marked(a)
+				&& !a.GetCustomAttributes<HttpMethodAttribute>().All(h => IsTableRoute(h.Template)))
 			.Select(Name).ToList();
 
-		Assert.Empty(wrong);
+	[Fact]
+	public void Preview_ReadDuringPreview_OnlyOnTableRoutes()
+	{
+		Assert.Empty(Violations(Actions()));
+	}
+
+	/// <summary>Decoys, not controllers (private, no ControllerBase): only the rule above reads them.</summary>
+	private sealed class Decoys
+	{
+		[HttpPost("table"), ReadDuringPreview] public void Table() { }
+		[HttpPost("archive/table"), ReadDuringPreview] public void ArchiveTable() { }
+		[HttpPost("recalculate"), ReadDuringPreview] public void Recalculate() { }
+		[HttpPost("{id:int}/acknowledge"), ReadDuringPreview] public void Acknowledge() { }
+		[HttpPost("tables"), ReadDuringPreview] public void Tables() { }
+		[HttpPost, ReadDuringPreview] public void Search() { }
+	}
+
+	[Fact]
+	public void Preview_RuleIsAWhitelist_AnyNonTableRouteIsRefused_WhateverItsName()
+	{
+		var decoys = typeof(Decoys).GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly);
+
+		Assert.Equal(
+			[$"{nameof(Decoys)}.{nameof(Decoys.Acknowledge)}", $"{nameof(Decoys)}.{nameof(Decoys.Recalculate)}",
+			 $"{nameof(Decoys)}.{nameof(Decoys.Search)}", $"{nameof(Decoys)}.{nameof(Decoys.Tables)}"],
+			Violations(decoys).Order());
 	}
 
 	[Fact]

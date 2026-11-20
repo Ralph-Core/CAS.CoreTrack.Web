@@ -46,7 +46,10 @@ wall-clock time — every timestamp a user reads must come from here, never from
 clock and the same timezone. `CreatedAt`/`CreatedBy`/`UpdatedAt`/`UpdatedBy` are never
 assigned by a service — `AuditableEntityInterceptor`
 (`src/CAS.CoreTrack.Infrastructure/Persistence/Interceptors/AuditableEntityInterceptor.cs`)
-stamps every tracked `IAuditableRecord` (INT user ids) in `SavingChanges`/`SavingChangesAsync`, and throws a `ConflictException` when a NOT NULL `CreatedBy` has no signed-in user. Look at
+stamps every tracked `IAuditableRecord` (INT user ids) in `SavingChanges`/`SavingChangesAsync`, and throws a `ConflictException` when a NOT NULL `CreatedBy` has no signed-in user. On an update it
+also keeps `CreatedBy` and `CreatedAt` as stored, on every table that has them (even through
+`Repository.Update`, which marks every property modified), because "own" (BR-SIG-002) compares
+`CreatedBy` with the caller. Look at
 `SystemMenuService.CreateAsync` (`Features/SystemMenus/SystemMenuService.cs`): it never sets `CreatedAt`, yet the row it returns has one.
 If a service stamped these fields itself, an update path that forgets to touch
 `UpdatedAt` would silently keep a stale value — the interceptor makes that omission

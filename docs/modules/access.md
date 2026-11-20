@@ -116,7 +116,7 @@ The record rules apply to every module's endpoints. The foundation itself expose
   are writes), so View and Download menu items must be flagged, or they vanish for
   HR view-only users and during an Admin preview.
 - **`[ReadDuringPreview]` goes only on POSTs whose service is side-effect free** (ADR 0007). The
-  reflection test checks names and verbs, not what the service does.
+  reflection test only allows it on `table` and `.../table` routes (a whitelist); it cannot see what the service does.
 - **`App_Menus_And_Grants.sql` runs AFTER `01_App_Migration.sql`.** The migration requires
   `UserAccessTypes` and `Permissions` empty and deletes them first; the grants script joins by code, so
   the migrated ids do not matter. Set `@SystemUserId` at the top, and run with `sqlcmd -I -b`. Run it a

@@ -175,7 +175,8 @@ guarantees:
 - Only the length of an unrecognised header value is logged.
 
 **Residual risk:** `[ReadDuringPreview]` is only as safe as the service behind it. The reflection test
-keeps it on `[HttpPost("table")]` actions and off actions named like writes, but it cannot see what a
+is a whitelist: the attribute is allowed only on actions whose route template is `table` or ends in
+`/table` (any other marked action fails the build's tests, whatever its name), but it cannot see what a
 service does. A POST that writes and carries the attribute lets a previewing Admin write. Review every
 new use of it.
 
