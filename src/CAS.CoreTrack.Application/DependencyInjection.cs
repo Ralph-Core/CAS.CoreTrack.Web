@@ -27,6 +27,9 @@ public static class DependencyInjection
 				services.AddScoped(contract, implementation);
 		}
 
+		// Shared signature lifecycle (BR-SIG-005/006); lives in Common, so the scan above misses it.
+		services.AddScoped<Common.Records.IRecordLifecycle, Common.Records.RecordLifecycle>();
+
 		return services;
 	}
 }
