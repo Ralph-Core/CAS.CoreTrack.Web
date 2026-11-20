@@ -22,10 +22,10 @@ export default function __Entities__Page() {
   async function confirmDelete() {
     if (!pendingDelete) return;
     try {
-      await remove.mutateAsync(pendingDelete.id);
-      toast.success("__Entity__ deactivated.");
+      await remove.mutateAsync(pendingDelete.__key__);
+      toast.success("__Entity__ deleted.");
     } catch {
-      toast.error("Could not deactivate the __entity__.");
+      toast.error("Could not delete the __entity__.");
     } finally {
       setPendingDelete(undefined);
     }
@@ -63,9 +63,9 @@ export default function __Entities__Page() {
 
       <ConfirmDialog
         open={pendingDelete !== undefined}
-        title="Deactivate __entity__?"
-        description={`"${pendingDelete?.name}" will be marked inactive and hidden from pickers. It stays in this table, flagged Inactive, and existing references keep it.`}
-        confirmLabel="Deactivate"
+        title="Delete __entity__?"
+        description={`"${pendingDelete?.name}" will be removed and no longer available. Existing records that captured it keep their copy.`}
+        confirmLabel="Delete"
         isPending={remove.isPending}
         onConfirm={confirmDelete}
         onCancel={() => setPendingDelete(undefined)}

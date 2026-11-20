@@ -1,26 +1,99 @@
--- __Entities__ module. Idempotent; safe to re-run.
+/* =============================================================================
+   CORETRACK - __schema__.__Table__  (generated: node tools/generate-module.mjs __Entity__)
+   -----------------------------------------------------------------------------
+   Database   : [cas.coretrack]
+   Schema     : __schema__
+   Convention : PascalCase, __Key__ key, IsDeleted availability flag,
+                INT audit columns (ADRs 0002, 0003, 0004)
 
-IF OBJECT_ID('__entities_snake__', 'U') IS NULL
-CREATE TABLE __entities_snake__ (
-    id           INT IDENTITY(1,1) NOT NULL CONSTRAINT PK___entities_snake__ PRIMARY KEY,
-    name         NVARCHAR(150)  NOT NULL,
-    description  NVARCHAR(500)  NULL,
-    is_active    BIT            NOT NULL CONSTRAINT DF___entities_snake___is_active DEFAULT (1),
-    created_at   DATETIME       NOT NULL,
-    created_by   NVARCHAR(50)   NULL,
-    updated_at   DATETIME       NULL,
-    updated_by   NVARCHAR(50)   NULL
-);
+   DRAFT - before anyone runs it:
+     1  Add the module's real columns; this is a Name / Description skeleton.
+     2  Existing schema: fold this table into Sql/<Module>_Schema.sql.
+        New module: move it to Sql/<Module>_Schema.sql and add the usual
+        header and DESIGN NOTES block.
+     3  Grant the permissions below to the access types the module's RBAC
+        matrix names (only ADMIN is granted here).
+     4  Ralph runs it. Re-runnable: every CREATE and INSERT is guarded.
 
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'UX___entities_snake___name')
-CREATE UNIQUE INDEX UX___entities_snake___name
-    ON __entities_snake__ (name) WHERE is_active = 1;
+   Note (ADR 0005): access control lives in the app.* tables. Until
+   CurrentUser / UserAccessRepository read them, the running API still
+   resolves permissions and menus from the template's dbo tables.
+   ============================================================================= */
 
-IF NOT EXISTS (SELECT 1 FROM system_menus WHERE menu_path = '__route__')
-INSERT INTO system_menus (user_access_type_id, menu_name, menu_path, menu_icon, parent_id, is_parent, is_sub_parent, order_by)
-SELECT id, '__Entities__', '__route__', 'list', NULL, 0, 0, 100
-FROM user_access_types WHERE access_type = 'Administrator';
+SET ANSI_NULLS ON;
+SET QUOTED_IDENTIFIER ON;   -- required for the filtered unique index below
+GO
 
--- Permission strings for this module are issued by the identity server in the
--- token's `permissions` claim, not stored here:
---   __permission__.view, __permission__.create, __permission__.edit, __permission__.delete
+IF SCHEMA_ID(N'__schema__') IS NULL
+    EXEC (N'CREATE SCHEMA __schema__ AUTHORIZATION dbo;');
+GO
+
+IF OBJECT_ID(N'__schema__.__Table__', N'U') IS NULL
+BEGIN
+    CREATE TABLE __schema__.__Table__
+    (
+        __Key__  INT IDENTITY(1,1) NOT NULL,
+
+        -- Identity
+        Name         NVARCHAR(150)     NOT NULL,
+        Description  NVARCHAR(500)     NULL,
+
+        -- Availability (ADR 0002): 1 = no longer available on the frontend
+        IsDeleted    BIT               NOT NULL CONSTRAINT DF___Table___IsDeleted DEFAULT (0),
+
+        -- Audit
+        CreatedBy    INT               NULL,
+        CreatedAt    DATETIME          NOT NULL CONSTRAINT DF___Table___CreatedAt DEFAULT (GETDATE()),
+        UpdatedBy    INT               NULL,
+        UpdatedAt    DATETIME          NULL,
+
+        CONSTRAINT PK___Table__ PRIMARY KEY (__Key__)
+    );
+END
+GO
+
+-- Serves __Entity__Service's uniqueness guard. Scoped to available rows so a
+-- removed name can be reused; the EF configuration carries the same filter.
+IF NOT EXISTS (SELECT 1 FROM sys.indexes
+               WHERE name = N'UX___Table___Name' AND object_id = OBJECT_ID(N'__schema__.__Table__'))
+    CREATE UNIQUE INDEX UX___Table___Name ON __schema__.__Table__ (Name) WHERE IsDeleted = 0;
+GO
+
+-- Permission catalog: the same strings as [HasPermission] on __Entities__Controller
+-- and <Can> / PermissionGuard on the client.
+INSERT INTO app.Permissions (PermissionCode, Description)
+SELECT v.PermissionCode, v.Description
+FROM (VALUES
+    (N'__permission__.view',   N'View __Entities__'),
+    (N'__permission__.create', N'Create __Entities__'),
+    (N'__permission__.edit',   N'Edit __Entities__'),
+    (N'__permission__.delete', N'Delete __Entities__')
+) AS v (PermissionCode, Description)
+WHERE NOT EXISTS (SELECT 1 FROM app.Permissions p WHERE p.PermissionCode = v.PermissionCode);
+GO
+
+-- Grants: ADMIN only. Add the other access types from the module's RBAC matrix.
+INSERT INTO app.UserAccessTypePermissions (UserAccessTypeId, PermissionId)
+SELECT t.UserAccessTypeId, p.PermissionId
+FROM app.UserAccessTypes t
+JOIN app.Permissions p
+  ON p.PermissionCode IN (N'__permission__.view', N'__permission__.create',
+                          N'__permission__.edit', N'__permission__.delete')
+WHERE t.AccessTypeCode = N'ADMIN'
+  AND NOT EXISTS (SELECT 1 FROM app.UserAccessTypePermissions g
+                  WHERE g.UserAccessTypeId = t.UserAccessTypeId AND g.PermissionId = p.PermissionId);
+GO
+
+-- Menu: one row per menu, granted to access types through app.UserAccessTypeMenus.
+IF NOT EXISTS (SELECT 1 FROM app.SystemMenus WHERE MenuPath = N'__route__')
+    INSERT INTO app.SystemMenus (MenuName, MenuPath, MenuIcon, ParentMenuId, IsParent, IsSubParent, DisplayOrder)
+    VALUES (N'__Entities__', N'__route__', N'list', NULL, 0, 0, 100);
+
+INSERT INTO app.UserAccessTypeMenus (UserAccessTypeId, MenuId)
+SELECT t.UserAccessTypeId, m.MenuId
+FROM app.UserAccessTypes t
+JOIN app.SystemMenus m ON m.MenuPath = N'__route__'
+WHERE t.AccessTypeCode = N'ADMIN'
+  AND NOT EXISTS (SELECT 1 FROM app.UserAccessTypeMenus x
+                  WHERE x.UserAccessTypeId = t.UserAccessTypeId AND x.MenuId = m.MenuId);
+GO

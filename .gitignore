@@ -406,3 +406,13 @@ manifest.webmanifest
 # ConnectionStrings:CoreTrack override), so it must not be committed.
 # See appsettings.Development.json.example for the shape to copy.
 src/*/appsettings.Development.json
+
+# Claude Code project configuration, agents and agent workflow.
+# Private to this machine: kept locally, never committed.
+.claude/
+CLAUDE.md
+CLAUDE.local.md
+docs/AGENT-WORKFLOW.md
+
+# Production configuration holds real credentials; only the .example is committed.
+src/*/appsettings.Production.json

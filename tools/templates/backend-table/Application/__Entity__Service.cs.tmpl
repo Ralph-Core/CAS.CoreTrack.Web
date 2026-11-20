@@ -13,12 +13,15 @@ public sealed class __Entity__Service(
 {
 	private IGenericRepository<__Entity__> Repository => unitOfWork.Repository<__Entity__>();
 
+	// ADR 0002: only available rows (IsDeleted = 0) ever reach the frontend.
+	private IQueryable<__Entity__> Available => Repository.Query().Where(e => !e.IsDeleted);
+
 	/// <summary>Server-owned. These names reach Dynamic LINQ, so they never come from the client.
 	/// SearchableColumns may name string columns only — see docs/CONVENTIONS.md.</summary>
 	private static readonly DataTableOptions TableOptions = new()
 	{
 		DefaultSortColumn = "Name",
-		SortableColumns = ["Name", "IsActive", "CreatedAt"],
+		SortableColumns = ["Name", "CreatedAt"],
 		SearchableColumns = ["Name", "Description"]
 	};
 
@@ -26,7 +29,7 @@ public sealed class __Entity__Service(
 		DataTableRequest request, CancellationToken ct = default)
 	{
 		var result = await dataTable.BuildAsync<__Entity__, __Entity__Dto>(
-			Repository.Query(), request, TableOptions, ct);
+			Available, request, TableOptions, ct);
 
 		return ApiResponses.Ok(result);
 	}
@@ -34,7 +37,7 @@ public sealed class __Entity__Service(
 	public async Task<ApiResponse<__Entity__Dto>> GetByIdAsync(int id, CancellationToken ct = default)
 	{
 		var data = await executor.FirstOrDefaultAsync(
-			Repository.Query().Where(e => e.Id == id).ProjectToType<__Entity__Dto>(), ct)
+			Available.Where(e => e.__Key__ == id).ProjectToType<__Entity__Dto>(), ct)
 			?? throw NotFoundException.For(nameof(__Entity__), id);
 
 		return ApiResponses.Ok(data);
@@ -43,10 +46,9 @@ public sealed class __Entity__Service(
 	public async Task<ApiResponse<List<DropDownDto>>> GetDropDownAsync(CancellationToken ct = default)
 	{
 		var data = await executor.ToListAsync(
-			Repository.Query()
-				.Where(e => e.IsActive)
+			Available
 				.OrderBy(e => e.Name)
-				.Select(e => new DropDownDto(e.Id, e.Name)), ct);
+				.Select(e => new DropDownDto(e.__Key__, e.Name)), ct);
 
 		return ApiResponses.Ok(data);
 	}
@@ -54,16 +56,15 @@ public sealed class __Entity__Service(
 	public async Task<ApiResponse<__Entity__Dto>> CreateAsync(
 		Create__Entity__Request request, CancellationToken ct = default)
 	{
-		// Scoped to active rows, matching the filtered UX___entities_snake___name index, so a
-		// deactivated __entity__ does not permanently burn its name.
-		if (await Repository.ExistsAsync(e => e.Name == request.Name && e.IsActive, ct))
+		// Scoped to available rows, matching the filtered UX___Table___Name index, so a
+		// removed __entity__ does not permanently burn its name.
+		if (await Repository.ExistsAsync(e => e.Name == request.Name && !e.IsDeleted, ct))
 			throw new ConflictException($"A __entity__ named '{request.Name}' already exists.");
 
 		var entity = new __Entity__
 		{
 			Name = request.Name,
-			Description = request.Description,
-			IsActive = true
+			Description = request.Description
 		};
 
 		// CreatedAt/CreatedBy are stamped by AuditableEntityInterceptor.
@@ -76,16 +77,14 @@ public sealed class __Entity__Service(
 	public async Task<ApiResponse<__Entity__Dto>> UpdateAsync(
 		int id, Update__Entity__Request request, CancellationToken ct = default)
 	{
-		var entity = await Repository.GetByIdAsync(id, ct)
-			?? throw NotFoundException.For(nameof(__Entity__), id);
+		var entity = await GetAvailableAsync(id, ct);
 
-		// Scoped to active rows, matching the filtered UX___entities_snake___name index.
-		if (await Repository.ExistsAsync(e => e.Name == request.Name && e.Id != id && e.IsActive, ct))
+		// Scoped to available rows, matching the filtered UX___Table___Name index.
+		if (await Repository.ExistsAsync(e => e.Name == request.Name && e.__Key__ != id && !e.IsDeleted, ct))
 			throw new ConflictException($"A __entity__ named '{request.Name}' already exists.");
 
 		entity.Name = request.Name;
 		entity.Description = request.Description;
-		entity.IsActive = request.IsActive;
 
 		Repository.Update(entity);
 		await unitOfWork.SaveChangesAsync(ct);
@@ -95,15 +94,24 @@ public sealed class __Entity__Service(
 
 	public async Task<ApiResponse> DeleteAsync(int id, CancellationToken ct = default)
 	{
-		var entity = await Repository.GetByIdAsync(id, ct)
-			?? throw NotFoundException.For(nameof(__Entity__), id);
+		var entity = await GetAvailableAsync(id, ct);
 
-		// Soft delete: rows may be referenced by other records.
-		entity.IsActive = false;
+		// ADR 0002: removed from the frontend, kept in the database.
+		entity.IsDeleted = true;
 
 		Repository.Update(entity);
 		await unitOfWork.SaveChangesAsync(ct);
 
-		return ApiResponses.Ok("__Entity__ deactivated.");
+		return ApiResponses.Ok("__Entity__ deleted.");
+	}
+
+	/// <summary>Tracked load of an available row; a removed row answers 404 like a missing one.</summary>
+	private async Task<__Entity__> GetAvailableAsync(int id, CancellationToken ct)
+	{
+		var entity = await Repository.GetByIdAsync(id, ct);
+		if (entity is null || entity.IsDeleted)
+			throw NotFoundException.For(nameof(__Entity__), id);
+
+		return entity;
 	}
 }

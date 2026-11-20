@@ -1,12 +1,12 @@
 // Hand-written to match the server DTOs exactly. Once the API is reachable,
 // `npm run gen:api-types` produces api.generated.ts from its OpenAPI document;
 // treat any disagreement between the two as a bug in this file.
+// The API returns available rows only (ADR 0002), so there is no status field.
 
 export interface __Entity__Dto {
-  id: number;
+  __key__: number;
   name: string;
   description?: string | null;
-  isActive: boolean;
   createdAt: string;
   updatedAt?: string | null;
 }
@@ -19,5 +19,4 @@ export interface Create__Entity__Request {
 export interface Update__Entity__Request {
   name: string;
   description?: string | null;
-  isActive: boolean;
 }

@@ -32,6 +32,16 @@ const purchaseOrder = deriveNames("PurchaseOrder");
 check("PurchaseOrder entityUpperSnake", purchaseOrder.entityUpperSnake, "PURCHASE_ORDER");
 check("PurchaseOrder entitiesSnake", purchaseOrder.entitiesSnake, "purchase_orders");
 check("PurchaseOrder route", purchaseOrder.route, "/purchaseOrders");
+check("PurchaseOrder permissionPrefix", purchaseOrder.permissionPrefix, "purchaseorder");
+check("PurchaseOrder Table", purchaseOrder.Table, "PurchaseOrders");
+check("PurchaseOrder Key", purchaseOrder.Key, "PurchaseOrderId");
+check("PurchaseOrder key", purchaseOrder.key, "purchaseOrderId");
+
+const pipSignature = deriveNames("PipSignature", undefined, { table: "Signatures", key: "SignatureId" });
+check("override Table", pipSignature.Table, "Signatures");
+check("override Key", pipSignature.Key, "SignatureId");
+check("override key", pipSignature.key, "signatureId");
+check("override keeps Entities", pipSignature.Entities, "PipSignatures");
 
 const category = deriveNames("Category");
 check("Category plural", category.Entities, "Categories");
@@ -47,6 +57,8 @@ for (const [label, fn] of [
   ["uncountable rejected", () => deriveNames("Equipment", "Equipment")],
   ["empty plural override rejected", () => deriveNames("Invoice", "")],
   ["blank plural override rejected", () => deriveNames("Invoice", "   ")],
+  ["snake table rejected", () => deriveNames("Invoice", undefined, { table: "invoice_items" })],
+  ["empty key rejected", () => deriveNames("Invoice", undefined, { key: "" })],
 ]) {
   try {
     fn();

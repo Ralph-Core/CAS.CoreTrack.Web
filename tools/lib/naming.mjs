@@ -31,8 +31,11 @@ export function toSnake(value) {
 /**
  * @param {string} input PascalCase singular, e.g. "Invoice"
  * @param {string} [pluralOverride] PascalCase plural for irregulars, e.g. "People"
+ * @param {{ table?: string, key?: string }} [options] CoreTrack table and key names
+ *   when they differ from the defaults (Entities / EntityId), e.g. an entity
+ *   "PipSignature" mapped to table "Signatures" with key "SignatureId" (ADR 0003, 0004).
  */
-export function deriveNames(input, pluralOverride) {
+export function deriveNames(input, pluralOverride, options = {}) {
   if (!/^[A-Z][A-Za-z0-9]*$/.test(input)) {
     throw new Error(
       `Module name must be PascalCase with no spaces or punctuation. Got: "${input}"`,
@@ -62,6 +65,17 @@ export function deriveNames(input, pluralOverride) {
     );
   }
 
+  for (const [flag, value] of [["--table-name", options.table], ["--key", options.key]]) {
+    if (value !== undefined && !/^[A-Z][A-Za-z0-9]*$/.test(value)) {
+      throw new Error(
+        `${flag} must be PascalCase with no spaces or punctuation, and cannot be ` +
+          `empty or blank. Got: "${value}"`,
+      );
+    }
+  }
+  const Table = options.table ?? Entities;
+  const Key = options.key ?? `${Entity}Id`;
+
   return Object.freeze({
     Entity,                                  // Invoice
     entity: lowerFirst(Entity),              // invoice
@@ -70,6 +84,10 @@ export function deriveNames(input, pluralOverride) {
     entitiesSnake: toSnake(Entities),        // invoices
     entityUpperSnake: toSnake(Entity).toUpperCase(), // INVOICE
     route: `/${lowerFirst(Entities)}`,       // /invoices
-    permissionPrefix: lowerFirst(Entity),    // invoice
+    // All lowercase, like the app.Permissions catalog ("performanceevaluation.view").
+    permissionPrefix: Entity.toLowerCase(),  // invoice
+    Table,                                   // Invoices  (CoreTrack table name, ADR 0003)
+    Key,                                     // InvoiceId (CoreTrack key column, ADR 0003)
+    key: lowerFirst(Key),                    // invoiceId (the DTO key as JSON)
   });
 }

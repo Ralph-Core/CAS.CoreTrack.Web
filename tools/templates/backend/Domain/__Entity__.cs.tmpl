@@ -2,14 +2,21 @@ using CAS.CoreTrack.Domain.Common;
 
 namespace CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables;
 
-public class __Entity__ : BaseEntity, IAuditableEntity
+/// <summary>
+/// __schema__.__Table__ (references/database/Sql/Generated/__schema__.__Entities__.sql).
+/// Property names are the column names, key included (ADR 0003).
+/// </summary>
+public class __Entity__ : IAuditableRecord
 {
+	public int __Key__ { get; set; }
 	public string Name { get; set; } = null!;
 	public string? Description { get; set; }
-	public bool IsActive { get; set; } = true;
 
+	// ADR 0002: IsDeleted = true means the row is no longer available on the frontend.
+	public bool IsDeleted { get; set; }
+
+	public int? CreatedBy { get; set; }
 	public DateTime CreatedAt { get; set; }
-	public string? CreatedBy { get; set; }
+	public int? UpdatedBy { get; set; }
 	public DateTime? UpdatedAt { get; set; }
-	public string? UpdatedBy { get; set; }
 }

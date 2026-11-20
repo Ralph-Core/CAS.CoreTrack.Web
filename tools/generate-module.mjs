@@ -2,15 +2,21 @@
 /**
  * Scaffolds a module across all four backend layers and the client.
  *
- *   node tools/generate-module.mjs Invoice
- *   node tools/generate-module.mjs Person --plural=People
- *   node tools/generate-module.mjs Shipment --table
+ *   node tools/generate-module.mjs Invoice --schema=fin
+ *   node tools/generate-module.mjs Person --schema=app --plural=People
+ *   node tools/generate-module.mjs Shipment --schema=ops --table
+ *   node tools/generate-module.mjs PipSignature --schema=pip --table-name=Signatures --key=SignatureId
  *
- * Writes 14 files, adds a ROUTES entry and a guarded route, and emits one SQL
- * script. No DI registration is written: AddApplication() discovers any
+ * Writes 14 files, adds a ROUTES entry and a guarded route, and emits one draft
+ * SQL script to references/database/Sql/Generated/<schema>.<Entities>.sql.
+ * No DI registration is written: AddApplication() discovers any
  * Features/*Service with a matching I{Name}Service by convention.
+ *
+ * CoreTrack shape (ADRs 0001-0004): the table lives in its module's schema,
+ * columns are PascalCase, the key is <Entity>Id (or --key), IsDeleted is the
+ * availability flag, and CreatedBy/UpdatedBy are INT user ids.
  */
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { deriveNames } from "./lib/naming.mjs";
@@ -29,14 +35,27 @@ function fail(message) {
 const args = process.argv.slice(2);
 const name = args.find((a) => !a.startsWith("--"));
 const pluralArg = args.find((a) => a.startsWith("--plural="));
+const schemaArg = args.find((a) => a.startsWith("--schema="));
+const tableNameArg = args.find((a) => a.startsWith("--table-name="));
+const keyArg = args.find((a) => a.startsWith("--key="));
 const withTable = args.includes("--table");
 
-if (!name) {
+const usage =
+  "Usage: node tools/generate-module.mjs <Entity> --schema=<schema> [--plural=<Plural>] [--table]\n" +
+  "                                      [--table-name=<Table>] [--key=<KeyColumn>]\n" +
+  "  e.g. node tools/generate-module.mjs Invoice --schema=fin\n" +
+  "       node tools/generate-module.mjs Person --schema=app --plural=People\n" +
+  "       node tools/generate-module.mjs Shipment --schema=ops --table\n" +
+  "       node tools/generate-module.mjs PipSignature --schema=pip --table-name=Signatures --key=SignatureId";
+
+if (!name) fail(usage);
+
+// --schema is required: every CoreTrack table lives in its module's schema
+// (app, scr, pev, cch, pip, ovr, sfr3, pol, fmg, evr, or a new one), never dbo.
+const schema = schemaArg?.slice("--schema=".length);
+if (!schema || !/^[a-z][a-z0-9]*$/.test(schema) || schema === "dbo") {
   fail(
-    "Usage: node tools/generate-module.mjs <Entity> [--plural=<Plural>] [--table]\n" +
-      "  e.g. node tools/generate-module.mjs Invoice\n" +
-      "       node tools/generate-module.mjs Person --plural=People\n" +
-      "       node tools/generate-module.mjs Shipment --table",
+    `--schema is required: the module's lowercase schema code, not dbo. Got: ${JSON.stringify(schema ?? null)}\n\n${usage}`,
   );
 }
 
@@ -53,7 +72,10 @@ if (pluralArg && pluralValue.trim() === "") {
 
 let names;
 try {
-  names = deriveNames(name, pluralValue);
+  names = deriveNames(name, pluralValue, {
+    table: tableNameArg?.slice("--table-name=".length),
+    key: keyArg?.slice("--key=".length),
+  });
 } catch (error) {
   fail(error.message);
 }
@@ -64,6 +86,10 @@ try {
 // shorter placeholder never shadows a longer one that contains it.
 function render(text) {
   return text
+    .split("__schema__").join(schema)
+    .split("__Table__").join(names.Table)
+    .split("__Key__").join(names.Key)
+    .split("__key__").join(names.key)
     .split("__Entities__").join(names.Entities)
     .split("__entities_snake__").join(names.entitiesSnake)
     .split("__entities__").join(names.entities)
@@ -114,12 +140,11 @@ const clientFiles = [
   ["pages/__Entities__Page.tsx.tmpl", `src/features/${names.entities}/pages/${names.Entities}Page.tsx`],
 ].map(([template, target]) => [template, "client", path.join(client, target)]);
 
-const seedDir = path.join(root, "db", "seed");
-const existingSeed = readdirSync(seedDir).filter((f) => /^\d{3}_/.test(f));
-const nextNumber = String(
-  existingSeed.reduce((max, f) => Math.max(max, Number(f.slice(0, 3))), 0) + 1,
-).padStart(3, "0");
-const sqlTarget = path.join(seedDir, `${nextNumber}_${names.entities}.sql`);
+// ADR 0001: references/database/ is the schema of record. A generated script is a
+// draft that lands in Sql/Generated/ until it is folded into the module's
+// <Module>_Schema.sql, so it never masquerades as a reviewed schema file.
+const sqlRelative = `references/database/Sql/Generated/${schema}.${names.Entities}.sql`;
+const sqlTarget = path.join(root, sqlRelative);
 
 const fileTargets = [...backend, ...clientFiles];
 
@@ -316,8 +341,13 @@ ${written.map((f) => `    ${f}`).join("\n")}
     src/.../routes.config.tsx  (ROUTES.${names.entities})
     src/.../router.tsx         (guarded route)
 
+  Table: ${schema}.${names.Table}   Key: ${names.Key}   Permissions: ${names.permissionPrefix}.view/create/edit/delete
+
   Next:
-    1. Run db/seed/${nextNumber}_${names.entities}.sql against your application database
-    2. Have ${names.permissionPrefix}.view/create/edit/delete issued by the identity server
+    1. Add the module's real columns to the entity, configuration, DTOs, validators,
+       client types and schema - the generator writes a Name/Description skeleton.
+    2. Fold ${sqlRelative}
+       into references/database/Sql/<Module>_Schema.sql (or make it one, for a new module),
+       grant the permissions per the module's RBAC matrix, and have it run.
     3. dotnet build && cd src/cas.coretrack.web.client && npm run typecheck
 `);

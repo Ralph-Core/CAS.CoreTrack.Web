@@ -1,6 +1,5 @@
 import type { ColumnDef } from "@tanstack/react-table";
 import { IconPencil, IconTrash } from "@tabler/icons-react";
-import { Badge } from "@shared/components/ui/badge";
 import { Button } from "@shared/components/ui/button";
 import { Can } from "@shared/components/common/Can";
 import type { __Entity__Dto } from "@features/__entities__/types";
@@ -10,7 +9,6 @@ import type { __Entity__Dto } from "@features/__entities__/types";
  *  columns and falls back silently, so a control that did nothing would be worse. */
 export const __ENTITY_UPPER___SORT_KEYS: Record<string, string> = {
   name: "Name",
-  isActive: "IsActive",
 };
 
 export function __entity__Columns(
@@ -25,15 +23,6 @@ export function __entity__Columns(
       cell: ({ row }) => row.original.description ?? <span className="text-muted-foreground">—</span>,
     },
     {
-      accessorKey: "isActive",
-      header: "Status",
-      cell: ({ row }) => (
-        <Badge variant={row.original.isActive ? "default" : "secondary"}>
-          {row.original.isActive ? "Active" : "Inactive"}
-        </Badge>
-      ),
-    },
-    {
       id: "actions",
       header: "",
       cell: ({ row }) => (
@@ -44,7 +33,7 @@ export function __entity__Columns(
             </Button>
           </Can>
           <Can permission="__permission__.delete">
-            <Button variant="ghost" size="icon" onClick={() => onDelete(row.original)} aria-label="Deactivate">
+            <Button variant="ghost" size="icon" onClick={() => onDelete(row.original)} aria-label="Delete">
               <IconTrash className="h-4 w-4" />
             </Button>
           </Can>

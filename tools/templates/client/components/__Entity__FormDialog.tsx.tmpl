@@ -28,7 +28,7 @@ export function __Entity__FormDialog({ open, __entity__, onClose }: __Entity__Fo
   useEffect(() => {
     form.reset(
       __entity__
-        ? { name: __entity__.name, description: __entity__.description ?? "", isActive: __entity__.isActive }
+        ? { name: __entity__.name, description: __entity__.description ?? "" }
         : __entity__Defaults,
     );
   }, [__entity__, open, form]);
@@ -36,12 +36,10 @@ export function __Entity__FormDialog({ open, __entity__, onClose }: __Entity__Fo
   async function onSubmit(values: __Entity__FormValues) {
     try {
       if (__entity__) {
-        await update.mutateAsync({ id: __entity__.id, payload: values });
+        await update.mutateAsync({ id: __entity__.__key__, payload: values });
         toast.success("__Entity__ updated.");
       } else {
-        // isActive is an update-only field; the server sets it to true on create.
-        const { isActive: _ignored, ...payload } = values;
-        await create.mutateAsync(payload);
+        await create.mutateAsync(values);
         toast.success("__Entity__ created.");
       }
       onClose();

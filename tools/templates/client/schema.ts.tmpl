@@ -5,7 +5,6 @@ import * as yup from "yup";
 export const __entity__Schema = yup.object({
   name: yup.string().trim().required("Name is required.").max(150, "Name must be 150 characters or fewer."),
   description: yup.string().trim().max(500, "Description must be 500 characters or fewer.").nullable(),
-  isActive: yup.boolean().required(),
 });
 
 export type __Entity__FormValues = yup.InferType<typeof __entity__Schema>;
@@ -13,5 +12,4 @@ export type __Entity__FormValues = yup.InferType<typeof __entity__Schema>;
 export const __entity__Defaults: __Entity__FormValues = {
   name: "",
   description: "",
-  isActive: true,
 };

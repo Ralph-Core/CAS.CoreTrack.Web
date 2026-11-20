@@ -45,5 +45,22 @@ public sealed class AuditableEntityInterceptor(ICurrentUser currentUser, IDateTi
 				entry.Entity.UpdatedBy = user;
 			}
 		}
+
+		// CoreTrack tables store the user id as INT (ADR 0004); null when no user is
+		// signed in (e.g. a background job), never a placeholder string.
+		foreach (var entry in context.ChangeTracker.Entries<IAuditableRecord>())
+		{
+			if (entry.State == EntityState.Added)
+			{
+				entry.Entity.CreatedAt = now;
+				entry.Entity.CreatedBy = currentUser.UserId;
+			}
+
+			if (entry.State == EntityState.Modified)
+			{
+				entry.Entity.UpdatedAt = now;
+				entry.Entity.UpdatedBy = currentUser.UserId;
+			}
+		}
 	}
 }

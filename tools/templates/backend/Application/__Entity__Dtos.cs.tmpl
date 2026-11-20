@@ -1,13 +1,12 @@
 namespace CAS.CoreTrack.Application.Features.__Entities__;
 
 public sealed record __Entity__Dto(
-	int Id,
+	int __Key__,
 	string Name,
 	string? Description,
-	bool IsActive,
 	DateTime CreatedAt,
 	DateTime? UpdatedAt);
 
 public sealed record Create__Entity__Request(string Name, string? Description);
 
-public sealed record Update__Entity__Request(string Name, string? Description, bool IsActive);
+public sealed record Update__Entity__Request(string Name, string? Description);

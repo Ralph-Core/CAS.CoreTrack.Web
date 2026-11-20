@@ -58,6 +58,7 @@ function runNpm(args, cwd) {
 // that wrong only fails loudly on a case-sensitive filesystem, since NTFS
 // resolves the wrong-cased path anyway.
 const PROBE = "TemplateProbe";
+const PROBE_SCHEMA = "probe";
 const names = deriveNames(PROBE);
 
 let failures = 0;
@@ -86,11 +87,11 @@ if (run("git", ["status", "--porcelain"]).trim() !== "") {
  * Removes every trace of one probe run: the generated files (via
  * remove-module.mjs --force, so it never blocks on a confirmation prompt),
  * the routes.config.tsx/router.tsx edits it made, and - because
- * remove-module.mjs deliberately never deletes a generated seed script (a
- * numbered db/seed/NNN_*.sql may already have run against a real database,
- * so only a human who knows that database's state should remove it) - the
- * leftover db/seed/NNN_templateProbes.sql, via `git clean` on the seed
- * directory. remove-module.mjs is best-effort here (it can itself fail, e.g.
+ * remove-module.mjs deliberately never deletes a generated SQL script (it
+ * may already have run against a real database, so only a human who knows
+ * that database's state should remove it) - the leftover
+ * references/database/Sql/Generated/probe.TemplateProbes.sql, via `git clean`
+ * on that directory. remove-module.mjs is best-effort here (it can itself fail, e.g.
  * if generate-module.mjs never got far enough to write anything); the git
  * reset that follows is the real guarantee and is what makes this function
  * safe to call from a `finally`, on every exit path, including a failed
@@ -103,10 +104,10 @@ function cleanup() {
     /* removal is best-effort; the git reset below is the real guarantee */
   }
   run("git", ["checkout", "--", "."]);
-  // "db" here is what deletes the seed script remove-module.mjs leaves behind
-  // (see doc comment above) - it is untracked, so `git clean` removes it;
-  // committed seed scripts from earlier modules are untouched.
-  run("git", ["clean", "-fdq", "src", "db"]);
+  // The Generated path is what deletes the SQL draft remove-module.mjs leaves
+  // behind (see doc comment above) - it is untracked, so `git clean` removes it;
+  // committed scripts are untouched.
+  run("git", ["clean", "-fdq", "src", path.join("references", "database", "Sql", "Generated")]);
 }
 
 /**
@@ -121,7 +122,7 @@ function verifyShape(withTable) {
   console.log(`\n  --- ${shape} shape ---\n`);
   try {
     console.log(`  Generating probe module "${PROBE}" (${shape})…\n`);
-    const genArgs = [path.join(toolsDir, "generate-module.mjs"), PROBE];
+    const genArgs = [path.join(toolsDir, "generate-module.mjs"), PROBE, `--schema=${PROBE_SCHEMA}`];
     if (withTable) genArgs.push("--table");
     run("node", genArgs);
 
@@ -170,6 +171,9 @@ function verifyShape(withTable) {
     check(`[${shape}] service uses the generic repository`, service.includes("unitOfWork.Repository<"));
     check(`[${shape}] service sets no timestamps`, !/CreatedAt\s*=|UpdatedAt\s*=/.test(service));
     check(`[${shape}] service uses no direct clock`, !/DateTime\.(Now|UtcNow)/.test(service));
+    // ADR 0002: every read goes through the available-rows query; nothing un-deletes.
+    check(`[${shape}] service reads available rows only`, service.includes("Where(e => !e.IsDeleted)"));
+    check(`[${shape}] service never sets IsDeleted = false`, !/IsDeleted\s*=\s*false/.test(service));
 
     const api = readFileSync(path.join(client, `src/features/${names.entities}/api.ts`), "utf8");
     check(`[${shape}] client api uses the factory`, api.includes("createCrudApi<"));
@@ -192,8 +196,23 @@ function verifyShape(withTable) {
       ),
       "utf8",
     );
-    check(`[${shape}] configuration avoids HasDefaultValue on IsActive`, !configuration.includes("HasDefaultValue"));
-    check(`[${shape}] unique index is scoped to active rows`, configuration.includes("HasFilter"));
+    check(`[${shape}] configuration avoids HasDefaultValue`, !configuration.includes("HasDefaultValue"));
+    // ADR 0003: schema-qualified table, <Table>Id key, PascalCase columns.
+    check(
+      `[${shape}] configuration maps ${PROBE_SCHEMA}.${names.Table} with key ${names.Key}`,
+      configuration.includes(`ToTable("${names.Table}", "${PROBE_SCHEMA}")`) &&
+        configuration.includes(`HasColumnName("${names.Key}")`),
+    );
+    check(`[${shape}] configuration has no snake_case columns`, !/HasColumnName\("[a-z]/.test(configuration));
+    check(`[${shape}] unique index is scoped to available rows`, configuration.includes(`HasFilter("[IsDeleted] = 0")`));
+
+    const sql = readFileSync(
+      path.join(root, "references", "database", "Sql", "Generated", `${PROBE_SCHEMA}.${names.Entities}.sql`),
+      "utf8",
+    );
+    check(`[${shape}] SQL creates ${PROBE_SCHEMA}.${names.Table}`, sql.includes(`CREATE TABLE ${PROBE_SCHEMA}.${names.Table}`));
+    check(`[${shape}] SQL seeds permissions into app.Permissions`, sql.includes("INSERT INTO app.Permissions"));
+    check(`[${shape}] SQL filters the unique index to available rows`, sql.includes("WHERE IsDeleted = 0"));
   } finally {
     console.log(`\n  Cleaning up ${shape} shape…`);
     cleanup();

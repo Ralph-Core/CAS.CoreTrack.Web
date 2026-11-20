@@ -5,10 +5,31 @@ a new database table with a full CRUD screen behind it. Read `docs/CONVENTIONS.m
 first if you have not: this generator produces code that follows those rules, and
 the rest of this document assumes you know why they exist.
 
+> **CoreTrack:** the generator was adapted to CoreTrack's database (ADRs 0001–0004).
+> Where this walkthrough still says `db/seed/NNN_*.sql`, snake_case, `IsActive`
+> soft delete, or permissions in `db/seed/004_permissions.sql`, read it as follows:
+>
+> - `--schema=<schema>` is **required**: the module's schema (`app`, `scr`, `pev`,
+>   `cch`, `pip`, `ovr`, `sfr3`, `pol`, `fmg`, `evr`, or a new one). Never `dbo`.
+> - The table is `<schema>.<Entities>` with PascalCase columns and an `<Entity>Id`
+>   key; the entity's properties carry the column names and implement
+>   `IAuditableRecord` (INT `CreatedBy`/`UpdatedBy`).
+> - `--table-name=<Table>` and `--key=<KeyColumn>` override the table and key when
+>   they differ from the defaults. Use them when the class name has to be unique
+>   across schemas, e.g. `PipSignature` → `pip.Signatures` / `SignatureId`.
+> - Availability is `IsDeleted` (ADR 0002). Services return available rows only,
+>   delete sets `IsDeleted = 1`, and uniqueness is scoped to available rows.
+> - The SQL draft goes to `references/database/Sql/Generated/<schema>.<Entities>.sql`.
+>   It creates the table and seeds the four permission codes, the ADMIN grant and
+>   the menu into the `app.*` tables. Fold it into the module's `Sql/<Module>_Schema.sql`
+>   before it is run.
+> - Permission codes are all lowercase (`purchaseorder.view`), like the
+>   `app.Permissions` catalog.
+
 ## The one command
 
 ```powershell
-node tools/generate-module.mjs Invoice
+node tools/generate-module.mjs Invoice --schema=fin
 ```
 
 `<Entity>` is PascalCase, singular, no spaces or punctuation (`Invoice`, not
@@ -26,16 +47,23 @@ Two flags:
   default `-s` — anything else needs the override:
 
   ```powershell
-  node tools/generate-module.mjs Person --plural=People
+  node tools/generate-module.mjs Person --schema=app --plural=People
   ```
 
 - **`--table`** — see "Which shape: default or `--table`" below.
 
   ```powershell
-  node tools/generate-module.mjs Shipment --table
+  node tools/generate-module.mjs Shipment --schema=ops --table
   ```
 
-### Naming: PascalCase in, camelCase route, snake_case table
+- **`--table-name=<Table>` / `--key=<KeyColumn>`** (CoreTrack): when the table or
+  its key isn't `<Entities>` / `<Entity>Id`:
+
+  ```powershell
+  node tools/generate-module.mjs PipSignature --schema=pip --table-name=Signatures --key=SignatureId
+  ```
+
+### Naming: PascalCase in, camelCase route, PascalCase table in its schema
 
 A multi-word entity name is derived consistently but **not identically** across
 layers. For `PurchaseOrder`:
@@ -45,13 +73,10 @@ layers. For `PurchaseOrder`:
 | C# class / files | `PurchaseOrder`, `PurchaseOrderService`, … |
 | Client feature folder | `src/features/purchaseOrders/` (camelCase) |
 | Route | `/purchaseOrders` (camelCase) |
-| Permission prefix | `purchaseOrder.*` (camelCase singular) |
-| SQL table name | `purchase_orders` (snake_case, set in `PurchaseOrderConfiguration.cs`) |
-| Generated seed filename | `db/seed/NNN_purchaseOrders.sql` (camelCase — the *filename*, not the table it creates) |
-
-The table itself is always snake_case (`purchase_orders`), regardless of what the
-route or folder look like. Do not assume the seed filename tells you the table
-name — open the file if you need it.
+| Permission prefix | `purchaseorder.*` (all lowercase, like the `app.Permissions` catalog) |
+| SQL table name | `<schema>.PurchaseOrders` (PascalCase, set in `PurchaseOrderConfiguration.cs`; `--table-name` overrides) |
+| Key column / property | `PurchaseOrderId` (`--key` overrides) |
+| Generated SQL draft | `references/database/Sql/Generated/<schema>.PurchaseOrders.sql` |
 
 ## What the 14 files are
 

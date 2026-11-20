@@ -4,27 +4,28 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace CAS.CoreTrack.Infrastructure.Persistence.Configurations.CurrentApplication.Tables;
 
+// Mirrors __schema__.__Table__ exactly: schema, PascalCase columns, <Table>Id key (ADR 0003).
 public class __Entity__Configuration : IEntityTypeConfiguration<__Entity__>
 {
 	public void Configure(EntityTypeBuilder<__Entity__> builder)
 	{
-		builder.ToTable("__entities_snake__");
-		builder.HasKey(e => e.Id);
+		builder.ToTable("__Table__", "__schema__");
+		builder.HasKey(e => e.__Key__);
 
-		builder.Property(e => e.Id).HasColumnName("id");
-		builder.Property(e => e.Name).IsRequired().HasMaxLength(150).HasColumnName("name");
-		builder.Property(e => e.Description).HasMaxLength(500).HasColumnName("description");
-		builder.Property(e => e.IsActive).HasColumnName("is_active");
-		builder.Property(e => e.CreatedAt).HasColumnType("datetime").HasColumnName("created_at");
-		builder.Property(e => e.CreatedBy).HasMaxLength(50).HasColumnName("created_by");
-		builder.Property(e => e.UpdatedAt).HasColumnType("datetime").HasColumnName("updated_at");
-		builder.Property(e => e.UpdatedBy).HasMaxLength(50).HasColumnName("updated_by");
+		builder.Property(e => e.__Key__).HasColumnName("__Key__");
+		builder.Property(e => e.Name).IsRequired().HasMaxLength(150).HasColumnName("Name");
+		builder.Property(e => e.Description).HasMaxLength(500).HasColumnName("Description");
+		builder.Property(e => e.IsDeleted).HasColumnName("IsDeleted");
+		builder.Property(e => e.CreatedBy).HasColumnName("CreatedBy");
+		builder.Property(e => e.CreatedAt).HasColumnType("datetime").HasColumnName("CreatedAt");
+		builder.Property(e => e.UpdatedBy).HasColumnName("UpdatedBy");
+		builder.Property(e => e.UpdatedAt).HasColumnType("datetime").HasColumnName("UpdatedAt");
 
-		// Filtered to active rows so a deactivated name can be reused; the guard in
-		// __Entity__Service.CreateAsync/UpdateAsync is scoped to match.
+		// Scoped to available rows (ADR 0002) so a removed name can be reused; the guard in
+		// __Entity__Service.CreateAsync/UpdateAsync uses the same scope.
 		builder.HasIndex(e => e.Name)
 			.IsUnique()
-			.HasFilter("[is_active] = 1")
-			.HasDatabaseName("UX___entities_snake___name");
+			.HasFilter("[IsDeleted] = 0")
+			.HasDatabaseName("UX___Table___Name");
 	}
 }

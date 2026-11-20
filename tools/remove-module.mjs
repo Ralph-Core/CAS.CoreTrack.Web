@@ -12,11 +12,11 @@
  *   node tools/remove-module.mjs Invoice --partial --force   (only some of the module's
  *                                                              files exist - see below)
  *
- * The generated SQL script (db/seed/NNN_<entities>.sql) is reported but never
- * deleted: it may already have run against a real database, and removing the
- * file would not undo that migration - it would just make the numbering lie
- * about what has and hasn't been applied. Deleting it is a decision for a
- * human who knows the target database's state, not for this script.
+ * The generated SQL script (references/database/Sql/Generated/<schema>.<Entities>.sql)
+ * is reported but never deleted: it may already have run against a real
+ * database, and removing the file would not undo that. Deleting it is a
+ * decision for a human who knows the target database's state, not for this
+ * script.
  *
  * Lists everything it will delete before deleting anything, and validates the
  * shape of both router files up front so a mid-run surprise can never leave
@@ -141,8 +141,10 @@ if (!partial && targets.length > 0 && targets.length < candidates.length) {
   );
 }
 
-const seedDir = path.join(root, "db", "seed");
-const seedFile = readdirSync(seedDir).find((f) => f.endsWith(`_${names.entities}.sql`));
+const generatedSqlDir = path.join(root, "references", "database", "Sql", "Generated");
+const seedFile = existsSync(generatedSqlDir)
+  ? readdirSync(generatedSqlDir).find((f) => f.endsWith(`.${names.Entities}.sql`))
+  : undefined;
 
 // ---------- pre-flight: validate the router edits before deleting anything ----------
 //
@@ -258,7 +260,7 @@ console.log(
 );
 if (seedFile) {
   console.log(
-    `\n  Will NOT delete (it may already have run against a database):\n    db/seed/${seedFile}`,
+    `\n  Will NOT delete (it may already have run against a database):\n    references/database/Sql/Generated/${seedFile}`,
   );
 }
 if (markerIndex === -1) {
