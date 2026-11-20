@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
+import { RESERVED_ENTITIES, RESERVED_FEATURE_NAMES } from "./reserved.mjs";
 import { deriveNames, pluralize, toSnake } from "./naming.mjs";
 
 let failures = 0;
@@ -73,15 +74,12 @@ for (const [label, fn] of [
 
 // remove-module.mjs must refuse the core modules (also via --plural) before deleting anything.
 const removeScript = fileURLToPath(new URL("../remove-module.mjs", import.meta.url));
-const RESERVED = [
-  "UserAccess", "UserAccessType", "Permission", "UserAccessTypePermission", "SystemMenu",
-  "UserAccessTypeMenu", "EmployeeSavedSignature", "RosterTeam", "EmployeeRoster",
-  "SavedSignature", "SystemSetting", "AuditLog",
-  "VwCombinedUserInformation", "VwEvrShiftAttendanceLog", "VwEvrTraineeEmployee",
-  "VwOperationEmployee", "VwStaffing",
-];
 for (const args of [
-  ...RESERVED.map((name) => [name]),
+  ...RESERVED_ENTITIES.map((name) => [name]),
+  ...RESERVED_FEATURE_NAMES.filter((n) => /^[A-Z]/.test(n)).map((n) => ["Foo", `--plural=${n}`, "--partial", "--force"]),
+  ["Foo", "--plural=UserAccesses", "--partial", "--force"],
+  ["Foo", "--plural=SystemMenus", "--partial", "--force"],
+  ["Foo", "--plural=SavedSignatures", "--partial", "--force"],
   ["SystemMenu", "--plural=Menus", "--partial", "--force"],
   ["Permission", "--partial", "--force"],
 ]) {

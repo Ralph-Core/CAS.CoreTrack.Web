@@ -27,6 +27,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createInterface } from "node:readline/promises";
 import { deriveNames } from "./lib/naming.mjs";
+import {
+  RESERVED_ENTITIES,
+  RESERVED_FEATURE_NAMES,
+  isReservedEntity,
+  isReservedFeature,
+  isReservedPath,
+} from "./lib/reserved.mjs";
 
 const toolsDir = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(toolsDir, "..");
@@ -73,34 +80,26 @@ try {
   fail(error.message);
 }
 
-// Every foundation-owned entity: the access-control and roster tables under Domain/Entities/
-// CurrentApplication/Tables/App, the template core tables (SystemSetting, AuditLog), the
-// SavedSignature feature, and the HRIS view entities. None were made by generate-module.mjs, so
-// this script could only half-delete them (a service, a controller, router entries, or a
-// Domain/Configuration file) and break access control. The list is explicit so it can be audited:
-// module plans add their entities here only if they become core.
-// (SavedSignature is the feature/controller name; its entity is EmployeeSavedSignature.
-// The Vw* view entities live under Views/, which this script does not target, but are listed
-// so a same-named feature folder or controller cannot be removed either.)
-// Matched on the derived Entity (not the raw argument or the plural), so --plural cannot
-// be used to route around the check: deriveNames always sets Entity to the literal singular
-// input, regardless of any --plural override.
-const RESERVED_ENTITIES = [
-  "UserAccess", "UserAccessType", "Permission", "UserAccessTypePermission", "SystemMenu",
-  "UserAccessTypeMenu", "EmployeeSavedSignature", "RosterTeam", "EmployeeRoster",
-  "SavedSignature", "SystemSetting", "AuditLog",
-  "VwCombinedUserInformation", "VwEvrShiftAttendanceLog", "VwEvrTraineeEmployee",
-  "VwOperationEmployee", "VwStaffing",
-];
-if (RESERVED_ENTITIES.includes(names.Entity)) {
-  fail(
-    `"${names.Entity}" is a foundation-owned CoreTrack entity ` +
-      `(${RESERVED_ENTITIES.join(", ")}) and cannot be removed by this script.
+// Every foundation-owned entity, feature folder and controller (tools/lib/reserved.mjs, one
+// shared list). None were made by generate-module.mjs, so this script could only half-delete
+// them and break access control. The check refuses on the derived Entity OR the derived
+// Entities (so --plural cannot route around it, case-insensitive); a second check below
+// refuses if any resolved target path is a reserved file or folder, as a backstop. Covers the
+// CurrentApplication entities and the foundation feature folders; the SuperApplication
+// entities are outside this script's targets.
+const reservedMessage = (what) =>
+  `${what} is a foundation-owned CoreTrack module and cannot be removed by this script.
 ` +
-      `  The templates and docs were modelled on these modules, and they gate access for the whole system.
+  `  (Reserved entities: ${RESERVED_ENTITIES.join(", ")}; reserved features: ${RESERVED_FEATURE_NAMES.join(", ")}.)
 ` +
-      `  If you genuinely need to remove one, delete its files by hand.`,
-  );
+  `  The templates and docs were modelled on these modules, and they gate access for the whole system.
+` +
+  `  If you genuinely need to remove one, delete its files by hand.`;
+if (isReservedEntity(names.Entity) || isReservedFeature(names.Entity)) {
+  fail(reservedMessage(`"${names.Entity}"`));
+}
+if (isReservedFeature(names.Entities) || isReservedFeature(names.entities)) {
+  fail(reservedMessage(`The plural "${names.Entities}"`));
 }
 
 // ---------- targets: must match generate-module.mjs's write list path-for-path ----------
@@ -124,6 +123,8 @@ const candidates = [
   `src/CAS.CoreTrack.Web.Server/Controllers/${names.Entities}Controller.cs`,
   `src/cas.coretrack.web.client/src/features/${names.entities}`,
 ];
+const reservedHit = candidates.find((relative) => isReservedPath(relative));
+if (reservedHit) fail(reservedMessage(`The path "${reservedHit}"`));
 const targets = candidates.filter((relative) => existsSync(path.join(root, relative)));
 
 // A partial match (some but not all of the 5 candidates exist) is not a
