@@ -4,9 +4,11 @@ import { ROUTES } from "@app/routes/routes.config";
 import { Button } from "@shared/components/ui/button";
 import { StatusScreen } from "@shared/components/common/StatusScreen";
 
-export default function NotFoundPage() {
+/** `embedded` renders it inside the app shell (record routes); the default is full-screen. */
+export default function NotFoundPage({ embedded = false }: { embedded?: boolean }) {
   return (
     <StatusScreen
+      embedded={embedded}
       code="404"
       icon={<IconFileOff />}
       title="Page not found"
