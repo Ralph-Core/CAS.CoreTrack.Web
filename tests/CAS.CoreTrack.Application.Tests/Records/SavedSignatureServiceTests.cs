@@ -1,6 +1,7 @@
 using CAS.CoreTrack.Application.Common.Access;
 using CAS.CoreTrack.Application.Common.Exceptions;
 using CAS.CoreTrack.Application.Common.Interfaces;
+using CAS.CoreTrack.Application.Common.Records;
 using CAS.CoreTrack.Application.Features.SavedSignatures;
 using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.App;
 using NSubstitute;
@@ -116,6 +117,15 @@ public class SavedSignatureServiceTests
 		Assert.False(_rows[0].IsDeleted);
 		Assert.Equal(NotFoundException.For(nameof(EmployeeSavedSignature), 1).Message, other.Message);
 		Assert.Equal(NotFoundException.For(nameof(EmployeeSavedSignature), 42).Message, missing.Message);
+	}
+
+	[Fact]
+	public async Task BR_SIG_007_DeletingAnAlreadyDeletedSignature_Is404()
+	{
+		var sut = CreateSut();
+		Seed(1, 10, deleted: true);
+
+		await Assert.ThrowsAsync<NotFoundException>(() => sut.DeleteAsync(1));
 	}
 
 	[Fact]

@@ -3,7 +3,7 @@ namespace CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.App;
 /// <summary>
 /// app.EmployeeSavedSignatures - reusable signatures an employee picks from (max 3 active,
 /// enforced in the service). No CreatedBy / UpdatedBy columns, so no IAuditableRecord;
-/// CreatedAt comes from the column default.
+/// CreatedAt is set by the service from IDateTimeProvider (D6).
 /// </summary>
 public class EmployeeSavedSignature
 {

@@ -17,6 +17,12 @@ public interface ISignature
 
 	/// <summary>Taken from <c>IDateTimeProvider.Now</c> by the lifecycle, never supplied by a caller.</summary>
 	DateTime SignedAt { get; set; }
+
+	/// <summary>
+	/// ADR 0002: a soft-deleted signature is history; it neither blocks a re-sign nor counts toward
+	/// completion. Modules without the column inherit false; Scorecard maps its IsDeleted.
+	/// </summary>
+	bool IsDeleted => false;
 }
 
 /// <summary>
@@ -36,8 +42,17 @@ public interface ISignedRecord<TSignature> : IScopedRecord where TSignature : cl
 /// BR-SIG-001 default is the employee alone; OVR requires employee and supervisor; PIP its
 /// signatures and every live check-in.
 /// </summary>
-public sealed record CompletionRule(IReadOnlyCollection<string> RequiredRoles)
+public sealed record CompletionRule
 {
+	public CompletionRule(IReadOnlyCollection<string> requiredRoles)
+	{
+		if (requiredRoles is null || requiredRoles.Count == 0)
+			throw new ArgumentException("A completion rule needs at least one required role.", nameof(requiredRoles));
+		RequiredRoles = requiredRoles;
+	}
+
+	public IReadOnlyCollection<string> RequiredRoles { get; }
+
 	/// <summary>BR-SIG-001: the employee's signature completes the record.</summary>
 	public static CompletionRule EmployeeOnly(string employeeRole) => new([employeeRole]);
 
