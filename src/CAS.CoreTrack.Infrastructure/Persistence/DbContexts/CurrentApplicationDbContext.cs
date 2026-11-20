@@ -1,5 +1,6 @@
 using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables;
 using CAS.CoreTrack.Domain.Entities.CurrentApplication.Views;
+using CAS.CoreTrack.Domain.Entities.CurrentApplication.Views.Hris;
 using Microsoft.EntityFrameworkCore;
 using App = CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.App;
 
@@ -31,6 +32,12 @@ public class CurrentApplicationDbContext(DbContextOptions<CurrentApplicationDbCo
 	public DbSet<App.EmployeeSavedSignature> AppEmployeeSavedSignatures => Set<App.EmployeeSavedSignature>();
 	public DbSet<App.RosterTeam> AppRosterTeams => Set<App.RosterTeam>();
 	public DbSet<App.EmployeeRoster> AppEmployeeRosters => Set<App.EmployeeRoster>();
+
+	// Read-only HRIS views in the app schema (references/database/Sql/App_Views.sql).
+	public DbSet<VwEvrTraineeEmployee> VwEvrTraineeEmployees => Set<VwEvrTraineeEmployee>();
+	public DbSet<VwEvrShiftAttendanceLog> VwEvrShiftAttendanceLogs => Set<VwEvrShiftAttendanceLog>();
+	public DbSet<VwOperationEmployee> VwOperationEmployees => Set<VwOperationEmployee>();
+	public DbSet<VwStaffing> VwStaffings => Set<VwStaffing>();
 
 	protected override void OnModelCreating(ModelBuilder modelBuilder)
 	{
