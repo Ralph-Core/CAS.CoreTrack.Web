@@ -195,7 +195,8 @@ succeed again tomorrow — which is what 409 means. Rule: **referential guards t
 `SystemSetting` and `AuditLog` have entities
 (`src/CAS.CoreTrack.Domain/Entities/CurrentApplication/Tables/`), configurations,
 `DbSet`s on `CurrentApplicationDbContext`, and tables in
-`db/seed/001_template_tables.sql`. They ship so that a module needing per-tenant settings
+`references/template/db/seed/001_template_tables.sql` (the template's own scripts; they are not in
+CoreTrack's schema of record). They ship so that a module needing per-tenant settings
 or an audit trail does not re-derive the shape of either. **Nothing in this template
 reads or writes them.** In particular `audit_logs` is empty and stays empty:
 `AuditableEntityInterceptor` stamps the `created_at`/`created_by`/`updated_at`/`updated_by`
@@ -219,8 +220,7 @@ review can find all of it at once.
 
 ## Migrations are design-time only, and go through `CurrentApplicationDbContextFactory`
 
-`db/seed/001_template_tables.sql` and `002_reference_module.sql` are the source of truth
-for the deployed schema. EF Core migrations exist for local development only, and they
+`references/database/` is the source of truth for the deployed schema (ADR 0001). EF Core migrations exist for local development only, and they
 cannot use the app's own startup path: `AddInfrastructure` resolves the
 CurrentApplication connection string out of the super application's `database_connections`
 table before the host is built, so every `dotnet ef` command would otherwise need a
@@ -252,8 +252,60 @@ Agent"), and the login's `is_active`/`is_lock_out` are not part of the grant que
 inactive login with active grants keeps its permissions. System Configuration is gated by
 `systemsettings.view/create/edit/delete`.
 
+There is one source for "which access types is this request acting as": `CurrentUser`. Permissions,
+menus and record scope all derive from it, which is how an Admin role preview (ADR 0007) narrows
+them all at once. Read access types only through `ICurrentUser.GetAccessTypeCodesAsync`; never
+from a claim or by querying `app.UserAccess` directly.
+
 See `docs/SECURITY-NOTES.md` for the open findings and
 `docs/adr/0005-access-control-uses-the-app-schema.md`.
+
+## Employee-record modules use the shared scope, lifecycle and file reader
+
+Any module whose rows are about an employee (Scorecard, PEV, Coaching, PIP, OVR, ...) gets its
+access rules from `IRecordScope`, `IRecordLifecycle` and `IRecordFileReader`, never from its own
+checks (ADR 0006). They answer 404 for a record the caller cannot see, identical to a missing id,
+and 409 for a rule broken on a visible record.
+
+**Record scope** (`Application/Common/Access/IRecordScope.cs`):
+
+- Project the row with its scope fields (`IScopedRecord`: subject employee id, `CreatedBy`, snapshot
+  department id, signed-by-employee flag) and pass the result straight in, null included. Do not throw
+  your own `NotFoundException` for a scoped entity.
+- Lists and tables: `await scope.ApplyAsync(repo.Query(), ScopePolicies.EmployeeRecord, e => e.EmployeeId)`
+  BEFORE paging, so counts never include hidden rows.
+- Create: call `EnsureCanCreateAboutAsync` BEFORE any FK or existence check on the employee, or the
+  "employee missing" 409 tells the caller which ids exist.
+- Edit and delete: `EnsureCanEditAsync` / `EnsureCanDeleteAsync`. The subject comments on and signs
+  their own record through `EnsureCanSignAsync` with `SignerRole.Employee`, never through edit.
+- Caller access types come only from `ICurrentUser.GetAccessTypeCodesAsync`, so an Admin preview
+  (ADR 0007) narrows scope with no extra code. New policies must keep ADMIN's reach at least as wide
+  as AGENT's and HR_PERSONNEL's (a test enforces it).
+
+**Signatures** (`Application/Common/Records/RecordLifecycle.cs`):
+
+- The entity implements `ISignedRecord<TSignature>`; its signature entity implements `ISignature`
+  (map `IsDeleted` if the table has the column).
+- `AddSignatureAsync` does the scope check, the signed lock (a Completed record answers 409), the
+  signer check (the signer is the session's employee) and the duplicate-role check (BR-SIG-006), then
+  stamps `SignedAt` from `IDateTimeProvider`. `Complete(record, rule)` sets Completed only when every
+  role in the `CompletionRule` has signed. Neither saves: call `AddSignatureAsync`, then `Complete`,
+  then the ONE `SaveChanges`, so the signature and the status commit together.
+- Signature image format (D5): a PNG data URL, `data:image/png;base64,...`, at most 1,000,000
+  characters (`SignatureImage`). A bad image is a 400.
+- Saved signatures are served by `api/saved-signatures` (max 3 active per employee).
+
+**Files** (`Application/Common/Files/`):
+
+- A record-owned file is downloaded only through `IRecordFileReader.OpenForRecordAsync`: load the
+  parent record with its stored-file column, pass it with a selector such as `r => r.StoredFileName`,
+  and the scope check runs before the disk is touched. Never inject `IFileReader`, and never call a
+  store read for a record-owned file (a reflection test guards `Application`; `Web.Server` and
+  `Infrastructure` are guarded by review only).
+- Uploads go through `IFileStore.SaveAsync` with a `FilePurpose` (extension allow-list, size limit,
+  magic-byte check). Upload endpoints carry `[RequestSizeLimit]` and `[RequestFormLimits]`.
+  If the database save fails after an upload, call `PurgeAsync`.
+- Download responses send `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`.
 
 ## Generated modules
 
@@ -397,3 +449,26 @@ these branches (e.g. the 409s `SystemMenuService` throws for an inactive parent 
 and its 404s) are exercised only against the real server. Do not read the gap as "the mocks
 are wrong" — read it as the reason `RUNTIME-ACCEPTANCE.md`'s client section exists, and do not assume mock parity is
 total when adding a branch that depends on one of them.
+
+### CoreTrack shared parts live in `src/shared/coretrack/`
+
+Record pages are composed from `src/shared/coretrack/` (`components/`, `lib/`, `api/`), not rebuilt per
+module. Import with `@shared/coretrack/components/<Name>` and `@shared/coretrack/lib/<file>`. The parts:
+`RowActionsMenu` (with `lib/rowActions`), `FormSection`, `RecordPageShell` (with `SignaturesPanel`,
+`FactsStrip`, `LockBanner`), `StatusBadge`, `SummaryTiles`, `CheckTileGroup`, `PeriodPicker`,
+`ExportCsvButton`, `SignatureDialog` (with `SignHerePad` and `SavedSignatureList`), `FileDropzone`,
+`RichTextField`, `RecordBoundary`, and the preview/HR bars. In development, `/dev/components` shows
+each one; the page is not in the production build.
+
+- **A record that is missing or out of scope shows the not-found page.** Wrap the record view in
+  `<RecordBoundary error={query.error}>`; it renders `NotFoundPage` for `isNotFound(error)` (an
+  `ApiError` with status 404) and never mentions "forbidden". Mutation 404s are not covered: handle
+  them in the module.
+- **Type-based pages use `AccessTypeGuard`** (`anyOf` / `allOf` access type codes). It reads the
+  EFFECTIVE access types, so an Admin preview narrows it. Use `PermissionGuard` for anything a
+  `[HasPermission]` string already covers.
+- **Row actions are writes unless flagged `readonly: true`** (destructive ones always are). Writes are
+  left out in HR view-only mode and during an Admin preview.
+- **`RichTextField` is client-only.** Server-side HTML sanitising is the first storing module's duty.
+- **CSV export** guards against formula injection (`=`, `+`, `-`, `@` prefixes).
+- **Downloads go through the client as blobs**, so the preview header is sent.

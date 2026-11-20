@@ -169,10 +169,11 @@ should have been automatic:
 2. **No permission is issued by generating the module.** `[HasPermission("<entity>.view")]`
    (and `.create`/`.edit`/`.delete`) is resolved from `app.Permissions` and
    `app.UserAccessTypePermissions` in this application's own database (ADR 0005).
-   **Until you add the new strings to `permissions` and grant them to a role, every one
+   **Until you add the new strings to `app.Permissions` and grant them to a role, every one
    of this module's endpoints answers 403.** Follow the pattern in
-   `db/seed/004_permissions.sql`: insert the four strings into `app.Permissions`, then grant them to the access types
-   that should have them. The user does *not* need to re-authenticate — the grant
+   `references/database/Sql/App_Menus_And_Grants.sql`: insert the four strings into `app.Permissions`
+   (the catalog is seeded in `App_Schema.sql` section 6.2), then add the module's menu row and the
+   `app.UserAccessTypePermissions` grants for the access types that should have them to the grants script. The user does *not* need to re-authenticate — the grant
    applies on their next request. There is
    no seed step that fixes this — see the root README's "Where permission strings
    come from" and `docs/CONVENTIONS.md`'s "Permissions are `<module>.<action>`".

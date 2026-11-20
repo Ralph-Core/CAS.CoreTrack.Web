@@ -9,11 +9,35 @@ re-implement them.
 
 ## Main entities
 
-- `app.UserAccessTypes` (stable `AccessTypeCode`), `app.Permissions`, `app.UserAccessTypePermissions`
-- `app.UserAccess` (which user holds which access type)
-- `app.SystemMenus`, `app.UserAccessTypeMenus`
-- `app.EmployeeSavedSignatures` (max 3 active per employee)
+All nine tables are in the `app` schema (`references/database/Sql/App_Schema.sql`, the schema of
+record, ADR 0001) and mapped in `Domain/Entities/CurrentApplication/Tables/App/`.
+
+- `app.UserAccessTypes` (stable `AccessTypeCode`; the eight codes are in `AccessTypeCodes`), `app.Permissions`, `app.UserAccessTypePermissions`
+- `app.UserAccess` (which user holds which access type; a user may hold several)
+- `app.SystemMenus` (one row per menu; section rows use a `#` path), `app.UserAccessTypeMenus` (access type x menu)
+- `app.EmployeeSavedSignatures` (max 3 active per employee; stamped by `SavedSignatureService`)
 - `app.RosterTeams`, `app.EmployeeRosters` (team and team lead; the source for team scope)
+
+Read-only HRIS views the scope and snapshots read (`references/database/Sql/App_Views.sql`, mapped
+under `Entities/CurrentApplication/Views/Hris/`): `app.vw_evr_shift_attendance_logs`,
+`app.vw_evr_trainee_employees`, `app.vw_operation_employees`, `app.vw_staffings`. The template's
+`dbo.vw_combined_user_informations` stays in `dbo`.
+
+Code that applies them: `CurrentUser` (effective access types and permissions, ADR 0005),
+`PreviewContext` (ADR 0007), `EmployeeDirectory` (who is on whose team or in whose department),
+`RecordScope` + `ScopePolicies.EmployeeRecord` (ADR 0006), `RecordLifecycle` (signatures), `RecordFileReader`.
+
+## Permissions and menus
+
+- **Permission catalog.** 61 codes, seeded by `App_Schema.sql` section 6.2 (`app.Permissions`), including
+  `savedsignature.view/create/delete` and `systemsettings.view/create/edit/delete`.
+- **Who holds which permission, and who sees which menu**, is seeded by
+  `references/database/Sql/App_Menus_And_Grants.sql`: 26 `app.SystemMenus` rows (5 section rows, the
+  module rows, the 8 Trainee Attendance pages), 124 `app.UserAccessTypeMenus` grants and 287
+  `app.UserAccessTypePermissions` grants. It joins by code and menu path, never by id, and a second
+  run changes nothing. It never deletes; its drift report lists rows and grants it does not know.
+- **System Configuration** (menu rows, access types, permissions, user access) is an Administration menu row
+  granted to ADMIN only, and its endpoints use `systemsettings.*`.
 
 ## Business rules
 
@@ -39,14 +63,69 @@ Exact permission strings are per module and live in each module's doc and the `a
 
 ## Endpoints
 
-None of its own. The rules apply to every module's endpoints.
+The record rules apply to every module's endpoints. The foundation itself exposes:
+
+| Route | Purpose | Permission |
+| --- | --- | --- |
+| `GET api/authentication/verify_token` | The caller and their effective access types; also `preview` and `canPreview` (ADR 0007) | token only |
+| `GET api/authentication/user_menus` | `{ accessTypes, menus }` for the sidebar, plus `preview` and `canPreview` | token only |
+| `GET api/authentication/user_menu_paths` | Menu paths the caller may reach | token only |
+| `api/saved-signatures` (GET, POST, DELETE `{id}`) | The caller's own saved signatures; max 3 active; 409 at 3 or for a non-employee login | `savedsignature.view/create/delete` |
+| `api/system-menus`, `api/user-access`, `api/user-access-types` | System Configuration | `systemsettings.*` |
 
 ## Dependencies on other modules
 
 - Every employee-record module (Scorecard, PEV, Coaching, PIP, OVR) applies these rules.
 - Team Roster and HRIS employee data for team and department scope (ADR 0006).
 - System Settings for BR-SIG-009 (checklist items, signers, templates, metric sources).
+- `[cas.coretrack]` reads the HRIS tables through `App_Views.sql` and needs `core.hris` reachable from the server.
+- File storage (`IFileStore`, `Files:Root`) for any module that uploads.
 
 ## Known gotchas
 
 <!-- The most valuable section over time. Add an entry whenever something surprises you. -->
+
+- **`CreatedBy` is the LOGIN id, not the employee id.** The audit interceptor stamps the login's
+  `user_id`, and "own" (edit or delete for DL, STL, TL) compares `CreatedBy` with `ICurrentUser.UserId`.
+  Old Ops Portal rows hold the creator's EMPLOYEE id, so the data migrations must convert it, or migrated
+  records will not count as "own".
+- **No creator reach yet.** A creator loses sight of a record once the subject leaves their reach. The
+  old portal let a creator keep seeing it; Plan 05 (BR-PIP-005 creator check-ins) must add a hook to `ScopePolicy`.
+- **Some `app` unique constraints are not filtered on `IsActive`**, although ADR 0002 says uniqueness is
+  active-scoped. Services work around it with a 409 on duplicates and by reactivating a deactivated row.
+  The schema and align scripts still need a decision.
+- **Two tables are stamped by services, not the interceptor.** `EmployeeSavedSignature` (`CreatedAt`,
+  `DeletedAt`, via `IDateTimeProvider`) and `UserAccessTypeMenu` (`CreatedBy`, `CreatedAt`) lack the
+  auditable interface, so a new write path must stamp them itself.
+- **SQL Server compatibility level must be 130 or higher** on `cas.coretrack`. EF Core 9 translates
+  `Contains` over a list with `OPENJSON`, which older levels do not have. Confirm it before first run.
+- **Map `ISignature.IsDeleted` where the signature table has the column.** The interface has a default
+  member returning false, so a module that forgets to map it counts soft-deleted signatures as live
+  (Scorecard's table has the column).
+- **A module's signature table needs a unique index on (Record, Role)** (BR-SIG-006). Scorecard,
+  Coaching and Performance Evaluation signature tables lack one; Scorecard's needs `WHERE IsDeleted = 0`.
+  `RecordLifecycle` gives a clean 409 first, but the index is the backstop.
+- **`rowActions` treats an action as a write unless it says `readonly: true`** (destructive ones always
+  are writes), so View and Download menu items must be flagged, or they vanish for
+  HR view-only users and during an Admin preview.
+- **`[ReadDuringPreview]` goes only on POSTs whose service is side-effect free** (ADR 0007). The
+  reflection test checks names and verbs, not what the service does.
+- **`App_Menus_And_Grants.sql` runs AFTER `01_App_Migration.sql`.** The migration requires
+  `UserAccessTypes` and `Permissions` empty and deletes them first; the grants script joins by code, so
+  the migrated ids do not matter. Set `@SystemUserId` at the top, and run with `sqlcmd -I -b`. Run it a
+  second time and every "changed" counter must read 0.
+- **Two views in `App_Views.sql` are PENDING:** `vw_operation_employees` and `vw_staffings`. The old
+  bodies were not available, so the script carries a marked block for the `sp_helptext` output from
+  `[cas.ops_portal]`. Until pasted, querying them fails with "Invalid object name" (Scorecard and
+  Performance Evaluation snapshots depend on them). `ShiftDate` is mapped as `datetime` by inference; confirm on paste.
+  `vw_combined_user_informations.department_id` is mapped but the template's view body lacks it;
+  check the CoreTrack database's definition.
+- **`Files:Root` must be set** (absolute path, outside the web root) in the environment's appsettings
+  before anything resolves `IFileStore`; the app throws a message naming the key otherwise. It is
+  unset in the shipped appsettings (only `.example` files show a placeholder).
+- **A user with no `app.UserAccess` row is an Agent only if they are an employee login.** Any other
+  login gets no codes and no permissions. HR-only users have no own-record access (decision pending).
+- **Edit and delete of a record about yourself are refused for everyone** (409), Admin included. See
+  ADR 0006, Amendments.
+- **Client write permissions come from the effective types.** During an Admin preview the sidebar,
+  `accessTypes` and permissions are the previewed role's; the real Admin only sees the preview bar.

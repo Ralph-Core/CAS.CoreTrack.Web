@@ -147,6 +147,44 @@ into `AddInfrastructure`.
 
 ---
 
+## Admin role preview (ADR 0007)
+
+An Admin may preview the system as Agent or HR Personnel by sending `X-CoreTrack-Preview`. What it
+guarantees:
+
+- The header is honoured only for a caller whose REAL access types include ADMIN. For anyone else it
+  is ignored without an error, so it cannot be used to probe or to widen access.
+- During a preview the effective types are only the previewed type, permissions are the preview
+  type's grants intersected with the caller's real grants, and menus are intersected with the real
+  menus. Record scope follows the effective types. A preview never grants more than the Admin has.
+- Identity does not change: audit stamps and "own" checks still name the Admin.
+- Every request that is not GET, HEAD or OPTIONS answers 409 "Preview is read-only" before an
+  endpoint runs, unless the endpoint carries `[ReadDuringPreview]`.
+- A test checks that ADMIN's record reach covers the reach of each previewable type.
+- Only the length of an unrecognised header value is logged.
+
+**Residual risk:** `[ReadDuringPreview]` is only as safe as the service behind it. The reflection test
+keeps it on `[HttpPost("table")]` actions and off actions named like writes, but it cannot see what a
+service does. A POST that writes and carries the attribute lets a previewing Admin write. Review every
+new use of it.
+
+## Accepted by design (Plan 00, 2026-11-21)
+
+- **Saved-signature 3-active race.** `SavedSignatureService` checks "fewer than 3 active" and then
+  inserts, with no database constraint, so two simultaneous saves can leave a fourth active row. Impact
+  is low (one employee's own signature images); the client disables Save while a request is in flight.
+- **docx, xlsx and doc magic-byte checks prove the container type only.** A docx or xlsx is accepted if
+  it is any ZIP, a doc if it is any OLE file, a pdf if it starts `%PDF-`. Content can still be hostile,
+  so downloads are sent with `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`,
+  and no virus scanning exists yet.
+- **`IFileReader` is injectable outside `Application`.** The reflection test that keeps modules off
+  `IFileReader` covers the `Application` assembly only. `Web.Server` and `Infrastructure` could inject
+  it and skip the record scope check; code review is the guard there.
+- **Rich text is not sanitised on the server yet.** `RichTextField` is client-only; the first module
+  that stores rich text must add a shared server-side sanitiser.
+
+---
+
 ## Verified clean
 
 The same review checked these and found no issue. Recorded so the work is not
