@@ -53,3 +53,46 @@ IDOR risk.
   cross-department ids (expect 404) and self-records (expect refusal).
 - The scoping service depends on the `app` access tables (ADR 0005). It also needs
   employee, team and department data (Team Roster / HRIS) from the cross-schema pass.
+
+## Amendments
+
+These refine how the decision is applied. The decision above is unchanged.
+
+**2026-11-20 (Ralph): STL reach is own team plus sub-team.** The Context line "Department Lead and
+STL see their department" is refined: a Department Lead sees their department; a Senior Team Lead
+sees their own team and its sub-teams. "Sub-team" means one level down: a team whose lead (the
+employee's `TeamLeadId`, else the team's `DefaultTeamLeadId`) is an active member of the STL's own
+team. The roster has no parent-team column, so the lookup is cycle-safe and stops at one level (STL,
+then TL, then agent). If the org shape needs more levels, the change is in `EmployeeDirectory`.
+
+**2026-11-20: Department reach is the subject's current department.** A Department Lead reaches a
+record when the subject employee is in the department the lead belongs to now (`IEmployeeDirectory`),
+as the old portal did. `IScopedRecord.DepartmentId` is a snapshot kept on the record and is not used
+for reach. Department reach includes inactive employees, so records about former staff stay in scope.
+
+**2026-11-21: the senior-staff overlay covers anyone holding a senior code (BR-ACC-003).** A subject
+who holds any of OM, BPM or STL (even alongside a higher code such as ADMIN, or DL beside STL) is an
+overlay subject. The caller must outrank the subject's best senior rank, or be Admin, HR or the
+subject. Ranks: ADMIN 0; OM and BPM 1 (peers); DL 2; STL 3; TL 4; AGENT 5. HR sits outside the ranks
+and sees overlay subjects read-only.
+
+**Multi-type users are judged per type.** A caller may do an action if any one of their types allows
+it; they are read-only only when every type is read-only. Each type must itself reach the subject to
+count as a writer, so HR plus TL views everything but writes only where TL reaches. This is stricter
+than ranking the caller as a whole when DL and TL are held across departments.
+
+**Edit and delete of a record about yourself are refused for everyone (pending Ralph's
+confirmation).** BR-ACC-004 says nobody creates a record about themselves; the record scope also
+refuses edit and delete of a record whose subject is the caller, Admin, OM and BPM included (409).
+Such records only arrive through migration. The subject comments and signs through
+`EnsureCanSignAsync` with `SignerRole.Employee`.
+
+**The module contract.** (1) Pass the lookup result straight into `IRecordScope`, null included: a
+missing id and a hidden one then take the same path, and a module never throws its own
+`NotFoundException` for a scoped entity (use `RecordRef.NotFound()` if it must). (2) Call
+`EnsureCanCreateAboutAsync` before any FK or existence check on the subject employee, so an unknown
+employee and an out-of-scope one both answer the same 404. (3) The subject comments on and signs
+their own record through `EnsureCanSignAsync` with `SignerRole.Employee`, never through
+`EnsureCanEditAsync`. (4) List and table queries go through `ApplyAsync` before paging. The caller's
+access types come only from `ICurrentUser.GetAccessTypeCodesAsync`, so Admin previews (ADR 0007)
+narrow scope automatically.
