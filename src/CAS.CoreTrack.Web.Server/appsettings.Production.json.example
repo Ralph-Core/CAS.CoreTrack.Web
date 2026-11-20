@@ -1,5 +1,5 @@
 {
-  "//": "Copy this file to appsettings.Development.json and fill in real values.",
+  "//": "Copy this file to appsettings.Production.json (git-ignored) on the server and fill in real values. For local development copy appsettings.Development.json.example to appsettings.Development.json instead.",
   "//_defaultconnection": "REQUIRED in every environment. The super-application database.",
   "//_system_template": "OPTIONAL, Development only. Defaults below to the local SQL Express instance, database core.agile.system.template, using Windows authentication - change it if your local database differs. When set, this is used verbatim as the tenant/client database and the encrypted database_connections lookup is skipped entirely - no database_connections row and no DbManagerEncryptionKey setting needed. Leave blank or remove to use the normal encrypted lookup. Ignored outside Development.",
 

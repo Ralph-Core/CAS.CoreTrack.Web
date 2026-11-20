@@ -33,7 +33,7 @@ is signed off with a written go-live checklist and rollback plan.
   - `Cors:AllowedOrigins`;
   - email settings pointed at a safe sink or the real HR mailbox, as Ralph decides;
   - the Serilog path.
-- [ ] Script run order: schemas → align → menus/grants → migrations 00–10 → executive views.
+- [ ] Script run order: schemas → align → migrations 00–01 → menus/grants (`App_Menus_And_Grants.sql`, which must run AFTER `01_App_Migration.sql`) → migrations 02–10 → executive views.
   Ralph runs them, with backups first.
 - [ ] Create a test account for each access type.
 

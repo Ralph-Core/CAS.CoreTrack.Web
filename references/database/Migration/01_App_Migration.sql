@@ -11,8 +11,10 @@
        emailed link that uses an id stays valid.
      - The tables this script fills are EMPTY before it runs; it stops otherwise.
      - Modules are migrated one at a time; app goes first.
-     - 2026-11-18: access is set up BY HAND in CoreTrack, gradually. This script
-       migrates only the base data; grants, user access and menus are NOT copied.
+     - 2026-11-18: access is not copied from the old database. This script migrates
+       only the base data. Menus and the RBAC grants are seeded by
+       App_Menus_And_Grants.sql (run it AFTER this script); user access (UserAccess)
+       is set up in CoreTrack.
 
    Old (cas.ops_portal.dbo)        ->  New (cas.coretrack.app)
    ------------------------------      --------------------------------------------

@@ -57,7 +57,7 @@
    /trainee-attendance/certification-summary Certification Summary
    /trainee-attendance/roster                Roster
    /trainee-attendance/team-roster           Team Roster
-   /trainee-attendance/team-violation-reportsTeam Violation Reports
+   /trainee-attendance/team-violation-reports Team Violation Reports
    /trainee-attendance/my-evrs               My EVRs
    /trainee-attendance/rule-settings         Rule Settings
    /announcements                            Announcements
@@ -782,7 +782,7 @@ SELECT @MenusInserted        AS MenusInserted,
    7. DRIFT REPORT  (read-only: what is in the database but not in this file)
    Nothing here is changed by the script. Review each list; deactivate by hand if it is wrong.
    ============================================================================= */
--- 7.1 Active menu rows this file does not know (e.g. the template's Categories / Items until Task 12).
+-- 7.1 Active menu rows this file does not know (e.g. a row added by hand in System Configuration, or a route a module plan has since renamed).
 SELECT N'menu not in script' AS Drift, s.MenuId, s.MenuPath, s.MenuName
 FROM app.SystemMenus s
 WHERE s.IsActive = 1 AND NOT EXISTS (SELECT 1 FROM #Menus v WHERE v.MenuPath = s.MenuPath)

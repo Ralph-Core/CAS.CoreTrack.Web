@@ -8,8 +8,8 @@
                 names, positions, departments, teams and shift attendance. They replace the
                 old portal's dbo views in [cas.ops_portal]. Column names are PascalCase
                 (the old evr views used snake_case; they are aliased here).
-   Applied    : applied twice to a scratch DB by Ralph (re-runnable: CREATE OR ALTER).
-                Not yet applied - Ralph runs it. Nothing here changes data.
+   Applied    : NOT yet applied anywhere (re-runnable: CREATE OR ALTER).
+                Ralph runs it. Nothing here changes data.
 
    Old view (dbo, [cas.ops_portal])    New view (this file)           Status
    ----------------------------------  -----------------------------  ---------------------------

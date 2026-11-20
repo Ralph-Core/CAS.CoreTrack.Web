@@ -446,7 +446,9 @@ GO
 /* =============================================================================
    6. SEED DATA
    Grants (UserAccessTypePermissions), menus and user access are data from
-   the old database and are not seeded here.
+   the old database and are not seeded here. Menus and the RBAC grants are seeded by
+   App_Menus_And_Grants.sql (run it AFTER 01_App_Migration.sql); UserAccess rows are
+   set up in CoreTrack.
    ============================================================================= */
 
 -- 6.1 Access types (names as in AccessTypes.cs, title-cased)

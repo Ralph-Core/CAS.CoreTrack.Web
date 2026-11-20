@@ -1,5 +1,15 @@
 # Runtime Acceptance Checks
 
+> **Historical: this checklist predates Plan 00 (Foundation), 2026-11-21. Do not run it as written.**
+> It was written for the template's own tables and sample modules: `dbo.user_access`, `dbo.system_menus`,
+> the `systemmenu.*` / `useraccess.*` / `useraccesstype.*` permission codes, the Categories and Items
+> sample modules (removed in Plan 00, Task 12) and the `db/seed/` scripts (replaced by
+> `references/database/`, ADR 0001). Access now reads the `app.*` tables (ADR 0005) and System
+> Configuration uses `systemsettings.*`. For the current picture see `docs/modules/access.md`
+> (entities, gotchas), `docs/adr/0005-access-control-uses-the-app-schema.md`, the README's "Database
+> setup", and `docs/SECURITY-NOTES.md`. The steps below are kept only as the record of what was
+> checked against the template.
+
 This file records runtime verification steps that could not be executed in the
 implementation environment (no reachable super-application SQL Server, no
 issued bearer token) and must be run by a developer with access to a real

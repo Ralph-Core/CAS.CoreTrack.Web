@@ -12,10 +12,8 @@ src/
   CAS.CoreTrack.Application/     class library, net9.0
   CAS.CoreTrack.Infrastructure/  class library, net9.0
   CAS.CoreTrack.Web.Server/      ASP.NET Core Web API, net9.0
-db/
-  000_create_database.sql             creates the tenant database, run against master
-  bootstrap.ps1                       creates the database + applies every seed, in order
-  seed/                               idempotent SQL, see "Database setup" below
+references/database/               the schema of record (ADR 0001): Sql/, Manual/, Migration/,
+                                      run order in "Database setup" below
 docs/
   ADDING-A-MODULE.md                  walkthrough for scaffolding a new module
   ARCHITECTURE.md                     reference graph, startup sequence, request lifecycle
@@ -119,7 +117,7 @@ add a field beyond the generated `Name`/`Description`/`IsActive`.
   either row is missing, the app will not start. See "Startup sequence" in
   `docs/ARCHITECTURE.md` for exactly what happens and why.
 - The client/tenant application database itself (whatever `CoreTrack` decrypts
-  to), reachable from this machine, where `db/seed/` will be run.
+  to), reachable from this machine, where the scripts in `references/database/` will be run (see "Database setup").
 - A bearer token issued by the configured `Authentication:Authority`
   (`src/CAS.CoreTrack.Web.Server/appsettings.json`) for any endpoint that is not
   `[AllowAnonymous]` — every endpoint except `GET /api/health`.
@@ -198,88 +196,48 @@ configuration.
 
 ## Where permission strings come from
 
-`[HasPermission("systemsettings.view")]` checks the `permissions` claim of the CAS bearer
-token — a single comma-separated string, read in
-`src/CAS.CoreTrack.Infrastructure/Identity/CurrentUser.cs`. **Permission strings are
-issued by the identity server** (`Authentication:Authority`); they are not stored in this
-project's database and there is nothing to seed.
+`[HasPermission("systemsettings.view")]` is checked against this application's own `app`
+tables, not the token: `CurrentUser` (`src/CAS.CoreTrack.Infrastructure/Identity/CurrentUser.cs`)
+joins `app.UserAccess` -> `app.UserAccessTypes` -> `app.UserAccessTypePermissions` ->
+`app.Permissions` on every request (ADR 0005). The token proves identity only. A grant or a
+revocation therefore takes effect on the next request, and the permission codes and which access
+type holds them are seeded by `references/database/Sql/App_Menus_And_Grants.sql`.
 
-`user_access` and `system_menus` are a different mechanism and govern the **sidebar and
-system access** only: `user_access` says whether a user may reach this system at all
-(`verify_token` 404s without a row), and `system_menus` says which menu entries their
-access type sees. Neither table has a permission column, and **granting a `user_access`
-row grants no API permission whatsoever** — a user with a `user_access` row but no
-`systemsettings.create` still gets 403 from `POST /api/system-menus`.
-
-So the path from "valid CAS token" to "token containing `systemsettings.create`" does not run
-through this repository: ask whoever administers the identity server to have the
-permission issued for the relevant role, then re-issue the token. Until they do, the
-endpoint 403s no matter what this database contains.
+The same tables drive the sidebar: `app.SystemMenus` and `app.UserAccessTypeMenus` say which
+menu entries an access type sees. A user with no `app.UserAccess` row is treated as an Agent if
+they are an employee; any other login gets no permissions.
 
 ## Database setup
 
-Everything below targets the **client/tenant application database** (the one
-`CoreTrack` resolves to — not the super-application database).
+The schema of record is `references/database/` (ADR 0001), not `db/seed/`. Everything runs
+against the **CoreTrack application database** (`[cas.coretrack]`, what `ConnectionStrings:CoreTrack`
+points at), never the super-application database. Agents do not run these scripts; a developer
+does, with a backup first.
 
-### Quick start
+| Folder | What |
+| --- | --- |
+| `references/database/Sql/` | One fresh-build schema file per module (`App_Schema.sql`, `App_Views.sql`, `Scorecard_Schema.sql`, ...), each with design notes |
+| `references/database/Manual/` | Align scripts for tables first created by hand (`app_align.sql`, ...) |
+| `references/database/Migration/` | Numbered data migrations from the old Ops Portal database (`00_Migration_Setup.sql` ... `07_...`) |
 
-`db/bootstrap.ps1` creates the database and applies every seed script in order:
+Run order: schemas, then align scripts, then `Migration/00_Migration_Setup.sql` and
+`Migration/01_App_Migration.sql`, then `Sql/App_Menus_And_Grants.sql` (it must run AFTER
+`01_App_Migration.sql`, which needs the access tables empty), then migrations 02 onward.
+`App_Views.sql` needs `App_Schema.sql` first; two of its views are still pending (see
+`docs/modules/access.md`, Known gotchas).
 
-```powershell
-.\db\bootstrap.ps1 -Server <server> -Database <database>
-```
-
-It is idempotent, so re-running it is also how you apply newly added seed scripts to an
-existing database. Pass `-SeedOnly` to skip creation and apply the seeds alone:
-
-```powershell
-.\db\bootstrap.ps1 -Server <server> -Database <database> -SeedOnly
-```
-
-The runner discovers `db/seed/*.sql` by globbing and sorts by filename, so a newly added
-script is picked up automatically — the numeric prefix *is* the dependency order. It runs
-`sqlcmd` with `-b`, so a failing script stops the run instead of letting the next one
-execute against a half-built database.
-
-### Manual sequence
-
-The equivalent by hand. `db/000_create_database.sql` runs against **`master`**, because
-the database it creates does not exist yet; the seeds run against that new database:
+Run every script with `sqlcmd -I` (QUOTED_IDENTIFIER ON, required by the filtered indexes) and
+`-b` (stop on the first error):
 
 ```powershell
-sqlcmd -S <server> -d master -I -v DbName="<database>" -i db/000_create_database.sql
-sqlcmd -S <server> -d <database> -I -i db/seed/001_template_tables.sql
-sqlcmd -S <server> -d <database> -I -i db/seed/002_reference_module.sql
-sqlcmd -S <server> -d <database> -I -i db/seed/003_system_configuration_menu.sql
-sqlcmd -S <server> -d <database> -I -i db/seed/004_permissions.sql
+sqlcmd -S <server> -d "cas.coretrack" -I -b -i references/database/Sql/App_Schema.sql
 ```
 
-The `-I` flag turns `QUOTED_IDENTIFIER` ON for the session; `sqlcmd` defaults it OFF, and
-`002_reference_module.sql` creates `UX_categories_name` as a **filtered** index (`WHERE
-is_active = 1`), which SQL Server refuses to create unless `QUOTED_IDENTIFIER` is ON.
+`App_Menus_And_Grants.sql` needs `@SystemUserId` set at the top of the file before you run it.
+Each script's header says how to run it and how to confirm a second run changes nothing.
 
-Every script is idempotent — `CREATE DATABASE` is guarded by a `DB_ID(...) IS NULL`
-check, every `CREATE TABLE` by `IF OBJECT_ID(...) IS NULL`, every index by a
-`sys.indexes` check, and every insert by an existence check — so re-running any of them
-against a database that already has these tables is safe and a no-op.
-
-`000_create_database.sql` creates the empty database and sets `READ_COMMITTED_SNAPSHOT`
-ON so readers do not block on writers. `DbName` has no default: without `-v DbName`,
-`sqlcmd` aborts rather than create a database under a guessed name. This script creates
-the **client/tenant** database only — the super-application database that holds
-`database_connections` remains outside this template's scope, as described above.
-
-`001_template_tables.sql` creates the spine tables (`user_access_types`,
-`user_access`, `system_menus`, `system_settings`, `audit_logs`) and seeds the
-`Administrator`/`User` access types. It leaves the example grant that links a real user
-to `Administrator` **commented out** — it needs a real `login_credentials.id` that only
-the deploying developer knows, so uncomment and edit that `INSERT` yourself once you
-know which user should have access; see `docs/RUNTIME-ACCEPTANCE.md`'s Task 12 section
-for what happens if you skip this.
-
-`002_reference_module.sql` creates the reference module tables (`categories`, `items`)
-and their menu rows, and depends on `001_template_tables.sql` having already run
-(it reads `user_access_types` and writes to `system_menus`).
+`references/template/db/` is the template's own `dbo` scripts, kept as reference only; it is not
+run against CoreTrack.
 
 ## Run
 
