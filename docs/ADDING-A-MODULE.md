@@ -167,11 +167,11 @@ should have been automatic:
    ```
 
 2. **No permission is issued by generating the module.** `[HasPermission("<entity>.view")]`
-   (and `.create`/`.edit`/`.delete`) is resolved from the `permissions` and
-   `user_access_type_permissions` tables in this application's own database.
+   (and `.create`/`.edit`/`.delete`) is resolved from `app.Permissions` and
+   `app.UserAccessTypePermissions` in this application's own database (ADR 0005).
    **Until you add the new strings to `permissions` and grant them to a role, every one
    of this module's endpoints answers 403.** Follow the pattern in
-   `db/seed/004_permissions.sql`: insert the four strings, then grant them to the roles
+   `db/seed/004_permissions.sql`: insert the four strings into `app.Permissions`, then grant them to the access types
    that should have them. The user does *not* need to re-authenticate — the grant
    applies on their next request. There is
    no seed step that fixes this — see the root README's "Where permission strings

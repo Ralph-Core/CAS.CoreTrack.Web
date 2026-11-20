@@ -3,7 +3,7 @@
 Findings from a whole-branch security review of the backend foundation, plus two
 findings raised earlier against the infrastructure layer.
 
-**None of these are fixed.** They are recorded so that whoever builds on this
+**None of these are fully fixed** (the High item is partly resolved). They are recorded so that whoever builds on this
 template decides deliberately rather than inheriting them unknowingly. Each entry
 says what the actual exposure is, and why it was left alone.
 
@@ -21,25 +21,31 @@ Two things worth knowing before reading:
 
 ## High
 
-### `user_access` is not enforced on data endpoints
+### `user_access` revocation is only partly effective (partly resolved 2026-11-20)
 
-A user's `user_access` row governs whether they belong to this system. No data
-endpoint consults it. Authorization rests entirely on the JWT and on
-`[HasPermission]`, both of which are satisfied by a token that was valid when
-issued.
+**Resolved:** access now reads the `app.*` tables (ADR 0005). Every `[HasPermission]`
+request queries `app.UserAccess` and the grants through `CurrentUser`
+(`UserAccess` -> `UserAccessTypes` -> `UserAccessTypePermissions` -> `Permissions`, every
+row `IsActive`), once per request and not cached across requests. Deactivating a grant,
+an access type or a permission therefore takes effect on the caller's next request, even
+while their token is still alive.
 
-**The exposure:** deactivating a `user_access` row does not revoke API access
-while that user's token is still alive. Local offboarding is ineffective until
-the token expires.
+**What remains:**
 
-**Why it was not fixed:** enforcement means a database round-trip on every
-request, which changes the performance profile of every system generated from
-this template. That is an architectural decision belonging to whoever owns the
-platform.
+- For an **employee** login, deactivating every grant does not revoke access: with no
+  active row the user is treated as Agent ("no row = Agent", App_Schema section 2.4) and
+  keeps the Agent permissions. A client or unknown login with no active row gets nothing.
+- Offboarding still depends on the login's `is_active`. Only the Agent fallback (employee
+  resolution) reads it. An inactive login that still has active grants keeps those
+  permissions, because the grant query does not look at the login. Deactivate the grants
+  as well as the login.
 
-`docs/CONVENTIONS.md` previously claimed this gate *was* enforced. That claim was
-removed — a template documenting a control it does not implement is worse than
-one documenting the gap. **If you implement enforcement, update that section.**
+**Why the rest was not fixed:** closing it means the permission query must also check the
+login's `is_active`/`is_lock_out`, and the Agent fallback needs an explicit "revoked"
+state distinct from "no row". Both are decisions for the platform owner.
+
+`docs/CONVENTIONS.md` describes the per-request check in "Access control reads the `app`
+schema".
 
 ---
 

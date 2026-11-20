@@ -44,7 +44,7 @@ wall-clock time — every timestamp a user reads must come from here, never from
 clock and the same timezone. `CreatedAt`/`CreatedBy`/`UpdatedAt`/`UpdatedBy` are never
 assigned by a service — `AuditableEntityInterceptor`
 (`src/CAS.CoreTrack.Infrastructure/Persistence/Interceptors/AuditableEntityInterceptor.cs`)
-stamps every tracked `IAuditableEntity` in `SavingChanges`/`SavingChangesAsync`. Look at
+stamps every tracked `IAuditableRecord` (INT user ids) in `SavingChanges`/`SavingChangesAsync`, and throws a `ConflictException` when a NOT NULL `CreatedBy` has no signed-in user. Look at
 `CategoryService.CreateAsync`: it never sets `CreatedAt`, yet the row it returns has one.
 If a service stamped these fields itself, an update path that forgets to touch
 `UpdatedAt` would silently keep a stale value — the interceptor makes that omission
@@ -122,21 +122,16 @@ two, and nowhere else. `HasPermission` throws `ForbiddenException` when
 the permission list would say it can) but every call it makes would 403, which is a much
 harder bug to notice than an element that simply does not render.
 
-Permissions live in **this** application's database (the `CoreTrack` connection),
-not in the token. Two tables hold them: `permissions` lists every string this
-application recognises, and `user_access_type_permissions` grants a permission to a role
-(`user_access_types`). A user inherits grants through the `user_access` row that already
-assigns their role, so `user_access` now decides both the sidebar **and** API
-authorization.
-
-`src/CAS.CoreTrack.Infrastructure/Identity/CurrentUser.cs` resolves that join once
-per request and caches it for the scope. The token is still required — it proves *who*
-the caller is via `user_id` — but it no longer says what they may do. The practical
-benefit: granting a permission takes effect on the user's next request, with no need for
-the identity server to reissue anything. Adding a new permission string is a row in
-`permissions` plus a grant, both in `db/seed/004_permissions.sql`;
-see the README's "Where permission strings come from" section. Searching this
-repository for a seeded permission row is the wrong search: there is nothing to find.
+Permissions live in **this** application's database (the `CoreTrack` connection), not in
+the token, in the `app` schema (ADR 0005). `app.Permissions` lists every code the
+application recognises, `app.UserAccessTypePermissions` grants a code to an access type
+(`app.UserAccessTypes`), and a user inherits grants through their `app.UserAccess` rows.
+`src/CAS.CoreTrack.Infrastructure/Identity/CurrentUser.cs` resolves the effective access
+types and the permissions once per request, all rows `IsActive`; nothing is cached across
+requests. The token proves *who* the caller is via `user_id`; it does not say what they may
+do, so a grant or revocation takes effect on the next request. Adding a permission is a row
+in `app.Permissions` plus a grant (the seeded catalog is in
+`references/database/Sql/App_Schema.sql`).
 
 ## Create and update return the DTO by re-reading through the projection only when it carries a joined field
 
@@ -243,30 +238,18 @@ dotnet ef migrations add <Name> `
 
 `--context` is required because this assembly holds two `DbContext`s.
 
-## `user_access` is not an API gate — known enforcement gap
+## Access control reads the `app` schema
 
-`user_access` is read in two places: `UserAccessRepository.GetLoggedUserAsync` (for
-`verify_token` and the menu endpoints) and `CurrentUser.Permissions`, which joins it to
-`user_access_type_permissions` to decide authorization for every `[HasPermission]`
-endpoint.
+Every `[HasPermission]` request runs the `app.UserAccess` -> `UserAccessTypes` ->
+`UserAccessTypePermissions` -> `Permissions` join through `CurrentUser` (ADR 0005), so
+deactivating a grant, an access type or a permission revokes access on the next call.
+Two gaps remain: an employee login with no active grant falls back to Agent ("no row =
+Agent"), and the login's `is_active`/`is_lock_out` are not part of the grant query, so an
+inactive login with active grants keeps its permissions. System Configuration is gated by
+`systemsettings.view/create/edit/delete`.
 
-Because that join runs per request, setting `user_access.is_active = 0` — the natural
-offboarding action — **does** now revoke API access on the user's next call, without
-waiting for their token to expire. Deactivating a grant row or a permission row has the
-same immediate effect. This was not true when permissions came from the token. Note that
-the `is_active` and `is_lock_out` flags on
-`vw_combined_user_informations`: they are mapped into the model but are not part of any
-authorization decision.
-
-If a system built from this template needs local revocation to take effect immediately,
-that is a deliberate addition, not a configuration change: an authorization handler or
-global filter that resolves the caller's `user_access` row once per request (caching it in
-`HttpContext.Items`) and runs before `PermissionFilter`. It costs one database round-trip
-per request, which is why the template does not impose it on every project by default.
-
-This is one of several known, unfixed findings. `docs/SECURITY-NOTES.md` records them
-all, with what each one actually exposes and why it was left alone — read it before
-putting a system built from this template into production.
+See `docs/SECURITY-NOTES.md` for the open findings and
+`docs/adr/0005-access-control-uses-the-app-schema.md`.
 
 ## Generated modules
 

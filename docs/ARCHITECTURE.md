@@ -10,8 +10,8 @@ Web.Server         --> Application, Infrastructure
 ```
 
 `CAS.CoreTrack.Domain` has zero project references and zero package references.
-It holds entities (`Entities/`), the `IAuditableEntity` marker
-(`Common/IAuditableEntity.cs`), and enums (`Enums/`) — plain C#, nothing that
+It holds entities (`Entities/`), the `IAuditableRecord` marker
+(`Common/IAuditableRecord.cs`; INT `CreatedBy`/`UpdatedBy`), and enums (`Enums/`) — plain C#, nothing that
 depends on how it is persisted or served. This is enforced, not incidental: a
 `[Column]`/`[Table]` attribute or an EF Core package reference here would mean
 persistence concerns had leaked into the one project every other project depends on.
@@ -157,9 +157,10 @@ A request to, say, `POST /api/categories` flows:
    `CurrentApplicationDbContext`; `SaveChangesAsync` commits it.
 5. **Interceptor** (`AuditableEntityInterceptor`,
    `Infrastructure/Persistence/Interceptors/AuditableEntityInterceptor.cs`) runs inside
-   `SaveChangesAsync`, before the SQL is sent: it walks every tracked `IAuditableEntity`
+   `SaveChangesAsync`, before the SQL is sent: it walks every tracked `IAuditableRecord`
    and stamps `CreatedAt`/`CreatedBy` (added rows) and `UpdatedAt`/`UpdatedBy`
-   (added or modified rows) from `ICurrentUser.UserId` and `IDateTimeProvider.Now`.
+   (modified rows) from `ICurrentUser.UserId` (an INT) and `IDateTimeProvider.Now`. It throws
+   a `ConflictException` when a NOT NULL `CreatedBy` has no signed-in user.
 6. Any exception raised anywhere in steps 1-5 unwinds past the filters and the
    controller action back to `ExceptionHandlingMiddleware`
    (`Web.Server/Middleware/ExceptionHandlingMiddleware.cs`), which is why it must be

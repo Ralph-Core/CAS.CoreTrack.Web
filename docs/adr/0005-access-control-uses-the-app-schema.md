@@ -1,6 +1,6 @@
 # 0005. Access control uses the `app` schema tables
 
-- **Status:** Accepted (code not yet moved)
+- **Status:** Accepted; implemented 2026-11-20 on `ct/00-foundation`
 - **Date:** 2026-11-20
 - **Deciders:** Ralph Magat
 
@@ -32,17 +32,27 @@ tables are not used.
 
 ## Consequences
 
-The following still read the `dbo` tables and must move to `app.*`, mapped per ADR 0003:
-
-- `CurrentUser` (permissions);
-- `UserAccessRepository` (logged-in user and menu tree);
-- the System Configuration slice (services, DTOs, client);
-- the entities and configurations for `UserAccess`, `UserAccessType`, `Permission`,
-  `UserAccessTypePermission` and `SystemMenu`, plus a new `UserAccessTypeMenu`.
-
-Until that work is done, grants written to `app.*` (including the generator's, ADR 0004)
-have no effect on the running API. The move should also merge `IAuditableEntity` into
-`IAuditableRecord`.
+`CurrentUser`, `UserAccessRepository`, the System Configuration slice and the entities and
+configurations for the `app` access tables now read `app.*`, mapped per ADR 0003. Grants
+written to `app.*` (including the generator's, ADR 0004) take effect on the next request.
+`IAuditableEntity` was merged into `IAuditableRecord` (INT `CreatedBy`/`UpdatedBy`).
 
 Record-level access (scope by role, the senior-staff overlay) is a separate decision.
 It builds on these tables and on each module's RBAC matrix.
+
+## Implementation notes
+
+Added 2026-11-20; the decision above is unchanged.
+
+- **One seam.** `CurrentUser.GetAccessTypeCodesAsync`
+  (`src/CAS.CoreTrack.Infrastructure/Identity/CurrentUser.cs`) is the only place that decides
+  which access types a request acts as. Permissions, the menu tree and `verify_token` derive
+  from it. Permissions are joined `UserAccess` -> `UserAccessTypes` ->
+  `UserAccessTypePermissions` -> `Permissions`, all `IsActive`, memoised per request only.
+- **System Configuration** (`SystemMenus`, `UserAccesses`, `UserAccessTypes` services) is
+  gated by `systemsettings.view/create/edit/delete`, replacing the old `systemmenu.*`,
+  `useraccess.*` and `useraccesstype.*` codes.
+- **Agent fallback is employee-only.** A login with no active `UserAccess` row is treated as
+  Agent (App_Schema section 2.4) only when it resolves to an HRIS employee; other logins get
+  no access. Offboarding by `is_active` is still not enforced on the grant query (see
+  `docs/SECURITY-NOTES.md`).
