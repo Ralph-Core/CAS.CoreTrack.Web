@@ -29,9 +29,11 @@ re-implement them.
 | BPM (`BUSINESS_PROCESS_MANAGER`) | See `app.Permissions` seed | As Admin |
 | HR Personnel (`HR_PERSONNEL`) | See `app.Permissions` seed | All records, view only (decision #2 may narrow this) |
 | Department Lead (`DEPARTMENT_LEAD`) | See `app.Permissions` seed | Own department; create; edit own until signed; delete own unsigned |
-| Senior Team Lead (`SENIOR_TEAM_LEAD`) | See `app.Permissions` seed | Own team and sub-team (decided by Ralph, 2026-11-20, BR-ACC-001); create; edit own until signed; delete own unsigned |
+| Senior Team Lead (`SENIOR_TEAM_LEAD`) | See `app.Permissions` seed | Own team and sub-team (decided by Ralph, 2026-11-20, BR-ACC-001; sub-team definition pending his confirmation); create; edit own until signed; delete own unsigned |
 | Team Lead (`TEAM_LEAD`) | See `app.Permissions` seed | Own team; create; edit own until signed; delete own unsigned |
 | Agent (`AGENT`) | See `app.Permissions` seed | Own records only; no create, edit or delete |
+
+A user holding several access types may do an action if any one type allows it; they are read-only only when every type is read-only (BR-ACC-001). Records about anyone holding a senior code (OM, BPM, STL) follow BR-ACC-003 even if the subject also holds a higher code. Open questions are listed in `docs/BUSINESS-RULES.md`.
 
 Exact permission strings are per module and live in each module's doc and the `app.Permissions` seed.
 
