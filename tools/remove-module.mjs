@@ -73,6 +73,27 @@ try {
   fail(error.message);
 }
 
+// The System Configuration modules are CoreTrack's hand-authored reference slice (design D7):
+// the templates under tools/templates and the docs are modelled on them, and they hold
+// access control and menus for the whole system. They were not made by generate-module.mjs,
+// so this script could only half-delete them (service, validators, controller, router entries)
+// and leave the rest. SavedSignature is a core shared feature (its entity is
+// EmployeeSavedSignature, whose file this script would not find), so both names are listed.
+// Matched on the derived Entity (not the raw argument or the plural), so --plural cannot
+// be used to route around the check: deriveNames always sets Entity to the literal singular
+// input, regardless of any --plural override.
+const RESERVED_ENTITIES = ["SystemMenu", "UserAccess", "UserAccessType", "SavedSignature", "EmployeeSavedSignature"];
+if (RESERVED_ENTITIES.includes(names.Entity)) {
+  fail(
+    `"${names.Entity}" is one of CoreTrack's core System Configuration / shared modules ` +
+      `(${RESERVED_ENTITIES.join(", ")}) and cannot be removed by this script.
+` +
+      `  The templates and docs were modelled on these modules, and they gate access for the whole system.
+` +
+      `  If you genuinely need to remove one, delete its files by hand.`,
+  );
+}
+
 // ---------- targets: must match generate-module.mjs's write list path-for-path ----------
 //
 // generate-module.mjs writes 14 files:

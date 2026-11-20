@@ -7,7 +7,7 @@
 /**
  * English pluralisation, good enough for entity names.
  * Covers the cases this template actually hits: Category -> Categories (y after
- * a consonant; a fixture word, not a module in this repo), Box -> Boxes (sibilant), Invoice -> Invoices (default).
+ * a consonant; just an example, not a module in this repo), Box -> Boxes (sibilant), Invoice -> Invoices (default).
  * Anything irregular takes the --plural override rather than a rule here.
  */
 export function pluralize(word) {

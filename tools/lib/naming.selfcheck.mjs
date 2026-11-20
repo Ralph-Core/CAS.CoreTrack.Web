@@ -1,3 +1,5 @@
+import { fileURLToPath } from "node:url";
+import { spawnSync } from "node:child_process";
 import { deriveNames, pluralize, toSnake } from "./naming.mjs";
 
 let failures = 0;
@@ -67,6 +69,16 @@ for (const [label, fn] of [
   } catch {
     /* expected */
   }
+}
+
+// remove-module.mjs must refuse the core modules (also via --plural) before deleting anything.
+const removeScript = fileURLToPath(new URL("../remove-module.mjs", import.meta.url));
+for (const args of [
+  ["SystemMenu"], ["UserAccess"], ["UserAccessType"], ["SavedSignature"], ["EmployeeSavedSignature"],
+  ["SystemMenu", "--plural=Menus", "--partial", "--force"],
+]) {
+  const run = spawnSync(process.execPath, [removeScript, ...args], { encoding: "utf8" });
+  check(`remove-module refuses ${args.join(" ")}`, run.status === 1 && run.stderr.includes("cannot be removed by this script"), true);
 }
 
 if (failures > 0) {
