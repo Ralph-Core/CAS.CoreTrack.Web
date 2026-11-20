@@ -13,10 +13,11 @@ public sealed class EmployeeDirectorySource(CurrentApplicationDbContext db) : IE
 			.FirstOrDefaultAsync(ct);
 
 	public async Task<int?> EmployeeIdForUserAsync(int userId, CancellationToken ct) =>
-		// A client login has a reference id too, so insist on an HRIS employee behind it.
+		// Only user_type = 1 logins carry an HRIS EmployeeId in user_reference_id; a client login's
+		// reference id is a client_informations id from an overlapping id space.
 		await (
 			from user in db.VwCombinedUserInformations.AsNoTracking()
-			where user.UserId == userId && user.IsActive
+			where user.UserId == userId && user.IsActive && user.UserType == LoginUserTypes.Employee
 			join employee in db.VwEvrTraineeEmployees.AsNoTracking()
 				on user.UserReferenceId equals employee.EmployeeId
 			select (int?)employee.EmployeeId).FirstOrDefaultAsync(ct);
@@ -28,7 +29,8 @@ public sealed class EmployeeDirectorySource(CurrentApplicationDbContext db) : IE
 				on user.UserReferenceId equals employee.EmployeeId
 			join access in db.AppUserAccesses.AsNoTracking() on user.UserId equals access.UserId
 			join type in db.AppUserAccessTypes.AsNoTracking() on access.UserAccessTypeId equals type.UserAccessTypeId
-			where employee.EmployeeId == employeeId && access.IsActive && type.IsActive
+			where user.UserType == LoginUserTypes.Employee && user.IsActive
+				&& employee.EmployeeId == employeeId && access.IsActive && type.IsActive
 			select type.AccessTypeCode).Distinct().ToListAsync(ct);
 
 	public async Task<IReadOnlyList<RosterRow>> ActiveRosterAsync(CancellationToken ct) =>

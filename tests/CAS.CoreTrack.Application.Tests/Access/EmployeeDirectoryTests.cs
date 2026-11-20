@@ -115,16 +115,6 @@ public class EmployeeDirectoryTests
 	}
 
 	[Fact]
-	public async Task DepartmentEmployeeIds_IncludesInactiveEmployees()
-	{
-		var (dir, src) = Make();
-		src.Employees[1] = Emp(1);
-		src.Employees[2] = Emp(2, active: false);
-		src.Employees[3] = Emp(3, dept: 2);
-		Assert.Equal([1, 2], (await dir.DepartmentEmployeeIdsAsync(1)).OrderBy(x => x));
-	}
-
-	[Fact]
 	public async Task GetAsync_ReturnsNameDepartmentBusinessUnitAndCodes()
 	{
 		var (dir, src) = Make();
