@@ -1,0 +1,118 @@
+using CAS.CoreTrack.Application.Common.Access;
+using CAS.CoreTrack.Application.Common.Interfaces;
+using CAS.CoreTrack.Infrastructure.Records;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using NSubstitute;
+using static CAS.CoreTrack.Application.Common.Access.AccessTypeCodes;
+
+namespace CAS.CoreTrack.Application.Tests.Access;
+
+/// <summary>
+/// Ruling 12: <see cref="IRecordScope.ApplyAsync{T}"/> must translate to SQL. These run the filter
+/// on SQLite (a relational provider, which throws on anything it cannot translate, unlike
+/// LINQ-to-objects or the InMemory provider) over a small scoped entity whose subject column has
+/// a module-style name.
+/// </summary>
+public sealed class RecordScopeRelationalTests : IDisposable
+{
+	private sealed class ScopedRow
+	{
+		public int RowId { get; set; }
+		public int EmployeeId { get; set; }
+	}
+
+	private sealed class ScopeDb(DbContextOptions<ScopeDb> options) : DbContext(options)
+	{
+		public DbSet<ScopedRow> Rows => Set<ScopedRow>();
+
+		protected override void OnModelCreating(ModelBuilder b) =>
+			b.Entity<ScopedRow>(e => { e.ToTable("Rows"); e.HasKey(x => x.RowId); });
+	}
+
+	private readonly SqliteConnection _connection = new("DataSource=:memory:");
+	private readonly ScopeDb _db;
+
+	public RecordScopeRelationalTests()
+	{
+		_connection.Open();
+		_db = new ScopeDb(new DbContextOptionsBuilder<ScopeDb>().UseSqlite(_connection).Options);
+		_db.Database.EnsureCreated();
+		for (var id = 1; id <= 8; id++) _db.Rows.Add(new ScopedRow { EmployeeId = id });
+		_db.SaveChanges();
+		_db.ChangeTracker.Clear();
+	}
+
+	public void Dispose()
+	{
+		_db.Dispose();
+		_connection.Dispose();
+	}
+
+	// Caller employee 1, team {2, 6, 7, 8}, department 10 = {1..4, 6, 7, 8}; 6 OM, 7 BPM, 8 STL.
+	private static RecordScope Scope(string[] codes, int? employeeId = 1)
+	{
+		var directory = Substitute.For<IEmployeeDirectory>();
+		directory.CurrentEmployeeIdAsync(Arg.Any<CancellationToken>()).Returns(employeeId);
+		directory.GetAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(call =>
+			new EmployeeInfo(call.Arg<int>(), "F", "L", null, call.Arg<int>() == 5 ? 20 : 10, "D", null, true, []));
+		directory.TeamMemberIdsAsync(1, Arg.Any<bool>(), Arg.Any<CancellationToken>())
+			.Returns(new HashSet<int> { 2, 6, 7, 8 });
+		directory.DepartmentEmployeeIdsAsync(10, Arg.Any<CancellationToken>())
+			.Returns(new HashSet<int> { 1, 2, 3, 4, 6, 7, 8 });
+		directory.SeniorStaffCodesAsync(Arg.Any<CancellationToken>()).Returns(new Dictionary<int, IReadOnlyList<string>>
+		{
+			[6] = [OperationsManager], [7] = [BusinessProcessManager], [8] = [SeniorTeamLead]
+		});
+		var user = Substitute.For<ICurrentUser>();
+		user.UserId.Returns(1001);
+		user.GetAccessTypeCodesAsync(Arg.Any<CancellationToken>()).Returns((IReadOnlyCollection<string>)codes);
+		return new RecordScope(user, directory);
+	}
+
+	private async Task<(List<int> Ids, string Sql)> Run(RecordScope scope)
+	{
+		var query = await scope.ApplyAsync(_db.Rows.AsNoTracking(), ScopePolicies.EmployeeRecord, r => r.EmployeeId);
+		var sql = query.ToQueryString();
+		var ids = await query.Select(r => r.EmployeeId).OrderBy(x => x).ToListAsync();
+		return (ids, sql);
+	}
+
+	[Fact]
+	public async Task BR_ACC_001_TeamReach_TranslatesToAnInFilter()
+	{
+		var (ids, sql) = await Run(Scope([TeamLead]));
+		Assert.Equal([1, 2], ids); // self + team member; 6, 7, 8 hidden by the overlay
+		Assert.Contains("WHERE", sql);
+	}
+
+	[Fact]
+	public async Task BR_ACC_003_AllReach_TranslatesToANotInFilter()
+	{
+		var (ids, sql) = await Run(Scope([OperationsManager]));
+		Assert.Equal([1, 2, 3, 4, 5, 8], ids); // OM and BPM peers excluded
+		Assert.Contains("NOT", sql);
+	}
+
+	[Fact]
+	public async Task BR_ACC_001_DepartmentReach_Translates()
+	{
+		var (ids, _) = await Run(Scope([DepartmentLead]));
+		Assert.Equal([1, 2, 3, 4, 8], ids);
+	}
+
+	[Fact]
+	public async Task BR_ACC_001_NoReach_TranslatesAndReturnsNothing()
+	{
+		var (ids, _) = await Run(Scope([TeamLead], employeeId: null));
+		Assert.Empty(ids);
+	}
+
+	[Fact]
+	public async Task Admin_GetsTheQueryUnfiltered()
+	{
+		var (ids, sql) = await Run(Scope([Admin]));
+		Assert.Equal([1, 2, 3, 4, 5, 6, 7, 8], ids);
+		Assert.DoesNotContain("WHERE", sql);
+	}
+}

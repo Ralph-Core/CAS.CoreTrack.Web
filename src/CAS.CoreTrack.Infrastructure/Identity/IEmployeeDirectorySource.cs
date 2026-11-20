@@ -3,6 +3,9 @@ namespace CAS.CoreTrack.Infrastructure.Identity;
 /// <summary>An active roster row joined to its active team.</summary>
 public sealed record RosterRow(int EmployeeId, int? TeamLeadId, int? DefaultTeamLeadId);
 
+/// <summary>One active access type code of an employee login.</summary>
+public sealed record EmployeeCodeRow(int EmployeeId, string AccessTypeCode);
+
 public sealed record EmployeeRow(
 	int EmployeeId, string FirstName, string LastName, string? Position,
 	int DepartmentId, string DepartmentName, string? TeamName, bool IsActive);
@@ -29,4 +32,10 @@ public interface IEmployeeDirectorySource
 	Task<IReadOnlyList<RosterRow>> ActiveRosterAsync(CancellationToken ct);
 
 	Task<IReadOnlyList<int>> DepartmentEmployeeIdsAsync(int departmentId, CancellationToken ct);
+
+	/// <summary>
+	/// (EmployeeId, AccessTypeCode) for every code of every employee who holds any of
+	/// <paramref name="seniorCodes"/>, under the same grant rules as <see cref="AccessTypeCodesAsync"/>.
+	/// </summary>
+	Task<IReadOnlyList<EmployeeCodeRow>> SeniorStaffCodesAsync(IReadOnlyCollection<string> seniorCodes, CancellationToken ct);
 }

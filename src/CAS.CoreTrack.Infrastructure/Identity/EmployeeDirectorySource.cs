@@ -45,4 +45,24 @@ public sealed class EmployeeDirectorySource(CurrentApplicationDbContext db) : IE
 		await db.VwEvrTraineeEmployees.AsNoTracking()
 			.Where(e => e.DepartmentId == departmentId)
 			.Select(e => e.EmployeeId).ToListAsync(ct);
+
+	public async Task<IReadOnlyList<EmployeeCodeRow>> SeniorStaffCodesAsync(
+		IReadOnlyCollection<string> seniorCodes, CancellationToken ct)
+	{
+		// Same joins and filters as AccessTypeCodesAsync, for every employee at once.
+		var grants =
+			from user in db.VwCombinedUserInformations.AsNoTracking()
+			join employee in db.VwEvrTraineeEmployees.AsNoTracking()
+				on user.UserReferenceId equals employee.EmployeeId
+			join access in db.UserAccesses.AsNoTracking() on user.UserId equals access.UserId
+			join type in db.UserAccessTypes.AsNoTracking() on access.UserAccessTypeId equals type.UserAccessTypeId
+			where user.UserType == LoginUserTypes.Employee && access.IsActive && type.IsActive
+			select new { employee.EmployeeId, type.AccessTypeCode };
+
+		var codes = seniorCodes.ToList();
+		var seniorIds = grants.Where(g => codes.Contains(g.AccessTypeCode)).Select(g => g.EmployeeId);
+
+		var rows = await grants.Where(g => seniorIds.Contains(g.EmployeeId)).Distinct().ToListAsync(ct);
+		return rows.Select(r => new EmployeeCodeRow(r.EmployeeId, r.AccessTypeCode)).ToList();
+	}
 }

@@ -43,4 +43,11 @@ public interface IEmployeeDirectory
 
 	/// <summary>True when the employee holds OPERATIONS_MANAGER, BUSINESS_PROCESS_MANAGER or SENIOR_TEAM_LEAD.</summary>
 	Task<bool> IsSeniorStaffAsync(int employeeId, CancellationToken ct = default);
+
+	/// <summary>
+	/// Every employee who holds at least one senior-staff code (OM, BPM, STL), with ALL their
+	/// codes, so the record scope can rank them by their best code (BR-ACC-003). Same grant rules
+	/// as <see cref="EmployeeInfo.AccessTypeCodes"/>: login state is ignored on purpose.
+	/// </summary>
+	Task<IReadOnlyDictionary<int, IReadOnlyList<string>>> SeniorStaffCodesAsync(CancellationToken ct = default);
 }

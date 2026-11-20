@@ -13,6 +13,7 @@ public sealed class EmployeeDirectory(IEmployeeDirectorySource source, ICurrentU
 	private readonly Dictionary<int, Task<bool>> _senior = [];
 	private Task<IReadOnlyList<RosterRow>>? _roster;
 	private Task<int?>? _currentEmployee;
+	private Task<IReadOnlyDictionary<int, IReadOnlyList<string>>>? _seniorCodes;
 
 	public Task<EmployeeInfo?> GetAsync(int employeeId, CancellationToken ct = default) =>
 		Memo(_employees, employeeId, () => LoadAsync(employeeId, ct));
@@ -66,6 +67,16 @@ public sealed class EmployeeDirectory(IEmployeeDirectorySource source, ICurrentU
 			var info = await GetAsync(employeeId, ct);
 			return info is not null && info.AccessTypeCodes.Any(AccessTypeCodes.SeniorStaff.Contains);
 		});
+
+	public Task<IReadOnlyDictionary<int, IReadOnlyList<string>>> SeniorStaffCodesAsync(CancellationToken ct = default) =>
+		_seniorCodes ??= LoadSeniorCodesAsync(ct);
+
+	private async Task<IReadOnlyDictionary<int, IReadOnlyList<string>>> LoadSeniorCodesAsync(CancellationToken ct)
+	{
+		var rows = await source.SeniorStaffCodesAsync([.. AccessTypeCodes.SeniorStaff], ct);
+		return rows.GroupBy(r => r.EmployeeId)
+			.ToDictionary(g => g.Key, g => (IReadOnlyList<string>)g.Select(r => r.AccessTypeCode).Distinct().ToList());
+	}
 
 	private static Task<T> Memo<TKey, T>(Dictionary<TKey, Task<T>> cache, TKey key, Func<Task<T>> load)
 		where TKey : notnull

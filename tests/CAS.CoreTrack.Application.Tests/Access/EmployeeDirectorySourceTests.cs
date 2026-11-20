@@ -138,6 +138,29 @@ public sealed class EmployeeDirectorySourceTests : IDisposable
 	}
 
 	[Fact]
+	public async Task BR_ACC_003_SeniorStaffCodes_ReturnEveryCodeOfSeniorEmployeesOnly()
+	{
+		Employee(5); Login(105, LoginUserTypes.Employee, 5);
+		Employee(6); Login(106, LoginUserTypes.Employee, 6, active: false);
+		Employee(7); Login(107, LoginUserTypes.Employee, 7);
+		Employee(8); Login(108, LoginUserTypes.Employee, 8);
+		Login(200, LoginUserTypes.Client, 7);
+		Grant(105, 1, "ADMIN");
+		Grant(105, 2, "OPERATIONS_MANAGER");
+		Grant(106, 3, "SENIOR_TEAM_LEAD");           // inactive login keeps its codes (BR-ACC-003)
+		Grant(107, 4, "TEAM_LEAD");
+		Grant(200, 5, "BUSINESS_PROCESS_MANAGER");   // client login: not credited to employee 7
+		Grant(108, 5, "BUSINESS_PROCESS_MANAGER", accessActive: false);
+
+		var rows = await _source.SeniorStaffCodesAsync(
+			["OPERATIONS_MANAGER", "BUSINESS_PROCESS_MANAGER", "SENIOR_TEAM_LEAD"], default);
+
+		Assert.Equal(
+			[new EmployeeCodeRow(5, "ADMIN"), new EmployeeCodeRow(5, "OPERATIONS_MANAGER"), new EmployeeCodeRow(6, "SENIOR_TEAM_LEAD")],
+			rows.OrderBy(r => r.EmployeeId).ThenBy(r => r.AccessTypeCode));
+	}
+
+	[Fact]
 	public async Task GetEmployee_ReturnsRow_AndNullWhenMissing()
 	{
 		Employee(5, dept: 3);

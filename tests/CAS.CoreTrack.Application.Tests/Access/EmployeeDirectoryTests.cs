@@ -28,6 +28,14 @@ public class EmployeeDirectoryTests
 			return Task.FromResult<IReadOnlyList<int>>(
 				Employees.Values.Where(e => e.DepartmentId == dept).Select(e => e.EmployeeId).ToList());
 		}
+		public int SeniorCalls;
+		public Task<IReadOnlyList<EmployeeCodeRow>> SeniorStaffCodesAsync(IReadOnlyCollection<string> senior, CancellationToken ct)
+		{
+			SeniorCalls++;
+			return Task.FromResult<IReadOnlyList<EmployeeCodeRow>>(Codes
+				.Where(kv => kv.Value.Any(senior.Contains))
+				.SelectMany(kv => kv.Value.Select(c => new EmployeeCodeRow(kv.Key, c))).ToList());
+		}
 	}
 
 	private static EmployeeRow Emp(int id, int dept = 1, bool active = true) =>
@@ -161,5 +169,21 @@ public class EmployeeDirectoryTests
 		await dir.DepartmentEmployeeIdsAsync(1);
 		await dir.DepartmentEmployeeIdsAsync(1);
 		Assert.Equal(1, src.DepartmentCalls);
+	}
+
+	[Fact]
+	public async Task BR_ACC_003_SeniorStaffCodes_GroupAllCodesOfSeniorEmployees_AndAreQueriedOnce()
+	{
+		var (dir, src) = Make();
+		src.Codes[5] = [AccessTypeCodes.Admin, AccessTypeCodes.OperationsManager];
+		src.Codes[6] = [AccessTypeCodes.SeniorTeamLead];
+		src.Codes[7] = [AccessTypeCodes.TeamLead];
+
+		var map = await dir.SeniorStaffCodesAsync();
+		await dir.SeniorStaffCodesAsync();
+
+		Assert.Equal([5, 6], map.Keys.OrderBy(x => x));
+		Assert.Equal([AccessTypeCodes.Admin, AccessTypeCodes.OperationsManager], map[5].Order());
+		Assert.Equal(1, src.SeniorCalls);
 	}
 }

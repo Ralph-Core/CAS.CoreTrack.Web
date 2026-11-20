@@ -6,6 +6,7 @@ using CAS.CoreTrack.Infrastructure.Persistence.DbContexts;
 using CAS.CoreTrack.Infrastructure.Persistence.Interceptors;
 using CAS.CoreTrack.Infrastructure.Persistence.Repositories;
 using CAS.CoreTrack.Infrastructure.Persistence.UnitOfWork;
+using CAS.CoreTrack.Infrastructure.Records;
 using CAS.CoreTrack.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -61,6 +62,7 @@ public static class DependencyInjection
 		services.AddScoped<IUnitOfWork, UnitOfWork>();
 		services.AddScoped<IEmployeeDirectorySource, EmployeeDirectorySource>();
 		services.AddScoped<IEmployeeDirectory, EmployeeDirectory>();
+		services.AddScoped<IRecordScope, RecordScope>();
 
 		return services;
 	}
