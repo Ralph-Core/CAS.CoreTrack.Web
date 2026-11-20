@@ -1,7 +1,9 @@
 namespace CAS.CoreTrack.Application.Common.Access;
 
 /// <summary>
-/// An HRIS employee as the access rules need them. BusinessUnit is the employee's team.
+/// An HRIS employee as the access rules need them. BusinessUnit is the employee's team. DepartmentId and
+/// DepartmentName are null for an employee HRIS gives no department (the directory view LEFT JOINs
+/// Departments); such an employee reaches nobody through Department reach.
 /// </summary>
 /// <param name="AccessTypeCodes">
 /// The SUBJECT's current grants (active UserAccess rows of active types; login state ignored), for
@@ -17,8 +19,8 @@ public sealed record EmployeeInfo(
 	string FirstName,
 	string LastName,
 	string? Position,
-	int DepartmentId,
-	string DepartmentName,
+	int? DepartmentId,
+	string? DepartmentName,
 	string? BusinessUnit,
 	bool IsActive,
 	IReadOnlyList<string> AccessTypeCodes);

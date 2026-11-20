@@ -208,6 +208,22 @@ public sealed class EmployeeDirectorySourceTests : IDisposable
 	}
 
 	[Fact]
+	public async Task C1_EmployeeWithoutADepartment_StaysInTheDirectory()
+	{
+		// App_Views.sql now LEFT JOINs Departments: no department means NULL columns, not a missing row.
+		Exec("INSERT INTO app.vw_evr_trainee_employees VALUES (9, 'F9', 'L9', 'Agent', NULL, NULL, NULL, 1)");
+		Login(109, LoginUserTypes.Employee, 9);
+
+		var row = await _source.GetEmployeeAsync(9, default);
+
+		Assert.NotNull(row);
+		Assert.False(row!.DepartmentId.HasValue);
+		Assert.Null(row.DepartmentName);
+		// Self-reach and the Agent fallback need the employee id: it still resolves.
+		Assert.Equal(9, await _source.EmployeeIdForUserAsync(109, default));
+	}
+
+	[Fact]
 	public async Task GetEmployee_ReturnsRow_AndNullWhenMissing()
 	{
 		Employee(5, dept: 3);

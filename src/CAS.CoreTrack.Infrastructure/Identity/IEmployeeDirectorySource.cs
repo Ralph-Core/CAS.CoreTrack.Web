@@ -8,7 +8,7 @@ public sealed record EmployeeCodeRow(int EmployeeId, string AccessTypeCode);
 
 public sealed record EmployeeRow(
 	int EmployeeId, string FirstName, string LastName, string? Position,
-	int DepartmentId, string DepartmentName, string? TeamName, bool IsActive);
+	int? DepartmentId, string? DepartmentName, string? TeamName, bool IsActive);
 
 /// <summary>
 /// Narrow query seam under <see cref="EmployeeDirectory"/>: production wraps the DbContext, tests

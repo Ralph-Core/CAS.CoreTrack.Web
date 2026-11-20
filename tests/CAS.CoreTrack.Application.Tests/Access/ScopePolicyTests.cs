@@ -84,6 +84,19 @@ public class ScopePolicyTests
 	private static ScopedRecord RecordAbout(int subject, bool signed = false, int? createdBy = null) =>
 		new(subject, createdBy ?? (subject == Self ? OtherUserId : CallerUserId), 10, signed);
 
+	[Fact]
+	public async Task C1_BR_ACC_001_DepartmentLeadWithoutADepartment_ReachesNobodyByDepartment_ButKeepsSelf()
+	{
+		// The directory view keeps employees with no department (LEFT JOIN): their DepartmentId is null.
+		var org = Make([DepartmentLead]);
+		org.Directory.GetAsync(Self, Arg.Any<CancellationToken>())
+			.Returns(new EmployeeInfo(Self, "F", "L", null, null, null, null, true, []));
+
+		Assert.Equal(NotFound, await Run(org.Scope, "view", Dept));
+		Assert.Equal(Allowed, await Run(org.Scope, "view", Self));
+		await org.Directory.DidNotReceiveWithAnyArgs().DepartmentEmployeeIdsAsync(default);
+	}
+
 	// ---- Outcomes ----------------------------------------------------------------------------
 	private const char Allowed = 'A', NotFound = 'N', Conflict = 'C';
 

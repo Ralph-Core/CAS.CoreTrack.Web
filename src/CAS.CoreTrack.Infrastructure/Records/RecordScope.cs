@@ -188,9 +188,9 @@ public sealed class RecordScope(ICurrentUser currentUser, IEmployeeDirectory dir
 			if (reaches.Contains(RecordReach.TeamAndSubTeam))
 				teamAndSub = await directory.TeamMemberIdsAsync(me, includeSubTeams: true, ct);
 			// BR-ACC-001: the subject's CURRENT department equals the caller's, never the record's
-			// snapshot (as the Ops Portal's PipVisibility did).
-			if (reaches.Contains(RecordReach.Department) && await directory.GetAsync(me, ct) is { } info)
-				department = await directory.DepartmentEmployeeIdsAsync(info.DepartmentId, ct);
+			// snapshot (as the Ops Portal's PipVisibility did). A caller with no department (C1) reaches nobody by it.
+			if (reaches.Contains(RecordReach.Department) && await directory.GetAsync(me, ct) is { DepartmentId: { } myDepartment })
+				department = await directory.DepartmentEmployeeIdsAsync(myDepartment, ct);
 		}
 
 		var senior = policy.SeniorStaffOverlay

@@ -10,11 +10,13 @@
                 (the old evr views used snake_case; they are aliased here).
    Applied    : NOT yet applied anywhere (re-runnable: CREATE OR ALTER).
                 Ralph runs it. Nothing here changes data.
+                2026-11-21: app.vw_evr_trainee_employees now LEFT JOINs Departments (it is the
+                general employee directory despite its name). Ralph re-applies the view.
 
    Old view (dbo, [cas.ops_portal])    New view (this file)           Status
    ----------------------------------  -----------------------------  ---------------------------
    vw_evr_shift_attendance_logs        app.vw_evr_shift_attendance_logs   written
-   vw_evr_trainee_employees            app.vw_evr_trainee_employees       written (latest def. = 011)
+   vw_evr_trainee_employees            app.vw_evr_trainee_employees       written (011 + LEFT JOIN Departments, 2026-11-21; re-apply)
    vw_operation_employees              app.vw_operation_employees         PENDING - body not available
    vw_staffings                        app.vw_staffings                   PENDING - body not available
 
@@ -75,9 +77,19 @@ GO
 
 -- -----------------------------------------------------------------------------
 -- app.vw_evr_trainee_employees
--- Every HRIS employee (active or not) with department and team: name, position,
--- department id/name, team. Used by the employee directory and for HR names.
--- Same logic as the old 011_roster_view.sql (inner JOIN to Departments, as before).
+-- THE GENERAL EMPLOYEE DIRECTORY, despite the name: every HRIS employee (active or not)
+-- with department and team: name, position, department id/name, team. Used by the
+-- employee directory (identity, self-reach, the Agent fallback, department reach)
+-- and for HR names, not only by Trainee Attendance. The name is kept because renaming
+-- it is a migration-wide change.
+-- Changed 2026-11-21 (review Minor 4): LEFT JOIN to Departments (the old
+-- 011_roster_view.sql used an inner JOIN). An employee whose department is missing in
+-- HRIS used to vanish from the directory, losing self-reach and the Agent fallback;
+-- now the row stays with NULL DepartmentId/DepartmentName/DepartmentGroupId/
+-- CoreServiceId (the EF mapping is nullable to match), and that employee simply
+-- reaches nobody through Department reach.
+-- RE-APPLY: Ralph re-runs this CREATE OR ALTER on [cas.coretrack] for the change to
+-- take effect; nothing else depends on the old inner-join behaviour.
 -- -----------------------------------------------------------------------------
 CREATE OR ALTER VIEW app.vw_evr_trainee_employees
 AS
@@ -104,7 +116,8 @@ SELECT
     e.Position                         AS Position,
     e.RegularizationDate               AS RegularizationDate
 FROM [core.hris].[dbo].[EmployeeInformations] e
-JOIN [core.hris].[dbo].[Departments] d ON d.Id = e.DepartmentId
+-- LEFT, not inner: an employee without a (valid) department stays in the directory.
+LEFT JOIN [core.hris].[dbo].[Departments] d ON d.Id = e.DepartmentId
 LEFT JOIN [core.hris].[dbo].[DepartmentTeams] dt ON dt.Id = e.TeamId;
 GO
 
