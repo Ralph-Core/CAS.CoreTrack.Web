@@ -11,6 +11,15 @@ public class GenericRepository<T>(DbContext context) : IGenericRepository<T> whe
 	public async Task<T?> GetByIdAsync(int id, CancellationToken ct = default) =>
 		await _dbSet.FindAsync([id], ct);
 
+	public async Task<T?> GetTrackedAsync(Expression<Func<T, bool>> where, CancellationToken ct,
+		params Expression<Func<T, object>>[] includes)
+	{
+		IQueryable<T> query = _dbSet;
+		foreach (var include in includes)
+			query = query.Include(include);
+		return await query.FirstOrDefaultAsync(where, ct);
+	}
+
 	public async Task<IReadOnlyList<T>> GetAllAsync(CancellationToken ct = default) =>
 		await _dbSet.AsNoTracking().ToListAsync(ct);
 

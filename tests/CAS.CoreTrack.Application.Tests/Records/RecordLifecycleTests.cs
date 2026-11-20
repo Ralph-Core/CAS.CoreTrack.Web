@@ -26,7 +26,7 @@ public class RecordLifecycleTests
 		public int SubjectEmployeeId => 10;
 		public int? CreatedBy => 1;
 		public int? DepartmentId => 2;
-		public bool IsSignedByEmployee => Signatures.Any(s => s.Role == "Employee");
+		public bool IsSignedByEmployee => Signatures.Any(s => string.Equals(s.Role, "Employee", StringComparison.OrdinalIgnoreCase));
 		public string Status { get; set; } = RecordStatus.Pending;
 		public ICollection<Sig> Signatures { get; } = [];
 	}
@@ -35,6 +35,7 @@ public class RecordLifecycleTests
 	private readonly IDateTimeProvider _clock = Substitute.For<IDateTimeProvider>();
 	private readonly IEmployeeDirectory _directory = Substitute.For<IEmployeeDirectory>();
 	private const string Png = "data:image/png;base64,AAAA";
+	private static readonly SignatureRoles Roles = new("Employee", "Supervisor");
 
 	private RecordLifecycle CreateSut(int? employeeId = 10)
 	{
@@ -44,7 +45,7 @@ public class RecordLifecycleTests
 	}
 
 	private static Task<Sig> Sign(RecordLifecycle sut, Rec? rec, string role) =>
-		sut.AddSignatureAsync(ScopePolicies.EmployeeRecord, Ref, rec, role, "Employee", Png);
+		sut.AddSignatureAsync(ScopePolicies.EmployeeRecord, Ref, rec, role, Roles, Png);
 
 	[Fact]
 	public async Task BR_SIG_006_SecondSignatureBySameRole_Is409()
@@ -88,8 +89,9 @@ public class RecordLifecycleTests
 		var sut = CreateSut();
 		var rec = new Rec();
 
-		await sut.AddSignatureAsync(ScopePolicies.EmployeeRecord, Ref, rec, "Trainee", "Trainee", Png);
-		await sut.AddSignatureAsync(ScopePolicies.EmployeeRecord, Ref, rec, "Head", "Trainee", Png);
+		var evr = new SignatureRoles("Trainee", "Head", "Approver");
+		await sut.AddSignatureAsync(ScopePolicies.EmployeeRecord, Ref, rec, "Trainee", evr, Png);
+		await sut.AddSignatureAsync(ScopePolicies.EmployeeRecord, Ref, rec, "Head", evr, Png);
 
 		await _scope.Received(1).EnsureCanSignAsync(ScopePolicies.EmployeeRecord, Ref, rec, SignerRole.Employee, Arg.Any<CancellationToken>());
 		await _scope.Received(1).EnsureCanSignAsync(ScopePolicies.EmployeeRecord, Ref, rec, SignerRole.Supervisor, Arg.Any<CancellationToken>());
@@ -228,7 +230,7 @@ public class RecordLifecycleTests
 		var rec = new Rec();
 
 		await Assert.ThrowsAsync<ValidationException>(() =>
-			sut.AddSignatureAsync(ScopePolicies.EmployeeRecord, Ref, rec, "Employee", "Employee", image));
+			sut.AddSignatureAsync(ScopePolicies.EmployeeRecord, Ref, rec, "Employee", Roles, image));
 		Assert.Empty(rec.Signatures);
 	}
 
@@ -236,5 +238,87 @@ public class RecordLifecycleTests
 	public void BR_SIG_005_RuleWithNoRequiredRoles_IsRefused()
 	{
 		Assert.Throws<ArgumentException>(() => new CompletionRule([]));
+	}
+
+	// ---- Roles are module-declared and compared case-insensitively (audit L3) ------------------
+
+	[Fact]
+	public async Task BR_SIG_006_MigratedLowercaseSignature_BlocksASecondSignatureOfTheSameRole()
+	{
+		var sut = CreateSut();
+		var rec = new Rec();
+		rec.Signatures.Add(new Sig { Role = "employee" }); // Scorecard / Coaching / PEV rows are lowercase
+
+		await Assert.ThrowsAsync<ConflictException>(() => Sign(sut, rec, "Employee"));
+		Assert.Single(rec.Signatures);
+	}
+
+	[Fact]
+	public async Task BR_SIG_006_RoleInAnotherCase_IsCheckedAsTheEmployee_AndStoredAsDeclared()
+	{
+		var sut = CreateSut();
+		var rec = new Rec();
+
+		var sig = await Sign(sut, rec, "EMPLOYEE");
+
+		await _scope.Received(1).EnsureCanSignAsync(ScopePolicies.EmployeeRecord, Ref, rec, SignerRole.Employee, Arg.Any<CancellationToken>());
+		Assert.Equal("Employee", sig.Role);
+	}
+
+	[Fact]
+	public async Task BR_SIG_006_LowercaseDeclaredRoles_StoreTheModulesSpelling()
+	{
+		var sut = CreateSut();
+		var rec = new Rec();
+		var scorecard = new SignatureRoles("employee", "supervisor");
+
+		var sig = await sut.AddSignatureAsync(ScopePolicies.EmployeeRecord, Ref, rec, "Supervisor", scorecard, Png);
+
+		Assert.Equal("supervisor", sig.Role);
+		await _scope.Received(1).EnsureCanSignAsync(ScopePolicies.EmployeeRecord, Ref, rec, SignerRole.Supervisor, Arg.Any<CancellationToken>());
+	}
+
+	[Theory]
+	[InlineData("X")]
+	[InlineData("")]
+	[InlineData("Employee ")]
+	public async Task BR_SIG_006_RoleOutsideTheDeclaredSet_IsAProgrammerError(string role)
+	{
+		var sut = CreateSut();
+		var rec = new Rec();
+
+		await Assert.ThrowsAsync<ArgumentException>(() => Sign(sut, rec, role));
+		Assert.Empty(rec.Signatures);
+		await _scope.DidNotReceiveWithAnyArgs().EnsureCanSignAsync(default!, default!, default, default, default);
+	}
+
+	[Fact]
+	public void BR_SIG_005_MigratedLowercaseEmployeeSignature_Completes()
+	{
+		var sut = CreateSut();
+		var rec = new Rec();
+		rec.Signatures.Add(new Sig { Role = "employee" });
+
+		Assert.True(sut.Complete(rec, CompletionRule.EmployeeOnly("Employee")));
+		Assert.Equal(RecordStatus.Completed, rec.Status);
+	}
+
+	[Fact]
+	public void BR_SIG_005_AllOf_MatchesMixedCaseRows()
+	{
+		var sut = CreateSut();
+		var rec = new Rec();
+		rec.Signatures.Add(new Sig { Role = "SUPERVISOR" });
+		rec.Signatures.Add(new Sig { Role = "employee" });
+
+		Assert.True(sut.Complete(rec, CompletionRule.AllOf("Supervisor", "Employee")));
+	}
+
+	[Fact]
+	public void BR_SIG_006_SignatureRoles_RefuseAnEmptyOrDuplicateDeclaration()
+	{
+		Assert.Throws<ArgumentException>(() => new SignatureRoles(""));
+		Assert.Throws<ArgumentException>(() => new SignatureRoles("Employee", "employee"));
+		Assert.Throws<ArgumentException>(() => new SignatureRoles("Employee", " "));
 	}
 }

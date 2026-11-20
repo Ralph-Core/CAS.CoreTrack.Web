@@ -58,8 +58,11 @@ to write.
 `IUnitOfWork.Repository<T>()` (`Common/Interfaces/IUnitOfWork.cs`) returns a generic
 `IGenericRepository<T>` backed by `GenericRepository<T>`
 (`src/CAS.CoreTrack.Infrastructure/Persistence/Repositories/GenericRepository.cs`),
-with `GetByIdAsync`, `GetAllAsync`, `FindAsync`, `ExistsAsync`, `Query()`, `AddAsync`,
-`Update`, `Remove`. `SystemMenuService`, `UserAccessTypeService` and `UserAccessService` use only this surface
+with `GetByIdAsync`, `GetTrackedAsync`, `GetAllAsync`, `FindAsync`, `ExistsAsync`, `Query()`, `AddAsync`,
+`Update`, `Remove`. `GetByIdAsync` is tracked but loads no navigation; `Query()`, `FindAsync` and
+`GetAllAsync` are untracked; there is no lazy loading. When a service changes an entity together
+with its children, load it with `GetTrackedAsync(where, ct, e => e.Children)` (the `Include` is
+applied in Infrastructure, so `Application` stays EF-free). `SystemMenuService`, `UserAccessTypeService` and `UserAccessService` use only this surface
 for `SystemMenu`, `UserAccessType` and `UserAccess` — none has a dedicated repository class. Writing a new
 `IFooRepository`/`FooRepository` pair for every entity is exactly the kind of
 boilerplate a template exists to eliminate, and it multiplies the number of places a
@@ -286,6 +289,16 @@ and 409 for a rule broken on a visible record.
 
 - The entity implements `ISignedRecord<TSignature>`; its signature entity implements `ISignature`
   (map `IsDeleted` if the table has the column).
+- **Load the record tracked with its Signatures via `GetTrackedAsync`**:
+  `await repo.GetTrackedAsync(r => r.RecordId == id, ct, r => r.Signatures)`. `GetByIdAsync` leaves
+  `Signatures` empty and `Query()`/`FindAsync` are untracked, so with either one the duplicate-role
+  check passes vacuously and an `AllOf` rule never completes. Pass the result straight in, null
+  included.
+- Declare the module's roles once, in code, as a `SignatureRoles` (`new("Employee", "Supervisor")`;
+  spell them as the module's CHECK constraint stores them, e.g. lowercase for Scorecard). The role a
+  call passes must be one of them (anything else is an `ArgumentException`, a programmer error) and
+  never comes from the request body. Roles are compared case-insensitively everywhere in the
+  lifecycle, because migrated rows use both spellings; the declared spelling is stored.
 - `AddSignatureAsync` does the scope check, the signed lock (a Completed record answers 409), the
   signer check (the signer is the session's employee) and the duplicate-role check (BR-SIG-006), then
   stamps `SignedAt` from `IDateTimeProvider`. `Complete(record, rule)` sets Completed only when every
