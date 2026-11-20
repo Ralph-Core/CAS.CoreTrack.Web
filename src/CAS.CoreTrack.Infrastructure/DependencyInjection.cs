@@ -1,5 +1,7 @@
 using CAS.CoreTrack.Application.Common.Access;
+using CAS.CoreTrack.Application.Common.Files;
 using CAS.CoreTrack.Application.Common.Interfaces;
+using CAS.CoreTrack.Infrastructure.Files;
 using CAS.CoreTrack.Infrastructure.Identity;
 using CAS.CoreTrack.Infrastructure.Persistence;
 using CAS.CoreTrack.Infrastructure.Persistence.DbContexts;
@@ -11,6 +13,7 @@ using CAS.CoreTrack.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 
 namespace CAS.CoreTrack.Infrastructure;
@@ -63,6 +66,11 @@ public static class DependencyInjection
 		services.AddScoped<IEmployeeDirectorySource, EmployeeDirectorySource>();
 		services.AddScoped<IEmployeeDirectory, EmployeeDirectory>();
 		services.AddScoped<IRecordScope, RecordScope>();
+
+		// Plan 06 registers its fmg-backed IFileTypePolicySource before/after; the default refuses everything.
+		// Scoped: the File Manager source reads the database. Files:Root is validated when it is resolved.
+		services.TryAddScoped<IFileTypePolicySource, DenyAllFileTypePolicySource>();
+		services.AddScoped<IFileStore, LocalFileStore>();
 
 		return services;
 	}

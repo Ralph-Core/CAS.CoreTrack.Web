@@ -30,6 +30,9 @@ public static class DependencyInjection
 		// Shared signature lifecycle (BR-SIG-005/006); lives in Common, so the scan above misses it.
 		services.AddScoped<Common.Records.IRecordLifecycle, Common.Records.RecordLifecycle>();
 
+		// Scope-checked file downloads (Plan 00 task 8); IFileStore itself is Infrastructure's.
+		services.AddScoped<Common.Files.IRecordFileReader, Common.Files.RecordFileReader>();
+
 		return services;
 	}
 }
