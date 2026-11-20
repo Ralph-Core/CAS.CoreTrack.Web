@@ -268,3 +268,10 @@ and confirms the tree is clean again. Run it after changing anything the templat
 depend on — `createCrudApi`, `IQueryExecutor`, `DataTableOptions`, `AddApplication`'s
 discovery convention, etc. — because that is exactly the drift this script exists
 to catch; see `docs/CONVENTIONS.md`'s "Generated modules" section.
+
+> **Warning: the script resets the working tree.** Its cleanup runs `git checkout -- .` (every
+> tracked file back to `HEAD`) and `git clean -fdq src references/database/Sql/Generated` (every
+> untracked file there deleted), on success and on failure. Any uncommitted edit is lost, yours or
+> anyone else's in the same checkout. **Commit first**, confirm `git status` is clean, and never run
+> it while another person or agent has uncommitted work in the repo. If a client build rewrote
+> `public/mockServiceWorker.js`, `git restore` it before you start.

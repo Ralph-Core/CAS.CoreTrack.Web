@@ -25,14 +25,14 @@
    employee_rosters                ->  EmployeeRosters          (+ EmployeeName from HRIS,
                                                                  + EmployeeSystemName from sfr3_system_details)
 
-   NOT migrated (set up by hand in CoreTrack)
-   user_access_type_permissions    ->  UserAccessTypePermissions   which permissions each access type has
-   user_access                     ->  UserAccess                  which users hold which access type
-   system_menus                    ->  SystemMenus + UserAccessTypeMenus
+   NOT migrated by this script
+   user_access_type_permissions    ->  UserAccessTypePermissions   seeded by App_Menus_And_Grants.sql
+   system_menus                    ->  SystemMenus + UserAccessTypeMenus   seeded by App_Menus_And_Grants.sql
+   user_access                     ->  UserAccess                  granted in CoreTrack (System Configuration)
    permission_denial_logs          ->  (no app table for it yet)
-   When granting by hand, use the old ids: access types and permissions keep
-   their old UserAccessTypeId / PermissionId, so the old grants are still a
-   valid reference (SELECT * FROM old.user_access_type_permissions).
+   App_Menus_And_Grants.sql joins by AccessTypeCode, PermissionCode and MenuPath, never by id,
+   so the ids kept here do not matter to it. The old grants remain a reference for review
+   (SELECT * FROM old.user_access_type_permissions); its drift report lists rows it does not know.
 
    How it runs
      1  Pre-flight     synonyms reachable, target tables empty

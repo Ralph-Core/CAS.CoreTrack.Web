@@ -154,34 +154,40 @@ second query. Rule: **re-read
 through the projection when the DTO carries a field from a joined table; `Adapt` the
 tracked entity otherwise.**
 
-## List endpoints return every row; dropdown endpoints return active rows only
+## CoreTrack modules return available rows only (ADR 0002)
 
-`SystemMenuService.GetAllAsync` has no `IsActive` filter and
-`SystemMenuService.GetDropDownAsync` has `.Where(m => m.IsActive)`; its table query is
-likewise unfiltered. This is deliberate on both sides. A list (or DataTable)
-endpoint feeds an admin screen, and an administrator who cannot see a soft-deleted row
-cannot reactivate it — the row would be invisible and permanent. A dropdown feeds a
-picker for a record being created *now*, and offering a deactivated parent there produces
-a new record pointing at something the organisation has retired. Rule: **list endpoints
-return all rows including deactivated ones; dropdown endpoints return active rows only.**
+Every CoreTrack module follows ADR 0002: `IsDeleted` and `IsActive` both mean "available on the
+frontend". Lists, tables, dropdowns and detail endpoints return available rows only
+(`!e.IsDeleted` and/or `e.IsActive`, whichever columns the table has); delete makes a row
+unavailable (`IsDeleted = 1` on records, `IsActive = 0` on lookups) and never issues a `DELETE`;
+uniqueness guards and unique indexes are scoped to available rows in both halves (the service
+check and the `.HasFilter(...)` in the SQL script and the EF configuration), so a removed name
+can be reused. Scope only one half and they disagree: an unfiltered index turns a re-created name
+into a 500 from SQL Server, and an unfiltered guard turns it into a 409 for a row the user cannot
+see. The two sections below are the System Configuration exception, not the module rule.
 
-## Soft delete deactivates, and uniqueness is scoped to active rows
+## System Configuration only: list endpoints return every row; dropdowns return active rows
 
-`DeleteAsync` on the System Configuration services (e.g. `SystemMenuService.DeleteAsync`) sets `IsActive = false` and issues no `DELETE`
-— rows are referenced by other tables and by history, so removing one rewrites the past.
-The consequence is that a deactivated row keeps its name, which is why every uniqueness
-guard and every unique index must be scoped to active rows as well:
-`UserAccessTypeService` checks
-`t.AccessTypeName == name && t.IsActive && t.UserAccessTypeId != exceptId`, and a unique index
-backing such a guard must carry the same `IsActive = 1` filter in both
-`references/database/Sql/App_Schema.sql` and the entity's configuration (`.HasFilter(...)`).
-Note `UQ_UserAccessTypes_AccessTypeCode` is deliberately unfiltered, so a code is never reusable. Scope only one of the two
-and the halves disagree: an unfiltered index turns a re-created name into a 500 from
-SQL Server, and an unfiltered guard turns it into a 409 for a row the user cannot
-see. Rule: **deactivate with `IsActive = false`; scope uniqueness guards *and* unique
-indexes to active rows so a deactivated name can be reused.** Do not "reactivate the
-existing row" instead — resurrecting a soft-deleted record with new field values hides
-the history the soft delete existed to keep.
+ADR 0002's dated exception. The access screens (`SystemMenuService`, `UserAccessTypeService`,
+`UserAccessService`) manage availability itself, so their lists keep the template behaviour:
+`SystemMenuService.GetAllAsync` and its table query have no `IsActive` filter, while
+`SystemMenuService.GetDropDownAsync` has `.Where(m => m.IsActive)`. An Admin who cannot see a
+revoked grant or a hidden menu cannot restore it; a picker for something being created *now* must
+not offer a retired parent. Rule (System Configuration only): **lists show inactive rows with a
+badge; dropdowns return active rows only.**
+
+## System Configuration only: soft delete deactivates, and a deactivated row is reactivated by edit
+
+`DeleteAsync` on the System Configuration services sets `IsActive = false` and issues no `DELETE`:
+the rows are referenced by other tables and by history. Name guards are scoped to active rows
+(`UserAccessTypeService` checks `t.AccessTypeName == name && t.IsActive && t.UserAccessTypeId != exceptId`).
+Several unique constraints on these tables are NOT filtered on `IsActive`
+(`UQ_UserAccess_User_Type`, `UQ_UserAccessTypes_AccessTypeCode` — a code is never reusable —,
+`UQ_UserAccessTypeMenus_Type_Menu`), so a deactivated grant is **reactivated by editing it**
+(`UserAccessService.UpdateAsync`; `CreateAsync` answers 409 "reactivate that grant instead"), and a
+menu's removed access-type grant is reactivated when the menu is saved. Whether to filter those
+constraints is an open schema item (ADR 0002 amendment). Outside System Configuration, do not
+reactivate rows by edit: follow ADR 0002.
 
 ## A create or update naming a missing or inactive foreign key answers 409, not 400
 
@@ -210,7 +216,11 @@ columns on each row, which is a different thing entirely from an audit trail, an
 anywhere inserts an `AuditLog`. Do not assume auditing is happening because the table
 exists — if a module needs an audit trail, it must write one.
 
-## Table and column names are snake_case and set only in `IEntityTypeConfiguration<T>`
+## Table and column names are spelled as in the schema files and set only in `IEntityTypeConfiguration<T>`
+
+CoreTrack schemas are PascalCase (`app.UserAccessTypes.AccessTypeName`, ADR 0003); the shared
+`dbo.vw_combined_user_informations` keeps its snake_case columns. Either way the name is copied from
+`references/database/`, never inferred.
 
 Every table, e.g. `builder.ToTable("UserAccessTypes", "app")`, and every column, e.g.
 `builder.Property(e => e.AccessTypeName).HasColumnName("AccessTypeName")`
@@ -278,8 +288,9 @@ and 409 for a rule broken on a visible record.
 - Project the row with its scope fields (`IScopedRecord`: subject employee id, `CreatedBy`, snapshot
   department id, signed-by-employee flag) and pass the result straight in, null included. Do not throw
   your own `NotFoundException` for a scoped entity.
-- Lists and tables: `await scope.ApplyAsync(repo.Query(), ScopePolicies.EmployeeRecord, e => e.EmployeeId)`
-  BEFORE paging, so counts never include hidden rows.
+- Lists and tables: `await scope.ApplyAsync(repo.Query().Where(e => !e.IsDeleted), ScopePolicies.EmployeeRecord, e => e.EmployeeId)`
+  BEFORE paging, so counts never include hidden rows. Single-record lookups filter the same way
+  (`.Where(e => e.Id == id && !e.IsDeleted)`, ADR 0002), so a deleted record is the same 404 as a missing one.
 - Create: call `EnsureCanCreateAboutAsync` BEFORE any FK or existence check on the employee, or the
   "employee missing" 409 tells the caller which ids exist.
 - Edit and delete: `EnsureCanEditAsync` / `EnsureCanDeleteAsync`. The subject comments on and signs
@@ -432,16 +443,17 @@ the unmapped-key fallback are decided, so a new module cannot get either subtly 
 by re-deriving them. A dialog's whole error path is one call plus a fallback toast.
 Never treat a passing client-side schema as a reason to skip handling that 400 path.
 
-### The soft-delete indicator is part of a module, not a decoration
+### The soft-delete indicator matches what the server returns
 
 `system-configuration/components/columns.tsx` carries an `isActive` Active/Inactive badge
 (`statusColumn`), and the `ConfirmDialog`s say the row will be *deactivated and hidden from pickers* rather
-than that it disappears. This follows directly from the backend rules above: soft delete
-sets `IsActive = false` and list endpoints return every row, so after a "delete" the row
-is still there. Without the badge the operation looks like a no-op and the user clicks
-it again; with confirm copy promising the row will vanish, the UI is simply lying about
-what the server does. Rule: **a module whose entity has `IsActive` shows it in the table
-and says "deactivate" in the confirmation.**
+than that it disappears. In System Configuration (ADR 0002's exception) soft delete sets
+`IsActive = false` and lists return every row, so after a "delete" the row is still there: without
+the badge the operation looks like a no-op, and copy promising the row will vanish would lie about
+what the server does. Every other CoreTrack module returns available rows only (ADR 0002), so its
+rows do disappear, and its confirm dialog says the item will be removed and no longer available
+(not "deactivated for reactivation"). Rule: **say what the server does: "deactivate" plus a badge
+on the System Configuration screens, "remove" everywhere else.**
 
 ### Mocks are development-only
 

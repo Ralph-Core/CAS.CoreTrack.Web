@@ -117,6 +117,9 @@ The record rules apply to every module's endpoints. The foundation itself expose
   HR view-only users and during an Admin preview.
 - **`[ReadDuringPreview]` goes only on POSTs whose service is side-effect free** (ADR 0007). The
   reflection test only allows it on `table` and `.../table` routes (a whitelist); it cannot see what the service does.
+- **`npm run verify:templates` destroys uncommitted work.** `tools/verify-templates.mjs` ends with
+  `git checkout -- .` and `git clean` (src and the generated SQL folder), success or failure. Commit
+  first, check `git status` is clean, and never run it while anyone else has uncommitted edits.
 - **`App_Menus_And_Grants.sql` runs AFTER `01_App_Migration.sql`.** The migration requires
   `UserAccessTypes` and `Permissions` empty and deletes them first; the grants script joins by code, so
   the migrated ids do not matter. Set `@SystemUserId` at the top, and run with `sqlcmd -I -b`. Run it a

@@ -49,3 +49,24 @@ frontend**.
   be "deactivated for reactivation".
 - The template's own sample modules (`Categories`, `Items`) keep their template behaviour until
   they are removed.
+
+## Exception: System Configuration / access tables (amended 2026-11-21)
+
+The System Configuration screens (`SystemMenuService`, `UserAccessTypeService`,
+`UserAccessService` over `app.SystemMenus`, `app.UserAccessTypes`, `app.UserAccess` and the grant
+tables) are the one place that keeps the template behaviour, because they are the admin screens
+that manage availability itself:
+
+- **Lists and tables show inactive rows** (with an Active/Inactive badge), so an Admin can see and
+  restore a revoked grant, a retired access type or a hidden menu. Dropdowns still return active
+  rows only.
+- **Reactivation is by edit**: setting `IsActive` back to true on the existing row (e.g. a revoked
+  grant, `UserAccessService.UpdateAsync`), not by creating a second row. Menu grants are
+  reactivated the same way when a menu's access-type set is saved.
+- **Some unique constraints on these tables are not filtered on `IsActive`**
+  (`UQ_UserAccess_User_Type`, `UQ_UserAccessTypes_AccessTypeCode`, `UQ_UserAccessTypeMenus_Type_Menu`),
+  which is why a duplicate is a 409 pointing at reactivation rather than a fresh insert. Whether to
+  filter them is an **open schema item** for Ralph (App_Schema.sql / the align scripts).
+
+Every CoreTrack module (records, lookups, settings other than these access tables) follows the
+decision above unchanged: available rows only, uniqueness scoped to available rows.

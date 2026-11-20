@@ -65,7 +65,7 @@ schema".
 ### Shared `CoreAgileSystem` audience with unscoped permission strings
 
 Tokens are issued for a shared audience rather than per-system, and permission
-strings (`category.edit`) carry no system scope. A token minted for one CAS
+strings (`systemsettings.edit`) carry no system scope. A token minted for one CAS
 system presents the same audience to another, and identically-named permissions
 mean the same thing everywhere.
 
@@ -73,11 +73,14 @@ mean the same thing everywhere.
 with the widest blast radius here. Scoping either the audience or the permission
 namespace closes it, and both are platform-level changes.
 
-### `is_active` and `is_lock_out` are mapped but never consulted
+### `is_active` and `is_lock_out` do not gate permissions
 
-Both columns exist on the account entity and are mapped by EF, but no
-authorization path reads either. Locking or deactivating an account in the
-super-application database has no effect on API access.
+Both columns are mapped by EF. The permission query (`CurrentUser`: grants -> permissions) reads
+neither, so locking or deactivating an account in the super-application database does not remove
+the permissions of its active grants. `is_active` is read in one place only: employee resolution
+(`EmployeeDirectorySource.EmployeeIdForUserAsync`), so an inactive login loses the Agent fallback,
+self-reach and team/department reach, but keeps the permissions and `All` reach of any active
+grant. `is_lock_out` is read nowhere.
 
 Closely related to the High finding above, and most cheaply fixed alongside it —
 whatever handler consults `user_access` should consult these at the same time.
@@ -117,7 +120,7 @@ DTOs have no such guarantee.
 - **`TrustServerCertificate=True` is the only connection-string example given**
   (`README.md:131`, `docs/CONVENTIONS.md:232`). It disables certificate
   validation, and examples get copied into production.
-- **`ICurrentUser.Email` is always null.** `CurrentUser.cs:20` reads
+- **`ICurrentUser.Email` is always null.** `CurrentUser.cs:42` reads
   `FindFirst("email")`, but `MapInboundClaims` is not set and defaults to `true`,
   so inbound `email` claims are renamed to the long `ClaimTypes.Email` URI before
   that lookup runs. The property silently returns null rather than failing.
@@ -207,6 +210,23 @@ access-control endpoints onto their own permission codes remains a possible late
   that resolves `IFileReader` from `IServiceProvider` by hand is still only caught in review.
 - **Rich text is not sanitised on the server yet.** `RichTextField` is client-only; the first module
   that stores rich text must add a shared server-side sanitiser.
+- **Signature images are checked by prefix and length, never decoded (audit L1, deferred).**
+  `SignatureImage.Validate` accepts any string that starts `data:image/png;base64,` and is at most
+  1,000,000 characters, so the value may be arbitrary text. React attribute binding is safe today.
+  Before Plan 02 renders signatures into a PDF or an HTML email: decode with
+  `Convert.TryFromBase64String`, require the PNG magic bytes, and attribute-encode the value in every
+  template.
+- **Saved signatures can grow without bound through create/delete churn (audit L2, accepted).** Each
+  employee may hold 3 active saved signatures, but deleted rows are kept as history (BR-SIG-007) and
+  there is no rate limit or total cap, so "create 3, delete 3" with ~1 MB values grows
+  `app.EmployeeSavedSignatures`. Revisit with a per-employee cap, rate limiting or a lower size limit
+  for new signatures if it shows up in practice.
+- **Preview read-only is enforced by HTTP method (audit L5, accepted).** The middleware blocks every
+  non-GET/HEAD/OPTIONS request during a preview, so a GET that writes would write as the Admin. Rule:
+  controllers never write on GET (no "mark as read", view tracking, audit write or email on a GET);
+  reviewers check it on every new GET. A persistence-level guard (refuse SaveChanges with changes
+  during a preview) and a preview-aware `IEmailSender` are the defence in depth to add when the first
+  such feature arrives.
 
 ---
 
@@ -221,7 +241,9 @@ repeated:
 - No raw SQL anywhere.
 - JWT validation is complete, with nothing left defaulted open.
 - `CurrentUser` fails closed on every claim shape.
-- No user-impersonation surface.
+- No user-impersonation surface. Admin role previews (ADR 0007) only NARROW the Admin's own access
+  (effective types, permissions, menus, record scope) and never switch identity: `UserId`, audit
+  stamps and "own" checks stay the Admin's.
 - Error responses leak nothing — the unhandled branch returns only a trace id.
 - Logging is not a secret sink.
 - No secrets committed.

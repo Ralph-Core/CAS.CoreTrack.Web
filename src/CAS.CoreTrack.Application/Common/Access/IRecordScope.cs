@@ -53,9 +53,10 @@ public enum SignerRole
 /// every type, Admin included (BR-ACC-004 as applied by the record scope; pending Ralph's confirmation).</item>
 /// </list>
 /// <code>
-/// var row = await executor.FirstOrDefaultAsync(repo.Query().Where(e => e.EvaluationId == id).ProjectToType&lt;EvaluationScope&gt;());
+/// // ADR 0002: available rows only, so a deleted record is the same 404 as a missing one.
+/// var row = await executor.FirstOrDefaultAsync(repo.Query().Where(e => e.EvaluationId == id &amp;&amp; !e.IsDeleted).ProjectToType&lt;EvaluationScope&gt;());
 /// await scope.EnsureCanEditAsync(ScopePolicies.EmployeeRecord, new RecordRef("Evaluation", id), row);
-/// var page = await scope.ApplyAsync(repo.Query(), ScopePolicies.EmployeeRecord, e => e.EmployeeId); // before paging
+/// var page = await scope.ApplyAsync(repo.Query().Where(e => !e.IsDeleted), ScopePolicies.EmployeeRecord, e => e.EmployeeId); // before paging
 /// </code>
 /// </remarks>
 public interface IRecordScope
