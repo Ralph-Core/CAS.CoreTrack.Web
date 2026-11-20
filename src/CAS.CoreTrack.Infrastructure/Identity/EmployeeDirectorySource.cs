@@ -27,16 +27,16 @@ public sealed class EmployeeDirectorySource(CurrentApplicationDbContext db) : IE
 			from user in db.VwCombinedUserInformations.AsNoTracking()
 			join employee in db.VwEvrTraineeEmployees.AsNoTracking()
 				on user.UserReferenceId equals employee.EmployeeId
-			join access in db.AppUserAccesses.AsNoTracking() on user.UserId equals access.UserId
-			join type in db.AppUserAccessTypes.AsNoTracking() on access.UserAccessTypeId equals type.UserAccessTypeId
+			join access in db.UserAccesses.AsNoTracking() on user.UserId equals access.UserId
+			join type in db.UserAccessTypes.AsNoTracking() on access.UserAccessTypeId equals type.UserAccessTypeId
 			where user.UserType == LoginUserTypes.Employee
 				&& employee.EmployeeId == employeeId && access.IsActive && type.IsActive
 			select type.AccessTypeCode).Distinct().ToListAsync(ct);
 
 	public async Task<IReadOnlyList<RosterRow>> ActiveRosterAsync(CancellationToken ct) =>
 		await (
-			from roster in db.AppEmployeeRosters.AsNoTracking()
-			join team in db.AppRosterTeams.AsNoTracking() on roster.TeamId equals team.TeamId
+			from roster in db.EmployeeRosters.AsNoTracking()
+			join team in db.RosterTeams.AsNoTracking() on roster.TeamId equals team.TeamId
 			where roster.IsActive && team.IsActive
 			select new RosterRow(roster.EmployeeId, roster.TeamLeadId, team.DefaultTeamLeadId))
 			.ToListAsync(ct);

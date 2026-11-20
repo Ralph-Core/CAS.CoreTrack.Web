@@ -7,7 +7,7 @@ public sealed class CreateUserAccessRequestValidator : AbstractValidator<CreateU
 	public CreateUserAccessRequestValidator()
 	{
 		RuleFor(x => x.UserId).GreaterThan(0);
-		RuleFor(x => x.UserAccessId).GreaterThan(0);
+		RuleFor(x => x.UserAccessTypeId).GreaterThan(0);
 	}
 }
 
@@ -15,6 +15,6 @@ public sealed class UpdateUserAccessRequestValidator : AbstractValidator<UpdateU
 {
 	public UpdateUserAccessRequestValidator()
 	{
-		RuleFor(x => x.UserAccessId).GreaterThan(0);
+		RuleFor(x => x.UserAccessTypeId).GreaterThan(0);
 	}
 }

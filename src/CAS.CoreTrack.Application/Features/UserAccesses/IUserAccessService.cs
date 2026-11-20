@@ -9,7 +9,7 @@ public interface IUserAccessService
 	Task<ApiResponse<List<UserAccessDto>>> GetAllAsync(CancellationToken ct = default);
 	Task<ApiResponse<UserAccessDto>> GetByIdAsync(int id, CancellationToken ct = default);
 
-	/// <summary>Users from vw_combined_user_informations who hold no active grant yet.</summary>
+	/// <summary>Active logins from vw_combined_user_informations (a user may hold several types).</summary>
 	Task<ApiResponse<List<DropDownDto>>> GetAvailableUsersAsync(CancellationToken ct = default);
 
 	Task<ApiResponse<UserAccessDto>> CreateAsync(CreateUserAccessRequest request, CancellationToken ct = default);

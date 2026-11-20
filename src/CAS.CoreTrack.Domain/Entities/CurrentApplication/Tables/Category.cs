@@ -2,16 +2,18 @@
 
 namespace CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables;
 
-public class Category : BaseEntity, IAuditableEntity
+/// <summary>Template sample. IAuditableRecord (INT ids) since ADR 0005 merged the audit interfaces; the
+/// template's dbo table still has NVARCHAR created_by / updated_by until Task 12 removes the module.</summary>
+public class Category : BaseEntity, IAuditableRecord
 {
 	public string Name { get; set; } = null!;
 	public string? Description { get; set; }
 	public bool IsActive { get; set; } = true;
 
 	public DateTime CreatedAt { get; set; }
-	public string? CreatedBy { get; set; }
+	public int? CreatedBy { get; set; }
 	public DateTime? UpdatedAt { get; set; }
-	public string? UpdatedBy { get; set; }
+	public int? UpdatedBy { get; set; }
 
 	public ICollection<Item> Items { get; set; } = [];
 }

@@ -1,9 +1,9 @@
-﻿namespace CAS.CoreTrack.Domain.Common;
+namespace CAS.CoreTrack.Domain.Common;
 
 /// <summary>
-/// Audit shape of CoreTrack's own tables (references/database): CreatedBy and UpdatedBy
-/// are INT user ids. <see cref="IAuditableEntity"/> keeps the template's string shape for
-/// the template tables until the audit-columns decision moves them (ADR 0004).
+/// Audit shape of every audited table: CreatedBy and UpdatedBy are INT user ids
+/// (references/database; ADR 0004). The template's string-based IAuditableEntity was merged
+/// into this one with the move to the app schema (ADR 0005).
 /// Stamped by AuditableEntityInterceptor - services never assign these.
 /// </summary>
 public interface IAuditableRecord

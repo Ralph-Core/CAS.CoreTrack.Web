@@ -12,7 +12,7 @@ public class AuthenticationController(IUserAuthenticationService service) : ApiC
 		Ok(await service.VerifyTokenAsync(ct));
 
 	[HttpGet("user_menus")]
-	public async Task<ActionResult<ApiResponse<List<UserSystemMenuDto>>>> UserMenus(CancellationToken ct) =>
+	public async Task<ActionResult<ApiResponse<UserMenusDto>>> UserMenus(CancellationToken ct) =>
 		Ok(await service.GetMenusAsync(ct));
 
 	[HttpGet("user_menu_paths")]

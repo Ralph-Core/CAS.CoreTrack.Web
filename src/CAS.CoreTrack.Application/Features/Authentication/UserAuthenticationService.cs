@@ -4,6 +4,10 @@ using CAS.CoreTrack.Application.Common.Models;
 
 namespace CAS.CoreTrack.Application.Features.Authentication;
 
+/// <summary>
+/// Everything here derives from ICurrentUser's effective access types (ADR 0005), so the menus,
+/// the codes and the permissions the client receives can never disagree with each other.
+/// </summary>
 public sealed class UserAuthenticationService(IUnitOfWork unitOfWork, ICurrentUser currentUser)
 	: IUserAuthenticationService
 {
@@ -12,19 +16,39 @@ public sealed class UserAuthenticationService(IUnitOfWork unitOfWork, ICurrentUs
 
 	public async Task<ApiResponse<UserDto>> VerifyTokenAsync(CancellationToken ct = default)
 	{
-		var user = await unitOfWork.UserAccess.GetLoggedUserAsync(UserId, ct)
-			?? throw new NotFoundException(
-				$"User {UserId} has no active access record in this system.");
+		var userId = UserId;
+		var codes = await currentUser.GetAccessTypeCodesAsync(ct);
 
-		// Attached here rather than in the repository: permissions are an authorization
-		// concern that ICurrentUser already owns and caches for this request, and the
-		// repository's job is the user record itself.
-		return ApiResponses.Ok(user with { Permissions = await currentUser.GetPermissionsAsync(ct) });
+		// An employee login always has at least the Agent fallback, so "no codes" means a
+		// non-employee login with no active access in this system.
+		if (codes.Count == 0)
+			throw new NotFoundException($"User {userId} has no active access in this system.");
+
+		var user = await unitOfWork.UserAccess.GetLoggedUserAsync(userId, codes, ct)
+			?? throw new NotFoundException($"User {userId} was not found.");
+
+		// Attached here rather than in the repository: access is an authorization concern that
+		// ICurrentUser already owns and memoises for this request.
+		return ApiResponses.Ok(user with
+		{
+			AccessTypes = codes,
+			Permissions = await currentUser.GetPermissionsAsync(ct)
+		});
 	}
 
-	public async Task<ApiResponse<List<UserSystemMenuDto>>> GetMenusAsync(CancellationToken ct = default) =>
-		ApiResponses.Ok(await unitOfWork.UserAccess.GetUserMenusAsync(UserId, ct));
+	public async Task<ApiResponse<UserMenusDto>> GetMenusAsync(CancellationToken ct = default)
+	{
+		_ = UserId;
+		var codes = await currentUser.GetAccessTypeCodesAsync(ct);
 
-	public async Task<ApiResponse<List<string>>> GetMenuPathsAsync(CancellationToken ct = default) =>
-		ApiResponses.Ok(await unitOfWork.UserAccess.GetUserMenuPathsAsync(UserId, ct));
+		return ApiResponses.Ok(new UserMenusDto(codes, await unitOfWork.UserAccess.GetUserMenusAsync(codes, ct)));
+	}
+
+	public async Task<ApiResponse<List<string>>> GetMenuPathsAsync(CancellationToken ct = default)
+	{
+		_ = UserId;
+		var codes = await currentUser.GetAccessTypeCodesAsync(ct);
+
+		return ApiResponses.Ok(await unitOfWork.UserAccess.GetUserMenuPathsAsync(codes, ct));
+	}
 }

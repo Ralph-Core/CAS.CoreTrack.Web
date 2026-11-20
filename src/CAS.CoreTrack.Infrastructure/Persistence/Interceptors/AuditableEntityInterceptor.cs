@@ -27,28 +27,11 @@ public sealed class AuditableEntityInterceptor(ICurrentUser currentUser, IDateTi
 	{
 		if (context is null) return;
 
-		var user = currentUser.UserId?.ToString() ?? "system";
 		var now = clock.Now;
 
-		foreach (var entry in context.ChangeTracker.Entries<IAuditableEntity>())
-		{
-			if (entry.State == EntityState.Added)
-			{
-				entry.Entity.CreatedAt = now;
-				entry.Entity.CreatedBy = user;
-			}
-
-			// Modified only. A row that has never been updated keeps a null UpdatedAt,
-			// so the DTO's nullable updatedAt actually distinguishes the two cases.
-			if (entry.State == EntityState.Modified)
-			{
-				entry.Entity.UpdatedAt = now;
-				entry.Entity.UpdatedBy = user;
-			}
-		}
-
-		// CoreTrack tables store the user id as INT (ADR 0004); null when no user is
-		// signed in (e.g. a background job), never a placeholder string.
+		// The user id is stored as INT (ADR 0004; the string IAuditableEntity shape was merged
+		// into IAuditableRecord by ADR 0005). Null when no user is signed in (e.g. a background
+		// job), never a placeholder string.
 		foreach (var entry in context.ChangeTracker.Entries<IAuditableRecord>())
 		{
 			if (entry.State == EntityState.Added)
@@ -64,11 +47,12 @@ public sealed class AuditableEntityInterceptor(ICurrentUser currentUser, IDateTi
 						"and no user is signed in.");
 				}
 
-
 				entry.Entity.CreatedAt = now;
 				entry.Entity.CreatedBy = currentUser.UserId;
 			}
 
+			// Modified only. A row that has never been updated keeps a null UpdatedAt,
+			// so the DTO's nullable updatedAt actually distinguishes the two cases.
 			if (entry.State == EntityState.Modified)
 			{
 				entry.Entity.UpdatedAt = now;

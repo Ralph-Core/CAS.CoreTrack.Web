@@ -6,7 +6,12 @@ public sealed class CreateUserAccessTypeRequestValidator : AbstractValidator<Cre
 {
 	public CreateUserAccessTypeRequestValidator()
 	{
-		RuleFor(x => x.AccessType).NotEmpty().MaximumLength(50);
+		// Same shape as the seeded codes (ADMIN, TEAM_LEAD, ...); case is normalised by the service.
+		RuleFor(x => x.AccessTypeCode).NotEmpty().MaximumLength(50)
+			.Matches(@"^\s*[A-Za-z][A-Za-z0-9_]*\s*$")
+			.WithMessage("Access type code may contain only letters, digits and underscores, starting with a letter.");
+		RuleFor(x => x.AccessTypeName).NotEmpty().MaximumLength(50);
+		RuleFor(x => x.DisplayOrder).GreaterThanOrEqualTo(0).When(x => x.DisplayOrder.HasValue);
 	}
 }
 
@@ -14,6 +19,7 @@ public sealed class UpdateUserAccessTypeRequestValidator : AbstractValidator<Upd
 {
 	public UpdateUserAccessTypeRequestValidator()
 	{
-		RuleFor(x => x.AccessType).NotEmpty().MaximumLength(50);
+		RuleFor(x => x.AccessTypeName).NotEmpty().MaximumLength(50);
+		RuleFor(x => x.DisplayOrder).GreaterThanOrEqualTo(0).When(x => x.DisplayOrder.HasValue);
 	}
 }

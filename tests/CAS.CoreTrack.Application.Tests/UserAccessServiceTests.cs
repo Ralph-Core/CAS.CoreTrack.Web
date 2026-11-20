@@ -1,7 +1,7 @@
 using CAS.CoreTrack.Application.Common.Exceptions;
 using CAS.CoreTrack.Application.Common.Interfaces;
 using CAS.CoreTrack.Application.Features.UserAccesses;
-using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables;
+using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.App;
 using NSubstitute;
 using System.Linq.Expressions;
 
@@ -13,7 +13,6 @@ public class UserAccessServiceTests
 	private readonly IQueryExecutor _executor = Substitute.For<IQueryExecutor>();
 	private readonly IDataTableBuilder _dataTable = Substitute.For<IDataTableBuilder>();
 	private readonly ICurrentUser _currentUser = Substitute.For<ICurrentUser>();
-	private readonly IDateTimeProvider _clock = Substitute.For<IDateTimeProvider>();
 	private readonly IGenericRepository<UserAccess> _grants = Substitute.For<IGenericRepository<UserAccess>>();
 	private readonly IGenericRepository<UserAccessType> _types = Substitute.For<IGenericRepository<UserAccessType>>();
 
@@ -22,8 +21,7 @@ public class UserAccessServiceTests
 		_uow.Repository<UserAccess>().Returns(_grants);
 		_uow.Repository<UserAccessType>().Returns(_types);
 		_currentUser.UserId.Returns(7);
-		_clock.Now.Returns(new DateTime(2026, 9, 11, 8, 0, 0));
-		return new UserAccessService(_uow, _executor, _currentUser, _clock, _dataTable);
+		return new UserAccessService(_uow, _executor, _currentUser, _dataTable);
 	}
 
 	[Fact]
@@ -31,7 +29,7 @@ public class UserAccessServiceTests
 	{
 		var sut = CreateSut();
 		_grants.GetByIdAsync(1, Arg.Any<CancellationToken>())
-			.Returns(new UserAccess { Id = 1, UserId = 7, UserAccessId = 3, IsActive = true });
+			.Returns(new UserAccess { UserAccessId = 1, UserId = 7, UserAccessTypeId = 3, IsActive = true });
 
 		var act = () => sut.DeleteAsync(1);
 
@@ -44,7 +42,7 @@ public class UserAccessServiceTests
 	{
 		var sut = CreateSut();
 		_grants.GetByIdAsync(1, Arg.Any<CancellationToken>())
-			.Returns(new UserAccess { Id = 1, UserId = 7, UserAccessId = 3, IsActive = true });
+			.Returns(new UserAccess { UserAccessId = 1, UserId = 7, UserAccessTypeId = 3, IsActive = true });
 
 		var act = () => sut.UpdateAsync(1, new UpdateUserAccessRequest(3, false));
 
@@ -66,7 +64,7 @@ public class UserAccessServiceTests
 	}
 
 	[Fact]
-	public async Task CreateAsync_rejects_a_second_active_grant_for_the_same_user()
+	public async Task CreateAsync_rejects_a_second_grant_of_the_same_type_for_the_same_user()
 	{
 		var sut = CreateSut();
 		_types.ExistsAsync(Arg.Any<Expression<Func<UserAccessType, bool>>>(), Arg.Any<CancellationToken>())
@@ -77,6 +75,7 @@ public class UserAccessServiceTests
 		var act = () => sut.CreateAsync(new CreateUserAccessRequest(99, 3));
 
 		var ex = await Assert.ThrowsAsync<ConflictException>(act);
-		Assert.Contains("already has an active", ex.Message);
+		Assert.Contains("already holds", ex.Message);
+		await _grants.DidNotReceive().AddAsync(Arg.Any<UserAccess>(), Arg.Any<CancellationToken>());
 	}
 }

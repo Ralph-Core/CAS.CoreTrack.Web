@@ -20,9 +20,11 @@ public class ItemConfiguration : IEntityTypeConfiguration<Item>
 		builder.Property(e => e.Status).HasConversion<int>().HasColumnName("status");
 		builder.Property(e => e.IsActive).HasColumnName("is_active");
 		builder.Property(e => e.CreatedAt).HasColumnType("datetime").HasColumnName("created_at");
-		builder.Property(e => e.CreatedBy).HasMaxLength(50).HasColumnName("created_by");
+		// INT since the IAuditableRecord merge (ADR 0005). The template dbo script still declares these
+		// NVARCHAR(50); the sample module is removed in Task 12 rather than migrated.
+		builder.Property(e => e.CreatedBy).HasColumnName("created_by");
 		builder.Property(e => e.UpdatedAt).HasColumnType("datetime").HasColumnName("updated_at");
-		builder.Property(e => e.UpdatedBy).HasMaxLength(50).HasColumnName("updated_by");
+		builder.Property(e => e.UpdatedBy).HasColumnName("updated_by");
 
 		builder.HasOne(e => e.Category)
 			.WithMany(c => c.Items)

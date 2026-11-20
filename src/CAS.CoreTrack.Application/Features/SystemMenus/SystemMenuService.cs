@@ -1,34 +1,45 @@
 using CAS.CoreTrack.Application.Common.Exceptions;
 using CAS.CoreTrack.Application.Common.Interfaces;
 using CAS.CoreTrack.Application.Common.Models;
-using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables;
+using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.App;
 
 namespace CAS.CoreTrack.Application.Features.SystemMenus;
 
+/// <summary>
+/// app.SystemMenus holds each menu once; app.UserAccessTypeMenus grants it to access types
+/// (ADR 0005; App_Schema.sql DESIGN NOTES item 2). Create and update take the full set of
+/// granted types and make the map match it.
+/// </summary>
 public sealed class SystemMenuService(
 	IUnitOfWork unitOfWork,
 	IQueryExecutor executor,
-	IDataTableBuilder dataTable) : ISystemMenuService
+	IDataTableBuilder dataTable,
+	ICurrentUser currentUser,
+	IDateTimeProvider clock) : ISystemMenuService
 {
 	private IGenericRepository<SystemMenu> Repository => unitOfWork.Repository<SystemMenu>();
+	private IGenericRepository<UserAccessTypeMenu> Grants => unitOfWork.Repository<UserAccessTypeMenu>();
+	private IGenericRepository<UserAccessType> Types => unitOfWork.Repository<UserAccessType>();
 
 	/// <summary>
 	/// Server-owned. These names reach Dynamic LINQ, so they never come from the client.
 	/// Named against SystemMenuDto, not the entity, because the table is built from the
-	/// projection below. ParentName is deliberately absent: it is a correlated subquery
+	/// projection below. ParentMenuName is deliberately absent: it is a correlated subquery
 	/// rather than a column, so sorting or searching it is not worth the translation risk.
+	/// The granted access types are a list, filled after paging, so they are absent too.
 	/// </summary>
 	private static readonly DataTableOptions TableOptions = new()
 	{
 		DefaultSortColumn = "MenuName",
-		SortableColumns = ["MenuName", "MenuPath", "AccessType", "OrderBy"],
-		SearchableColumns = ["MenuName", "MenuPath", "AccessType"]
+		SortableColumns = ["MenuName", "MenuPath", "DisplayOrder", "IsActive"],
+		SearchableColumns = ["MenuName", "MenuPath"]
 	};
 
 	public async Task<ApiResponse<DataTableResponse<SystemMenuDto>>> GetTableAsync(
 		DataTableRequest request, CancellationToken ct = default)
 	{
 		var result = await dataTable.BuildProjectedAsync(ProjectedQuery(), request, TableOptions, ct);
+		result.Data = await WithAccessTypesAsync(result.Data, ct);
 
 		return ApiResponses.Ok(result);
 	}
@@ -41,38 +52,55 @@ public sealed class SystemMenuService(
 	/// </summary>
 	private IQueryable<SystemMenuDto> ProjectedQuery(bool ordered = false)
 	{
-		var types = unitOfWork.Repository<UserAccessType>().Query();
 		var parents = Repository.Query();
+		var menus = ordered
+			? Repository.Query().OrderBy(m => m.DisplayOrder ?? int.MaxValue).ThenBy(m => m.MenuName)
+			: Repository.Query();
 
-		var rows = from menu in Repository.Query()
-				   join type in types on menu.UserAccessTypeId equals type.Id
-				   select new { menu, type };
+		return menus.Select(m => new SystemMenuDto
+		{
+			Id = m.MenuId,
+			MenuName = m.MenuName,
+			MenuPath = m.MenuPath,
+			MenuIcon = m.MenuIcon,
+			ParentMenuId = m.ParentMenuId,
+			ParentMenuName = parents.Where(p => p.MenuId == m.ParentMenuId).Select(p => p.MenuName).FirstOrDefault(),
+			IsParent = m.IsParent,
+			IsSubParent = m.IsSubParent,
+			DisplayOrder = m.DisplayOrder,
+			IsActive = m.IsActive
+		});
+	}
 
-		if (ordered)
-			rows = rows
-				.OrderBy(r => r.type.AccessType)
-				.ThenBy(r => r.menu.OrderBy ?? int.MaxValue)
-				.ThenBy(r => r.menu.MenuName);
+	private sealed record MenuGrant(int MenuId, int UserAccessTypeId, string AccessTypeName);
 
-		return rows.Select(r => new SystemMenuDto(
-			r.menu.Id,
-			r.menu.UserAccessTypeId,
-			r.type.AccessType,
-			r.menu.MenuName,
-			r.menu.MenuPath,
-			r.menu.MenuIcon,
-			r.menu.ParentId,
-			parents.Where(p => p.Id == r.menu.ParentId).Select(p => p.MenuName).FirstOrDefault(),
-			r.menu.IsParent,
-			r.menu.IsSubParent,
-			r.menu.OrderBy));
+	/// <summary>One query for the whole page: the active grants of active types per menu.</summary>
+	private async Task<List<SystemMenuDto>> WithAccessTypesAsync(IReadOnlyList<SystemMenuDto> menus, CancellationToken ct)
+	{
+		if (menus.Count == 0) return [];
+
+		var menuIds = menus.Select(m => m.Id).ToList();
+		var grants = await executor.ToListAsync(
+			from grant in Grants.Query()
+			join type in Types.Query() on grant.UserAccessTypeId equals type.UserAccessTypeId
+			where menuIds.Contains(grant.MenuId) && grant.IsActive && type.IsActive
+			orderby type.DisplayOrder ?? int.MaxValue, type.AccessTypeName
+			select new MenuGrant(grant.MenuId, type.UserAccessTypeId, type.AccessTypeName), ct);
+
+		var byMenu = grants.ToLookup(g => g.MenuId);
+
+		return menus.Select(m => m with
+		{
+			UserAccessTypeIds = byMenu[m.Id].Select(g => g.UserAccessTypeId).ToList(),
+			AccessTypeNames = byMenu[m.Id].Select(g => g.AccessTypeName).ToList()
+		}).ToList();
 	}
 
 	public async Task<ApiResponse<List<SystemMenuDto>>> GetAllAsync(CancellationToken ct = default)
 	{
 		var data = await executor.ToListAsync(ProjectedQuery(ordered: true), ct);
 
-		return ApiResponses.Ok(data);
+		return ApiResponses.Ok(await WithAccessTypesAsync(data, ct));
 	}
 
 	public async Task<ApiResponse<SystemMenuDto>> GetByIdAsync(int id, CancellationToken ct = default)
@@ -80,13 +108,16 @@ public sealed class SystemMenuService(
 		var data = await executor.FirstOrDefaultAsync(ProjectedQuery().Where(m => m.Id == id), ct)
 			?? throw NotFoundException.For(nameof(SystemMenu), id);
 
-		return ApiResponses.Ok(data);
+		return ApiResponses.Ok((await WithAccessTypesAsync([data], ct))[0]);
 	}
 
 	public async Task<ApiResponse<List<DropDownDto>>> GetDropDownAsync(CancellationToken ct = default)
 	{
 		var data = await executor.ToListAsync(
-			Repository.Query().OrderBy(m => m.MenuName).Select(m => new DropDownDto(m.Id, m.MenuName)), ct);
+			Repository.Query()
+				.Where(m => m.IsActive)
+				.OrderBy(m => m.MenuName)
+				.Select(m => new DropDownDto(m.MenuId, m.MenuName)), ct);
 
 		return ApiResponses.Ok(data);
 	}
@@ -94,28 +125,31 @@ public sealed class SystemMenuService(
 	public async Task<ApiResponse<SystemMenuDto>> CreateAsync(
 		CreateSystemMenuRequest request, CancellationToken ct = default)
 	{
-		await EnsureAccessTypeExistsAsync(request.UserAccessTypeId, ct);
+		var typeIds = await EnsureAccessTypesActiveAsync(request.UserAccessTypeIds, ct);
 
-		if (request.ParentId is { } parentId)
-			await EnsureParentExistsAsync(parentId, ct);
+		if (request.ParentMenuId is { } parentId)
+			await EnsureParentIsActiveAsync(parentId, ct);
 
 		var entity = new SystemMenu
 		{
-			UserAccessTypeId = request.UserAccessTypeId,
 			MenuName = request.MenuName,
 			MenuPath = request.MenuPath,
 			MenuIcon = request.MenuIcon,
-			ParentId = request.ParentId,
+			ParentMenuId = request.ParentMenuId,
 			IsParent = request.IsParent,
 			IsSubParent = request.IsSubParent,
-			OrderBy = request.OrderBy
+			DisplayOrder = request.DisplayOrder,
+			IsActive = true
 		};
 
-		// system_menus has no audit columns; nothing to stamp.
+		// Added with the menu, so EF fills MenuId on the grant rows in the same save.
+		foreach (var typeId in typeIds)
+			entity.UserAccessTypeMenus.Add(NewGrant(typeId));
+
 		await Repository.AddAsync(entity, ct);
 		await unitOfWork.SaveChangesAsync(ct);
 
-		return await GetByIdAsync(entity.Id, ct);
+		return await GetByIdAsync(entity.MenuId, ct);
 	}
 
 	public async Task<ApiResponse<SystemMenuDto>> UpdateAsync(
@@ -124,29 +158,32 @@ public sealed class SystemMenuService(
 		var entity = await Repository.GetByIdAsync(id, ct)
 			?? throw NotFoundException.For(nameof(SystemMenu), id);
 
-		await EnsureAccessTypeExistsAsync(request.UserAccessTypeId, ct);
+		if (request.ParentMenuId == id)
+			throw new ConflictException("A menu cannot be its own parent.");
 
-		if (request.ParentId is { } parentId)
-		{
-			if (parentId == id)
-				throw new ConflictException("A menu cannot be its own parent.");
+		var typeIds = await EnsureAccessTypesActiveAsync(request.UserAccessTypeIds, ct);
 
-			// EnsureNoCycleAsync walks the full menu tree it already loads, so it also
-			// confirms the proposed parent exists — a second, separate existence check
-			// would just repeat that walk against stale/unrelated mock expectations.
+		// EnsureNoCycleAsync walks the full menu tree it already loads, so it also
+		// confirms the proposed parent exists and is active.
+		if (request.ParentMenuId is { } parentId)
 			await EnsureNoCycleAsync(id, parentId, ct);
-		}
 
-		entity.UserAccessTypeId = request.UserAccessTypeId;
+		if (entity.IsActive && !request.IsActive)
+			await EnsureNoActiveChildrenAsync(entity, ct);
+
 		entity.MenuName = request.MenuName;
 		entity.MenuPath = request.MenuPath;
 		entity.MenuIcon = request.MenuIcon;
-		entity.ParentId = request.ParentId;
+		entity.ParentMenuId = request.ParentMenuId;
 		entity.IsParent = request.IsParent;
 		entity.IsSubParent = request.IsSubParent;
-		entity.OrderBy = request.OrderBy;
+		entity.DisplayOrder = request.DisplayOrder;
+		entity.IsActive = request.IsActive;
 
 		Repository.Update(entity);
+		await ReplaceAccessTypesAsync(id, typeIds, ct);
+
+		// One save: the menu and its grant set change together or not at all.
 		await unitOfWork.SaveChangesAsync(ct);
 
 		return await GetByIdAsync(id, ct);
@@ -157,41 +194,95 @@ public sealed class SystemMenuService(
 		var entity = await Repository.GetByIdAsync(id, ct)
 			?? throw NotFoundException.For(nameof(SystemMenu), id);
 
-		// UserAccessRepository re-promotes a menu whose parent is missing to top level,
-		// so deleting a parent would silently restructure the sidebar rather than fail.
-		if (await Repository.ExistsAsync(m => m.ParentId == id, ct))
-			throw new ConflictException(
-				$"'{entity.MenuName}' still has child menus. Delete or reassign them first.");
+		// UserAccessRepository promotes a menu whose parent is not shown to top level, so
+		// removing a parent would silently restructure the sidebar rather than fail.
+		await EnsureNoActiveChildrenAsync(entity, ct);
 
-		// Hard delete: system_menus has no is_active column.
-		Repository.Remove(entity);
+		// Soft delete (ADR 0002): app.SystemMenus has IsActive, and an inactive menu is in no
+		// one's menu tree. Its grant rows stay, so reactivating it restores the same access.
+		entity.IsActive = false;
+		Repository.Update(entity);
 		await unitOfWork.SaveChangesAsync(ct);
 
-		return ApiResponses.Ok("Menu deleted.");
+		return ApiResponses.Ok("Menu deactivated.");
 	}
 
-	private async Task EnsureAccessTypeExistsAsync(int accessTypeId, CancellationToken ct)
+	/// <summary>
+	/// Makes the active grants of ACTIVE types match <paramref name="typeIds"/>. Grants of an
+	/// inactive type are not shown and not touched, so reactivating that type restores them.
+	/// UQ_UserAccessTypeMenus_Type_Menu is not filtered, so a previously removed grant is
+	/// reactivated rather than inserted again.
+	/// </summary>
+	private async Task ReplaceAccessTypesAsync(int menuId, IReadOnlyCollection<int> typeIds, CancellationToken ct)
 	{
-		if (!await unitOfWork.Repository<UserAccessType>()
-			.ExistsAsync(t => t.Id == accessTypeId && t.IsActive, ct))
-			throw new ConflictException($"Access type {accessTypeId} does not exist or is inactive.");
+		var existing = await executor.ToListAsync(
+			from grant in Grants.Query()
+			join type in Types.Query() on grant.UserAccessTypeId equals type.UserAccessTypeId
+			where grant.MenuId == menuId && type.IsActive
+			select grant, ct);
+
+		foreach (var grant in existing)
+		{
+			var wanted = typeIds.Contains(grant.UserAccessTypeId);
+			if (grant.IsActive == wanted) continue;
+
+			grant.IsActive = wanted;
+			Grants.Update(grant);
+		}
+
+		foreach (var typeId in typeIds.Except(existing.Select(g => g.UserAccessTypeId)))
+			await Grants.AddAsync(NewGrant(typeId, menuId), ct);
 	}
 
-	private async Task EnsureParentExistsAsync(int parentId, CancellationToken ct)
+	/// <summary>
+	/// app.UserAccessTypeMenus has CreatedBy/CreatedAt but no UpdatedBy/UpdatedAt, so it is not
+	/// an IAuditableRecord and the interceptor does not see it (design D6): stamped here.
+	/// </summary>
+	private UserAccessTypeMenu NewGrant(int typeId, int menuId = 0) => new()
 	{
-		if (!await Repository.ExistsAsync(m => m.Id == parentId, ct))
-			throw new ConflictException($"Parent menu {parentId} does not exist.");
+		UserAccessTypeId = typeId,
+		MenuId = menuId,
+		IsActive = true,
+		CreatedBy = currentUser.UserId,
+		CreatedAt = clock.Now
+	};
+
+	/// <summary>Missing or inactive referenced rows answer 409; one check per id names the culprit.</summary>
+	private async Task<IReadOnlyCollection<int>> EnsureAccessTypesActiveAsync(
+		IReadOnlyList<int> requested, CancellationToken ct)
+	{
+		var typeIds = requested.Distinct().ToList();
+
+		foreach (var typeId in typeIds)
+			if (!await Types.ExistsAsync(t => t.UserAccessTypeId == typeId && t.IsActive, ct))
+				throw new ConflictException($"Access type {typeId} does not exist or is inactive.");
+
+		return typeIds;
+	}
+
+	private async Task EnsureParentIsActiveAsync(int parentId, CancellationToken ct)
+	{
+		if (!await Repository.ExistsAsync(m => m.MenuId == parentId && m.IsActive, ct))
+			throw new ConflictException($"Parent menu {parentId} does not exist or is inactive.");
+	}
+
+	private async Task EnsureNoActiveChildrenAsync(SystemMenu entity, CancellationToken ct)
+	{
+		var id = entity.MenuId;
+		if (await Repository.ExistsAsync(m => m.ParentMenuId == id && m.IsActive, ct))
+			throw new ConflictException(
+				$"'{entity.MenuName}' still has child menus. Delete or reassign them first.");
 	}
 
 	/// <summary>Walks up from the proposed parent; reaching the edited menu means a cycle.
-	/// Also serves as the parent-exists check, since it already loads the full tree.</summary>
+	/// Also serves as the parent check, since it already loads the full tree.</summary>
 	private async Task EnsureNoCycleAsync(int menuId, int proposedParentId, CancellationToken ct)
 	{
 		var all = await executor.ToListAsync(Repository.Query(), ct);
-		var byId = all.ToDictionary(m => m.Id);
+		var byId = all.ToDictionary(m => m.MenuId);
 
-		if (!byId.ContainsKey(proposedParentId))
-			throw new ConflictException($"Parent menu {proposedParentId} does not exist.");
+		if (!byId.TryGetValue(proposedParentId, out var parent) || !parent.IsActive)
+			throw new ConflictException($"Parent menu {proposedParentId} does not exist or is inactive.");
 
 		var cursor = proposedParentId;
 		var hops = 0;
@@ -201,7 +292,7 @@ public sealed class SystemMenuService(
 			if (cursor == menuId)
 				throw new ConflictException("That parent would create a cycle in the menu tree.");
 
-			if (node.ParentId is not { } next) return;
+			if (node.ParentMenuId is not { } next) return;
 
 			cursor = next;
 

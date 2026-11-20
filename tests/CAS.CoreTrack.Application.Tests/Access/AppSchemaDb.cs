@@ -1,0 +1,156 @@
+using System.Security.Claims;
+using CAS.CoreTrack.Application;
+using CAS.CoreTrack.Application.Common.Access;
+using CAS.CoreTrack.Application.Common.Interfaces;
+using CAS.CoreTrack.Infrastructure.Identity;
+using CAS.CoreTrack.Infrastructure.Persistence;
+using CAS.CoreTrack.Infrastructure.Persistence.DbContexts;
+using CAS.CoreTrack.Infrastructure.Persistence.Interceptors;
+using CAS.CoreTrack.Infrastructure.Persistence.Repositories;
+using CAS.CoreTrack.Infrastructure.Persistence.UnitOfWork;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
+
+namespace CAS.CoreTrack.Application.Tests.Access;
+
+/// <summary>
+/// The app access tables on SQLite with the real model and the production service graph. The app
+/// schema is an attached database; the views are plain tables with only the columns the code reads.
+/// Each <see cref="Request"/> is one DI scope, i.e. one HTTP request.
+/// </summary>
+public sealed class AppSchemaDb : IDisposable
+{
+	public static readonly DateTime Now = new(2026, 11, 20, 9, 30, 0);
+
+	private readonly SqliteConnection _connection = new("DataSource=:memory:");
+	private readonly ServiceProvider _provider;
+
+	public AppSchemaDb()
+	{
+		_connection.Open();
+		Exec("""
+			ATTACH DATABASE ':memory:' AS app;
+			CREATE TABLE vw_combined_user_informations (user_id INTEGER, user_email TEXT, user_type INTEGER,
+				is_active INTEGER, is_lock_out INTEGER, login_attemps INTEGER, user_reference_id INTEGER,
+				first_name TEXT, last_name TEXT, department_id INTEGER);
+			CREATE TABLE app.vw_evr_trainee_employees (EmployeeId INTEGER, FirstName TEXT, LastName TEXT,
+				Position TEXT, DepartmentId INTEGER, DepartmentName TEXT, TeamName TEXT, IsActive INTEGER);
+			CREATE TABLE app.UserAccessTypes (UserAccessTypeId INTEGER PRIMARY KEY, AccessTypeCode TEXT NOT NULL UNIQUE,
+				AccessTypeName TEXT NOT NULL, DisplayOrder INTEGER, IsActive INTEGER NOT NULL DEFAULT 1,
+				CreatedBy INTEGER, CreatedAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UpdatedBy INTEGER, UpdatedAt TEXT);
+			CREATE TABLE app.Permissions (PermissionId INTEGER PRIMARY KEY, PermissionCode TEXT NOT NULL UNIQUE,
+				Description TEXT, IsActive INTEGER NOT NULL DEFAULT 1,
+				CreatedBy INTEGER, CreatedAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UpdatedBy INTEGER, UpdatedAt TEXT);
+			CREATE TABLE app.UserAccessTypePermissions (UserAccessTypePermissionId INTEGER PRIMARY KEY,
+				UserAccessTypeId INTEGER NOT NULL, PermissionId INTEGER NOT NULL, IsActive INTEGER NOT NULL DEFAULT 1,
+				CreatedBy INTEGER, CreatedAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UpdatedBy INTEGER, UpdatedAt TEXT,
+				UNIQUE (UserAccessTypeId, PermissionId));
+			CREATE TABLE app.UserAccess (UserAccessId INTEGER PRIMARY KEY, UserId INTEGER NOT NULL,
+				UserAccessTypeId INTEGER NOT NULL, IsActive INTEGER NOT NULL DEFAULT 1,
+				CreatedBy INTEGER, CreatedAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UpdatedBy INTEGER, UpdatedAt TEXT,
+				UNIQUE (UserId, UserAccessTypeId));
+			CREATE TABLE app.SystemMenus (MenuId INTEGER PRIMARY KEY, ParentMenuId INTEGER, MenuName TEXT NOT NULL,
+				MenuPath TEXT NOT NULL, MenuIcon TEXT, IsParent INTEGER NOT NULL DEFAULT 0,
+				IsSubParent INTEGER NOT NULL DEFAULT 0, DisplayOrder INTEGER, IsActive INTEGER NOT NULL DEFAULT 1,
+				CreatedBy INTEGER, CreatedAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UpdatedBy INTEGER, UpdatedAt TEXT);
+			CREATE TABLE app.UserAccessTypeMenus (UserAccessTypeMenuId INTEGER PRIMARY KEY,
+				UserAccessTypeId INTEGER NOT NULL, MenuId INTEGER NOT NULL, IsActive INTEGER NOT NULL DEFAULT 1,
+				CreatedBy INTEGER, CreatedAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+				UNIQUE (UserAccessTypeId, MenuId));
+			""");
+
+		var clock = Substitute.For<IDateTimeProvider>();
+		clock.Now.Returns(Now);
+
+		var services = new ServiceCollection();
+		services.AddScoped<TestHttpContextAccessor>();
+		services.AddScoped<IHttpContextAccessor>(sp => sp.GetRequiredService<TestHttpContextAccessor>());
+		services.AddSingleton(clock);
+		services.AddScoped<AuditableEntityInterceptor>();
+		services.AddDbContext<CurrentApplicationDbContext>((sp, options) => options
+			.UseSqlite(_connection)
+			.AddInterceptors(sp.GetRequiredService<AuditableEntityInterceptor>()));
+		services.AddScoped<ICurrentUser, CurrentUser>();
+		services.AddScoped<IEmployeeDirectorySource, EmployeeDirectorySource>();
+		services.AddScoped<IEmployeeDirectory, EmployeeDirectory>();
+		services.AddScoped<IQueryExecutor, QueryExecutor>();
+		services.AddScoped<IDataTableBuilder, DataTableBuilder>();
+		services.AddScoped<IUserAccessRepository, UserAccessRepository>();
+		services.AddScoped<IUnitOfWork, UnitOfWork>();
+		services.AddApplication();
+		_provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+	}
+
+	/// <summary>One HTTP request signed in as <paramref name="userId"/> (null = no user_id claim).</summary>
+	public AsyncServiceScope Request(int? userId)
+	{
+		var scope = _provider.CreateAsyncScope();
+		var claims = userId is { } id ? new[] { new Claim("user_id", id.ToString()) } : [];
+		scope.ServiceProvider.GetRequiredService<TestHttpContextAccessor>().HttpContext =
+			new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(claims, "test")) };
+		return scope;
+	}
+
+	public void Exec(string sql)
+	{
+		using var cmd = _connection.CreateCommand();
+		cmd.CommandText = sql;
+		cmd.ExecuteNonQuery();
+	}
+
+	public long Scalar(string sql)
+	{
+		using var cmd = _connection.CreateCommand();
+		cmd.CommandText = sql;
+		return Convert.ToInt64(cmd.ExecuteScalar());
+	}
+
+	private static int Bit(bool value) => value ? 1 : 0;
+
+	public void Type(int id, string code, int order, bool active = true, string? name = null) =>
+		Exec($"INSERT INTO app.UserAccessTypes (UserAccessTypeId, AccessTypeCode, AccessTypeName, DisplayOrder, IsActive) " +
+			$"VALUES ({id}, '{code}', '{name ?? code + " name"}', {order}, {Bit(active)})");
+
+	public void Permission(int id, string code, bool active = true) =>
+		Exec($"INSERT INTO app.Permissions (PermissionId, PermissionCode, IsActive) VALUES ({id}, '{code}', {Bit(active)})");
+
+	public void GrantPermission(int typeId, int permissionId, bool active = true) =>
+		Exec($"INSERT INTO app.UserAccessTypePermissions (UserAccessTypeId, PermissionId, IsActive) " +
+			$"VALUES ({typeId}, {permissionId}, {Bit(active)})");
+
+	public void Access(int userId, int typeId, bool active = true) =>
+		Exec($"INSERT INTO app.UserAccess (UserId, UserAccessTypeId, IsActive) VALUES ({userId}, {typeId}, {Bit(active)})");
+
+	public void Menu(int id, string name, int? order, int? parentId = null, bool active = true) =>
+		Exec($"INSERT INTO app.SystemMenus (MenuId, ParentMenuId, MenuName, MenuPath, DisplayOrder, IsActive) " +
+			$"VALUES ({id}, {parentId?.ToString() ?? "NULL"}, '{name}', '/{name.ToLowerInvariant()}', " +
+			$"{order?.ToString() ?? "NULL"}, {Bit(active)})");
+
+	public void GrantMenu(int typeId, int menuId, bool active = true) =>
+		Exec($"INSERT INTO app.UserAccessTypeMenus (UserAccessTypeId, MenuId, IsActive) VALUES ({typeId}, {menuId}, {Bit(active)})");
+
+	/// <summary>An active employee login (user_type 1) for an HRIS employee.</summary>
+	public void EmployeeLogin(int userId, int employeeId)
+	{
+		Exec($"INSERT INTO app.vw_evr_trainee_employees VALUES ({employeeId}, 'F{employeeId}', 'L{employeeId}', 'Agent', 1, 'Dept1', 'Team', 1)");
+		Exec($"INSERT INTO vw_combined_user_informations VALUES ({userId}, 'u{userId}@x', {LoginUserTypes.Employee}, 1, 0, 0, {employeeId}, 'First{userId}', 'Last{userId}', 1)");
+	}
+
+	/// <summary>A client login (user_type 2); its reference id is not an employee id.</summary>
+	public void ClientLogin(int userId, int referenceId) =>
+		Exec($"INSERT INTO vw_combined_user_informations VALUES ({userId}, 'c{userId}@x', {LoginUserTypes.Client}, 1, 0, 0, {referenceId}, 'Client', '{userId}', NULL)");
+
+	public void Dispose()
+	{
+		_provider.Dispose();
+		_connection.Dispose();
+	}
+
+	private sealed class TestHttpContextAccessor : IHttpContextAccessor
+	{
+		public HttpContext? HttpContext { get; set; }
+	}
+}

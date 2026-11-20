@@ -1,16 +1,19 @@
 using CAS.CoreTrack.Application.Common.Exceptions;
 using CAS.CoreTrack.Application.Common.Interfaces;
 using CAS.CoreTrack.Application.Common.Models;
-using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables;
+using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.App;
 using CAS.CoreTrack.Domain.Entities.CurrentApplication.Views;
 
 namespace CAS.CoreTrack.Application.Features.UserAccesses;
 
+/// <summary>
+/// app.UserAccess (ADR 0005): which access types a user holds. A user may hold several
+/// (App_Schema.sql 2.4); the effective set is their union (CurrentUser).
+/// </summary>
 public sealed class UserAccessService(
 	IUnitOfWork unitOfWork,
 	IQueryExecutor executor,
 	ICurrentUser currentUser,
-	IDateTimeProvider clock,
 	IDataTableBuilder dataTable) : IUserAccessService
 {
 	private IGenericRepository<UserAccess> Repository => unitOfWork.Repository<UserAccess>();
@@ -27,8 +30,8 @@ public sealed class UserAccessService(
 	private static readonly DataTableOptions TableOptions = new()
 	{
 		DefaultSortColumn = "UserEmail",
-		SortableColumns = ["UserEmail", "AccessType", "IsActive", "CreatedDate"],
-		SearchableColumns = ["UserEmail", "AccessType"]
+		SortableColumns = ["UserEmail", "AccessTypeName", "AccessTypeCode", "IsActive", "CreatedAt"],
+		SearchableColumns = ["UserEmail", "AccessTypeName", "AccessTypeCode"]
 	};
 
 	public async Task<ApiResponse<DataTableResponse<UserAccessDto>>> GetTableAsync(
@@ -40,7 +43,7 @@ public sealed class UserAccessService(
 	}
 
 	/// <summary>
-	/// Joins the user view for names; user_access stores only a bare user_id.
+	/// Joins the user view for names; app.UserAccess stores only a bare UserId.
 	///
 	/// Ordering happens here, on the source columns, rather than on the returned
 	/// IQueryable. Ordering the projection instead makes EF rebuild the whole DTO inside
@@ -54,23 +57,27 @@ public sealed class UserAccessService(
 
 		var rows = from grant in Repository.Query()
 				   join user in users on grant.UserId equals user.UserId
-				   join type in types on grant.UserAccessId equals type.Id
+				   join type in types on grant.UserAccessTypeId equals type.UserAccessTypeId
 				   select new { grant, user, type };
 
 		// By the same columns the concatenation is built from, so the result matches what
 		// ordering by UserFullName would have produced.
 		if (ordered)
-			rows = rows.OrderBy(r => r.user.FirstName).ThenBy(r => r.user.LastName);
+			rows = rows.OrderBy(r => r.user.FirstName).ThenBy(r => r.user.LastName)
+				.ThenBy(r => r.type.DisplayOrder ?? int.MaxValue);
 
-		return rows.Select(r => new UserAccessDto(
-			r.grant.Id,
-			r.grant.UserId,
-			((r.user.FirstName ?? "") + " " + (r.user.LastName ?? "")).Trim(),
-			r.user.UserEmail,
-			r.grant.UserAccessId,
-			r.type.AccessType,
-			r.grant.IsActive,
-			r.grant.CreatedDate));
+		return rows.Select(r => new UserAccessDto
+		{
+			Id = r.grant.UserAccessId,
+			UserId = r.grant.UserId,
+			UserFullName = ((r.user.FirstName ?? "") + " " + (r.user.LastName ?? "")).Trim(),
+			UserEmail = r.user.UserEmail,
+			UserAccessTypeId = r.grant.UserAccessTypeId,
+			AccessTypeCode = r.type.AccessTypeCode,
+			AccessTypeName = r.type.AccessTypeName,
+			IsActive = r.grant.IsActive,
+			CreatedAt = r.grant.CreatedAt
+		});
 	}
 
 	public async Task<ApiResponse<List<UserAccessDto>>> GetAllAsync(CancellationToken ct = default)
@@ -89,11 +96,11 @@ public sealed class UserAccessService(
 
 	public async Task<ApiResponse<List<DropDownDto>>> GetAvailableUsersAsync(CancellationToken ct = default)
 	{
-		var granted = Repository.Query().Where(g => g.IsActive).Select(g => g.UserId);
-
+		// Every active login: a user may hold several access types, so one who already holds a
+		// type can still be given another. CreateAsync refuses a type they already hold.
 		var data = await executor.ToListAsync(
 			unitOfWork.Repository<VwCombinedUserInformation>().Query()
-				.Where(u => u.IsActive && !granted.Contains(u.UserId))
+				.Where(u => u.IsActive)
 				.OrderBy(u => u.FirstName).ThenBy(u => u.LastName)
 				.Select(u => new DropDownDto(
 					u.UserId,
@@ -105,36 +112,21 @@ public sealed class UserAccessService(
 	public async Task<ApiResponse<UserAccessDto>> CreateAsync(
 		CreateUserAccessRequest request, CancellationToken ct = default)
 	{
-		await EnsureAccessTypeIsActiveAsync(request.UserAccessId, ct);
+		await EnsureAccessTypeIsActiveAsync(request.UserAccessTypeId, ct);
+		await EnsureUserDoesNotHoldTypeAsync(request.UserId, request.UserAccessTypeId, exceptId: null, ct);
 
-		// GetLoggedUserAsync takes the first active grant, so a second would make the
-		// user's effective role depend on row order.
-		if (await Repository.ExistsAsync(g => g.UserId == request.UserId && g.IsActive, ct))
-			throw new ConflictException($"User {request.UserId} already has an active access grant.");
-
+		// UserAccessId is an identity; CreatedBy/CreatedAt are stamped by the interceptor.
 		var entity = new UserAccess
 		{
 			UserId = request.UserId,
-			UserAccessId = request.UserAccessId,
-			IsActive = true,
-			// No audit interceptor on this entity: user_access is not IAuditableEntity.
-			CreatedBy = currentUser.UserId ?? 0,
-			CreatedDate = clock.Now
+			UserAccessTypeId = request.UserAccessTypeId,
+			IsActive = true
 		};
 
-		// user_access.id is not an identity column, so the id is assigned here.
-		// MAX(id)+1 and the insert share one transaction; a concurrent create is a
-		// primary-key violation, which is acceptable for an admin screen.
-		await unitOfWork.ExecuteInTransactionAsync(async () =>
-		{
-			var maxId = await executor.FirstOrDefaultAsync(
-				Repository.Query().OrderByDescending(g => g.Id).Select(g => (int?)g.Id), ct);
+		await Repository.AddAsync(entity, ct);
+		await unitOfWork.SaveChangesAsync(ct);
 
-			entity.Id = (maxId ?? 0) + 1;
-			await Repository.AddAsync(entity, ct);
-		}, ct);
-
-		return await GetByIdAsync(entity.Id, ct);
+		return await GetByIdAsync(entity.UserAccessId, ct);
 	}
 
 	public async Task<ApiResponse<UserAccessDto>> UpdateAsync(
@@ -146,13 +138,16 @@ public sealed class UserAccessService(
 		if (entity.IsActive && !request.IsActive)
 			EnsureNotCallersOwnGrant(entity, "deactivate");
 
-		if (entity.UserAccessId != request.UserAccessId)
-			await EnsureAccessTypeIsActiveAsync(request.UserAccessId, ct);
+		if (entity.UserAccessTypeId != request.UserAccessTypeId)
+		{
+			EnsureNotCallersOwnGrant(entity, "change");
+			await EnsureAccessTypeIsActiveAsync(request.UserAccessTypeId, ct);
+			await EnsureUserDoesNotHoldTypeAsync(entity.UserId, request.UserAccessTypeId, exceptId: id, ct);
+		}
 
-		entity.UserAccessId = request.UserAccessId;
+		entity.UserAccessTypeId = request.UserAccessTypeId;
 		entity.IsActive = request.IsActive;
 
-		// CreatedBy/CreatedDate are set once on create and never touched here.
 		Repository.Update(entity);
 		await unitOfWork.SaveChangesAsync(ct);
 
@@ -166,7 +161,7 @@ public sealed class UserAccessService(
 
 		EnsureNotCallersOwnGrant(entity, "remove");
 
-		// Soft delete: user_access has is_active.
+		// Soft delete (ADR 0002): app.UserAccess has IsActive.
 		entity.IsActive = false;
 		Repository.Update(entity);
 		await unitOfWork.SaveChangesAsync(ct);
@@ -181,10 +176,22 @@ public sealed class UserAccessService(
 				$"Cannot {verb} this grant — it is your own account's access to this system.");
 	}
 
+	/// <summary>
+	/// UQ_UserAccess_User_Type is not filtered (App_Schema.sql 2.4): a user holds each type in one
+	/// row, active or not. An inactive row is reactivated by editing it, not by a second create.
+	/// </summary>
+	private async Task EnsureUserDoesNotHoldTypeAsync(int userId, int accessTypeId, int? exceptId, CancellationToken ct)
+	{
+		if (await Repository.ExistsAsync(
+			g => g.UserId == userId && g.UserAccessTypeId == accessTypeId && g.UserAccessId != exceptId, ct))
+			throw new ConflictException(
+				$"User {userId} already holds access type {accessTypeId}. Reactivate that grant instead.");
+	}
+
 	private async Task EnsureAccessTypeIsActiveAsync(int accessTypeId, CancellationToken ct)
 	{
 		if (!await unitOfWork.Repository<UserAccessType>()
-			.ExistsAsync(t => t.Id == accessTypeId && t.IsActive, ct))
+			.ExistsAsync(t => t.UserAccessTypeId == accessTypeId && t.IsActive, ct))
 			throw new ConflictException($"Access type {accessTypeId} does not exist or is inactive.");
 	}
 }

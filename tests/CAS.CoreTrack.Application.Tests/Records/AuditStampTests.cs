@@ -30,7 +30,7 @@ public class AuditStampTests
 	public async Task Added_RosterTeam_with_no_signed_in_user_is_refused_before_SQL_runs()
 	{
 		await using var db = CreateContext(userId: null);
-		db.AppRosterTeams.Add(new RosterTeam { TeamName = "Alpha" });
+		db.RosterTeams.Add(new RosterTeam { TeamName = "Alpha" });
 
 		var ex = await Assert.ThrowsAsync<ConflictException>(() => db.SaveChangesAsync());
 		Assert.Contains("RosterTeam", ex.Message);
@@ -41,7 +41,7 @@ public class AuditStampTests
 	public async Task Added_EmployeeRoster_with_no_signed_in_user_is_refused()
 	{
 		await using var db = CreateContext(userId: null);
-		db.AppEmployeeRosters.Add(new EmployeeRoster { EmployeeId = 1, EmployeeName = "A", TeamId = 1 });
+		db.EmployeeRosters.Add(new EmployeeRoster { EmployeeId = 1, EmployeeName = "A", TeamId = 1 });
 
 		await Assert.ThrowsAsync<ConflictException>(() => db.SaveChangesAsync());
 	}
@@ -51,7 +51,7 @@ public class AuditStampTests
 	{
 		await using var db = CreateContext(userId: 7);
 		var team = new RosterTeam { TeamName = "Alpha" };
-		db.AppRosterTeams.Add(team);
+		db.RosterTeams.Add(team);
 
 		await db.SaveChangesAsync();
 
@@ -66,7 +66,7 @@ public class AuditStampTests
 	{
 		await using var db = CreateContext(userId: null);
 		var type = new UserAccessType { AccessTypeCode = "ADMIN", AccessTypeName = "Admin" };
-		db.AppUserAccessTypes.Add(type);
+		db.UserAccessTypes.Add(type);
 
 		await db.SaveChangesAsync();
 
@@ -79,7 +79,7 @@ public class AuditStampTests
 	{
 		await using var db = CreateContext(userId: 7);
 		var team = new RosterTeam { TeamName = "Alpha" };
-		db.AppRosterTeams.Add(team);
+		db.RosterTeams.Add(team);
 		await db.SaveChangesAsync();
 
 		team.TeamName = "Beta";
