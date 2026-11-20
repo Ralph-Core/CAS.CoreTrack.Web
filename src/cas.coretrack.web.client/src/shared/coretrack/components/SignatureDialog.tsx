@@ -12,7 +12,7 @@ import {
   SAVED_SIGNATURE_PERMISSIONS, savedSignatureQueries, type SavedSignatureDto,
 } from "@shared/coretrack/api/savedSignatures";
 import { PILL_CLASS, SELECTED_CLASS } from "@shared/coretrack/lib/pill";
-import { useIsPreviewing } from "@shared/coretrack/lib/preview";
+import { useIsReadOnlyView } from "@shared/coretrack/lib/readOnlyView";
 import { apiErrorMessage } from "@shared/coretrack/lib/recordErrors";
 import { SavedSignatureList } from "@shared/coretrack/components/SavedSignatureList";
 import { SignHerePad } from "@shared/coretrack/components/SignHerePad";
@@ -31,7 +31,10 @@ export interface SignatureDialogProps {
   description?: ReactNode;
   /** Default "Use this signature". */
   confirmLabel?: string;
-  /** No saving or deleting saved signatures (e.g. HR view-only). Previews are read-only automatically. */
+  /**
+   * Force read-only: no saving or deleting saved signatures. Previews and HR view-only are
+   * read-only automatically (useIsReadOnlyView); this can only add read-only, never remove it.
+   */
   readOnly?: boolean;
 }
 
@@ -53,8 +56,8 @@ function SignatureDialogBody({
   onClose, onSign, title = "Add your signature", description, confirmLabel = "Use this signature", readOnly = false,
 }: Omit<SignatureDialogProps, "open" | "onOpenChange"> & { onClose: () => void }) {
   const { has } = usePermission();
-  const previewing = useIsPreviewing();
-  const locked = readOnly || previewing;
+  const readOnlyView = useIsReadOnlyView();
+  const locked = readOnly || readOnlyView;
   const canView = has(SAVED_SIGNATURE_PERMISSIONS.view);
   const canSave = has(SAVED_SIGNATURE_PERMISSIONS.create) && !locked;
   const canDelete = has(SAVED_SIGNATURE_PERMISSIONS.delete) && !locked;

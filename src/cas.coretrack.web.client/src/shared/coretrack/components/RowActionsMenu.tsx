@@ -8,7 +8,7 @@ import {
   DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@shared/components/ui/dropdown-menu";
 import { usePermission } from "@shared/hooks/usePermission";
-import { useIsPreviewing } from "@shared/coretrack/lib/preview";
+import { useIsReadOnlyView } from "@shared/coretrack/lib/readOnlyView";
 import {
   confirmWording, groupRowActions, type ConfirmWording, type RowActionRule,
 } from "@shared/coretrack/lib/rowActions";
@@ -39,7 +39,10 @@ export interface RowActionsMenuProps {
   actions: readonly RowAction[];
   /** The row's status, e.g. "Pending" | "Completed". */
   status?: string | null;
-  /** Force read-only (e.g. HR view-only). Previews are read-only automatically. */
+  /**
+   * Force read-only. Previews and HR view-only (every effective type HR_PERSONNEL) are read-only
+   * automatically (useIsReadOnlyView); this can only add read-only, never remove it.
+   */
   readOnly?: boolean;
 }
 
@@ -57,7 +60,7 @@ function toastFailure(error: unknown) {
  */
 export function RowActionsMenu({ label, actions, status, readOnly = false }: RowActionsMenuProps) {
   const { has } = usePermission();
-  const previewing = useIsPreviewing();
+  const readOnlyView = useIsReadOnlyView();
   // The target outlives `open` so the dialog keeps its wording while it animates closed.
   const [confirming, setConfirming] = useState<RowAction | null>(null);
   const [open, setOpen] = useState(false);
@@ -67,7 +70,7 @@ export function RowActionsMenu({ label, actions, status, readOnly = false }: Row
   const gated = actions.map((action) =>
     action.permission && !has(action.permission) ? { ...action, when: false } : action,
   );
-  const { main, destructive } = groupRowActions(gated, { status, readOnly: readOnly || previewing });
+  const { main, destructive } = groupRowActions(gated, { status, readOnly: readOnly || readOnlyView });
 
   if (main.length === 0 && destructive.length === 0 && !open) return null;
 

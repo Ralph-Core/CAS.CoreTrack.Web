@@ -498,7 +498,10 @@ each one; the page is not in the production build.
   EFFECTIVE access types, so an Admin preview narrows it. Use `PermissionGuard` for anything a
   `[HasPermission]` string already covers.
 - **Row actions are writes unless flagged `readonly: true`** (destructive ones always are). Writes are
-  left out in HR view-only mode and during an Admin preview.
+  left out in HR view-only mode and during an Admin preview. `useIsReadOnlyView()`
+  (`lib/readOnlyView.ts`: previewing, or every effective type is HR_PERSONNEL, as on the server) is the
+  one signal; `RowActionsMenu`, `SignatureDialog` and the header's mode bar default to it, and a
+  `readOnly` prop can only add read-only.
 - **`RichTextField` is client-only.** Server-side HTML sanitising is the first storing module's duty.
 - **CSV export** guards against formula injection (`=`, `+`, `-`, `@` prefixes).
 - **Downloads go through the client as blobs**, so the preview header is sent.

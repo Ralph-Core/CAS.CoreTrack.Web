@@ -5,21 +5,25 @@ import { ROUTES } from "@app/routes/routes.config";
 import { HrViewOnlyBar } from "@shared/coretrack/components/HrViewOnlyBar";
 import { PreviewBar } from "@shared/coretrack/components/PreviewBar";
 import { useSwitchPreview } from "@shared/coretrack/lib/preview";
+import { isAllReadOnly, useIsReadOnlyView } from "@shared/coretrack/lib/readOnlyView";
 import { Separator } from "@shared/components/ui/separator";
 import { SidebarTrigger } from "@shared/components/ui/sidebar";
 
 /**
  * Which bar sits under the header. HR-only access (a real HR user, or an Admin previewing
  * HR) gets the prototype's HR view-only bar, which carries "Exit HR preview" in the
- * preview case so the two bars never stack. Any other preview gets the generic bar.
+ * preview case so the two bars never stack. Any other preview gets the generic bar. A bar
+ * shows exactly when the view is read-only (useIsReadOnlyView), the same signal the row menus
+ * and the signature dialog use.
  */
 function ModeBar() {
   const { accessTypes, preview } = useAuth();
+  const readOnlyView = useIsReadOnlyView();
   const switchPreview = useSwitchPreview(ROUTES.dashboard);
   const exit = () => switchPreview(null);
-  const hrOnly = accessTypes.length > 0 && accessTypes.every((code) => code === "HR_PERSONNEL");
 
-  if (hrOnly) return <HrViewOnlyBar onExit={preview ? exit : undefined} />;
+  if (!readOnlyView) return null;
+  if (isAllReadOnly(accessTypes)) return <HrViewOnlyBar onExit={preview ? exit : undefined} />;
   if (preview) return <PreviewBar preview={preview} onExit={exit} />;
   return null;
 }
