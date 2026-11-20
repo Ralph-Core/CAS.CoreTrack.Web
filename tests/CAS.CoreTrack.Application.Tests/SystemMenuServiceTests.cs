@@ -18,13 +18,40 @@ public class SystemMenuServiceTests
 	private readonly IGenericRepository<UserAccessType> _types = Substitute.For<IGenericRepository<UserAccessType>>();
 	private readonly IGenericRepository<UserAccessTypeMenu> _grants = Substitute.For<IGenericRepository<UserAccessTypeMenu>>();
 
-	private SystemMenuService CreateSut()
+	private SystemMenuService CreateSut(bool realAdmin = true)
 	{
 		_uow.Repository<SystemMenu>().Returns(_menus);
 		_uow.Repository<UserAccessType>().Returns(_types);
 		_uow.Repository<UserAccessTypeMenu>().Returns(_grants);
 		_currentUser.UserId.Returns(7);
+		_currentUser.IsRealAdminAsync(Arg.Any<CancellationToken>()).Returns(realAdmin);
 		return new SystemMenuService(_uow, _executor, _dataTable, _currentUser, _clock);
+	}
+
+	public enum Write { Create, Update, Delete }
+
+	[Theory]
+	[InlineData(Write.Create)]
+	[InlineData(Write.Update)]
+	[InlineData(Write.Delete)]
+	public async Task M2_EveryWrite_RequiresARealAdmin(Write write)
+	{
+		var sut = CreateSut(realAdmin: false);
+		_menus.GetByIdAsync(9, Arg.Any<CancellationToken>())
+			.Returns(new SystemMenu { MenuId = 9, MenuName = "Leaf", MenuPath = "/leaf", IsActive = true });
+		_types.ExistsAsync(Arg.Any<Expression<Func<UserAccessType, bool>>>(), Arg.Any<CancellationToken>())
+			.Returns(true);
+
+		Func<Task> act = write switch
+		{
+			Write.Create => () => sut.CreateAsync(new CreateSystemMenuRequest("Leaf", "/leaf", null, null, false, false, null, [3])),
+			Write.Update => () => sut.UpdateAsync(9, Update("Leaf", "/leaf", null)),
+			_ => () => sut.DeleteAsync(9)
+		};
+
+		var ex = await Assert.ThrowsAsync<ConflictException>(act);
+		Assert.Equal(CAS.CoreTrack.Application.Common.Access.SystemConfigurationAccess.RealAdminOnlyMessage, ex.Message);
+		await _uow.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
 	}
 
 	private static UpdateSystemMenuRequest Update(string name, string path, int? parentMenuId) =>

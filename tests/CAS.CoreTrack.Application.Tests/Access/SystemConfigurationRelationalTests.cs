@@ -1,4 +1,6 @@
+using CAS.CoreTrack.Application.Common.Access;
 using CAS.CoreTrack.Application.Common.Exceptions;
+using CAS.CoreTrack.Application.Common.Interfaces;
 using CAS.CoreTrack.Application.Common.Models;
 using CAS.CoreTrack.Application.Features.SystemMenus;
 using CAS.CoreTrack.Application.Features.UserAccesses;
@@ -23,6 +25,95 @@ public sealed class SystemConfigurationRelationalTests : IDisposable
 		_db.Type(7, "TEAM_LEAD", order: 7, name: "Team Lead");
 		_db.Type(8, "AGENT", order: 8, name: "Agent");
 		_db.Type(9, "RETIRED", order: 9, active: false, name: "Retired");
+		// M2: System Configuration writes need a REAL Admin, so the caller holds ADMIN.
+		_db.Access(Caller, 1);
+	}
+
+	// ---- M2: only a real Admin writes System Configuration -----------------------------------
+
+	private const int TeamLeadCaller = 901;
+
+	[Fact]
+	public async Task M2_NonAdminHoldingTheWriteCodes_CannotGrantThemselvesAdmin()
+	{
+		// The audit's scenario: someone other than an Admin holds systemsettings.create (e.g. a
+		// Plan 10 settings page reused the code) and posts a grant of ADMIN to their own user id.
+		_db.EmployeeLogin(TeamLeadCaller, 61);
+		_db.Access(TeamLeadCaller, 7);
+
+		await using var request = _db.Request(TeamLeadCaller, "POST");
+		var act = () => Service<IUserAccessService>(request).CreateAsync(new CreateUserAccessRequest(TeamLeadCaller, 1));
+
+		var ex = await Assert.ThrowsAsync<ConflictException>(act);
+		Assert.Equal(SystemConfigurationAccess.RealAdminOnlyMessage, ex.Message);
+		Assert.Equal(0, _db.Scalar($"SELECT COUNT(*) FROM app.UserAccess WHERE UserId = {TeamLeadCaller} AND UserAccessTypeId = 1"));
+	}
+
+	[Fact]
+	public async Task M2_NonAdmin_CannotWriteMenusOrAccessTypes()
+	{
+		_db.EmployeeLogin(TeamLeadCaller, 61);
+		_db.Access(TeamLeadCaller, 7);
+
+		await using var request = _db.Request(TeamLeadCaller, "POST");
+		await Assert.ThrowsAsync<ConflictException>(() => Service<ISystemMenuService>(request).CreateAsync(
+			new CreateSystemMenuRequest("Sneaky", "/sneaky", null, null, false, false, 1, [7])));
+		await Assert.ThrowsAsync<ConflictException>(() => Service<IUserAccessTypeService>(request).CreateAsync(
+			new CreateUserAccessTypeRequest("SNEAKY", "Sneaky", null)));
+		Assert.Equal(0, _db.Scalar("SELECT COUNT(*) FROM app.SystemMenus"));
+		Assert.Equal(0, _db.Scalar("SELECT COUNT(*) FROM app.UserAccessTypes WHERE AccessTypeCode = 'SNEAKY'"));
+	}
+
+	[Fact]
+	public async Task M2_AdminCannotGrantThemselvesAnything()
+	{
+		_db.EmployeeLogin(Caller, 60);
+
+		await using var request = _db.Request(Caller, "POST");
+		var act = () => Service<IUserAccessService>(request).CreateAsync(new CreateUserAccessRequest(Caller, 7));
+
+		var ex = await Assert.ThrowsAsync<ConflictException>(act);
+		Assert.Contains("your own", ex.Message);
+	}
+
+	[Fact]
+	public async Task M2_AdminCannotReactivateTheirOwnInactiveGrant()
+	{
+		_db.Access(Caller, 7, active: false);
+		var grantId = _db.Scalar($"SELECT UserAccessId FROM app.UserAccess WHERE UserId = {Caller} AND UserAccessTypeId = 7");
+
+		await using var request = _db.Request(Caller, "PUT");
+		var act = () => Service<IUserAccessService>(request).UpdateAsync((int)grantId, new UpdateUserAccessRequest(7, true));
+
+		await Assert.ThrowsAsync<ConflictException>(act);
+		Assert.Equal(0, _db.Scalar($"SELECT IsActive FROM app.UserAccess WHERE UserAccessId = {grantId}"));
+	}
+
+	[Fact]
+	public async Task M2_GrantForAUserIdThatIsNotALogin_Is409()
+	{
+		await using var request = _db.Request(Caller, "POST");
+		var act = () => Service<IUserAccessService>(request).CreateAsync(new CreateUserAccessRequest(12345, 7));
+
+		var ex = await Assert.ThrowsAsync<ConflictException>(act);
+		Assert.Contains("12345", ex.Message);
+		Assert.Equal(0, _db.Scalar("SELECT COUNT(*) FROM app.UserAccess WHERE UserId = 12345"));
+	}
+
+	[Fact]
+	public async Task M2_IsRealAdmin_ReadsTheRealTypes_EvenDuringAPreview()
+	{
+		await using (var preview = _db.Request(Caller, "GET", AccessTypeCodes.Agent))
+		{
+			var user = Service<ICurrentUser>(preview);
+			Assert.Equal([AccessTypeCodes.Agent], await user.GetAccessTypeCodesAsync());
+			Assert.True(await user.IsRealAdminAsync());
+		}
+
+		_db.EmployeeLogin(TeamLeadCaller, 61);
+		_db.Access(TeamLeadCaller, 7);
+		await using var teamLead = _db.Request(TeamLeadCaller);
+		Assert.False(await Service<ICurrentUser>(teamLead).IsRealAdminAsync());
 	}
 
 	public void Dispose() => _db.Dispose();

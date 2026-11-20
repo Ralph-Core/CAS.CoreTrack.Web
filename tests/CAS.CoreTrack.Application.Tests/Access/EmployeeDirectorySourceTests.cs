@@ -150,14 +150,61 @@ public sealed class EmployeeDirectorySourceTests : IDisposable
 		Grant(106, 3, "SENIOR_TEAM_LEAD");           // inactive login keeps its codes (BR-ACC-003)
 		Grant(107, 4, "TEAM_LEAD");
 		Grant(200, 5, "BUSINESS_PROCESS_MANAGER");   // client login: not credited to employee 7
-		Grant(108, 5, "BUSINESS_PROCESS_MANAGER", accessActive: false);
+		Grant(108, 5, "BUSINESS_PROCESS_MANAGER", accessActive: false); // offboarded: still senior (M1)
 
-		var rows = await _source.SeniorStaffCodesAsync(
-			["OPERATIONS_MANAGER", "BUSINESS_PROCESS_MANAGER", "SENIOR_TEAM_LEAD"], default);
+		var rows = await _source.SeniorStaffCodesAsync(Senior, default);
 
 		Assert.Equal(
-			[new EmployeeCodeRow(5, "ADMIN"), new EmployeeCodeRow(5, "OPERATIONS_MANAGER"), new EmployeeCodeRow(6, "SENIOR_TEAM_LEAD")],
+			[new EmployeeCodeRow(5, "ADMIN"), new EmployeeCodeRow(5, "OPERATIONS_MANAGER"), new EmployeeCodeRow(6, "SENIOR_TEAM_LEAD"),
+			 new EmployeeCodeRow(8, "BUSINESS_PROCESS_MANAGER")],
 			rows.OrderBy(r => r.EmployeeId).ThenBy(r => r.AccessTypeCode));
+	}
+
+	private static readonly string[] Senior = ["OPERATIONS_MANAGER", "BUSINESS_PROCESS_MANAGER", "SENIOR_TEAM_LEAD"];
+
+	[Fact]
+	public async Task BR_ACC_003_Overlay_OffboardedSenior_DeactivatedLoginAndGrant_StaysAnOverlaySubject()
+	{
+		// SECURITY-NOTES offboarding: deactivate the login AND the grants. The overlay must survive it (audit M1).
+		Employee(9); Login(109, LoginUserTypes.Employee, 9, active: false);
+		Grant(109, 2, "OPERATIONS_MANAGER", accessActive: false);
+
+		var rows = await _source.SeniorStaffCodesAsync(Senior, default);
+
+		Assert.Equal([new EmployeeCodeRow(9, "OPERATIONS_MANAGER")], rows);
+	}
+
+	[Fact]
+	public async Task BR_ACC_003_Overlay_DeactivatingTheSeniorTypeDoesNotUnOverlayItsHolders()
+	{
+		Employee(9); Login(109, LoginUserTypes.Employee, 9);
+		Grant(109, 3, "SENIOR_TEAM_LEAD", typeActive: false);
+
+		var rows = await _source.SeniorStaffCodesAsync(Senior, default);
+
+		Assert.Equal([new EmployeeCodeRow(9, "SENIOR_TEAM_LEAD")], rows);
+	}
+
+	[Fact]
+	public async Task BR_ACC_003_Overlay_IsKeyedOnTheLogin_NotOnTheDirectoryView()
+	{
+		// No vw_evr_trainee_employees row (e.g. no department): the overlay must not fail open.
+		Login(109, LoginUserTypes.Employee, 9);
+		Grant(109, 2, "OPERATIONS_MANAGER");
+
+		var rows = await _source.SeniorStaffCodesAsync(Senior, default);
+
+		Assert.Equal([new EmployeeCodeRow(9, "OPERATIONS_MANAGER")], rows);
+	}
+
+	[Fact]
+	public async Task BR_ACC_003_Overlay_ClientLoginGrantIsNeverCreditedToAnEmployee()
+	{
+		Employee(9); Login(109, LoginUserTypes.Employee, 9);
+		Login(209, LoginUserTypes.Client, 9);
+		Grant(209, 2, "OPERATIONS_MANAGER", accessActive: false);
+
+		Assert.Empty(await _source.SeniorStaffCodesAsync(Senior, default));
 	}
 
 	[Fact]

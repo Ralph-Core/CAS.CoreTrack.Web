@@ -3,7 +3,7 @@ namespace CAS.CoreTrack.Infrastructure.Identity;
 /// <summary>An active roster row joined to its active team.</summary>
 public sealed record RosterRow(int EmployeeId, int? TeamLeadId, int? DefaultTeamLeadId);
 
-/// <summary>One active access type code of an employee login.</summary>
+/// <summary>One access type code of an employee login (see each method for which grants count).</summary>
 public sealed record EmployeeCodeRow(int EmployeeId, string AccessTypeCode);
 
 public sealed record EmployeeRow(
@@ -22,9 +22,9 @@ public interface IEmployeeDirectorySource
 	Task<int?> EmployeeIdForUserAsync(int userId, CancellationToken ct);
 
 	/// <summary>
-	/// Active UserAccess grants of the employee's employee login. Deliberately ignores the login's
-	/// own active flag: a deactivated senior employee must still count as senior (BR-ACC-003).
-	/// Callers identify the caller through <see cref="EmployeeIdForUserAsync"/>, which does check it.
+	/// The CURRENT grants (active UserAccess rows of active types) of the employee's employee login,
+	/// for display. Ignores the login's own active flag. NOT the overlay's answer to "is this employee
+	/// senior": that is <see cref="SeniorStaffCodesAsync"/>, which also counts deactivated grants.
 	/// </summary>
 	Task<IReadOnlyList<string>> AccessTypeCodesAsync(int employeeId, CancellationToken ct);
 
@@ -34,8 +34,11 @@ public interface IEmployeeDirectorySource
 	Task<IReadOnlyList<int>> DepartmentEmployeeIdsAsync(int departmentId, CancellationToken ct);
 
 	/// <summary>
-	/// (EmployeeId, AccessTypeCode) for every code of every employee who holds any of
-	/// <paramref name="seniorCodes"/>, under the same grant rules as <see cref="AccessTypeCodesAsync"/>.
+	/// BR-ACC-003 overlay membership: (EmployeeId, AccessTypeCode) for every code of every employee who
+	/// has EVER been granted any of <paramref name="seniorCodes"/>. Counts grants whatever
+	/// <c>UserAccess.IsActive</c>, <c>UserAccessType.IsActive</c> and the login's own state say (security
+	/// audit M1: offboarding must not expose a senior employee's records), and keys employees on the
+	/// employee login's <c>user_reference_id</c>, not through the employee view (which drops rows).
 	/// </summary>
 	Task<IReadOnlyList<EmployeeCodeRow>> SeniorStaffCodesAsync(IReadOnlyCollection<string> seniorCodes, CancellationToken ct);
 }

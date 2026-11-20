@@ -10,7 +10,6 @@ public sealed class EmployeeDirectory(IEmployeeDirectorySource source, ICurrentU
 	private readonly Dictionary<int, Task<EmployeeInfo?>> _employees = [];
 	private readonly Dictionary<(int Lead, bool Sub), Task<IReadOnlySet<int>>> _teams = [];
 	private readonly Dictionary<int, Task<IReadOnlySet<int>>> _departments = [];
-	private readonly Dictionary<int, Task<bool>> _senior = [];
 	private Task<IReadOnlyList<RosterRow>>? _roster;
 	private Task<int?>? _currentEmployee;
 	private Task<IReadOnlyDictionary<int, IReadOnlyList<string>>>? _seniorCodes;
@@ -60,13 +59,6 @@ public sealed class EmployeeDirectory(IEmployeeDirectorySource source, ICurrentU
 	public Task<IReadOnlySet<int>> DepartmentEmployeeIdsAsync(int departmentId, CancellationToken ct = default) =>
 		Memo(_departments, departmentId, async () =>
 			(IReadOnlySet<int>)(await source.DepartmentEmployeeIdsAsync(departmentId, ct)).ToHashSet());
-
-	public Task<bool> IsSeniorStaffAsync(int employeeId, CancellationToken ct = default) =>
-		Memo(_senior, employeeId, async () =>
-		{
-			var info = await GetAsync(employeeId, ct);
-			return info is not null && info.AccessTypeCodes.Any(AccessTypeCodes.SeniorStaff.Contains);
-		});
 
 	public Task<IReadOnlyDictionary<int, IReadOnlyList<string>>> SeniorStaffCodesAsync(CancellationToken ct = default) =>
 		_seniorCodes ??= LoadSeniorCodesAsync(ct);

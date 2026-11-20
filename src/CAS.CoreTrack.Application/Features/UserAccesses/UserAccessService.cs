@@ -1,3 +1,4 @@
+using CAS.CoreTrack.Application.Common.Access;
 using CAS.CoreTrack.Application.Common.Exceptions;
 using CAS.CoreTrack.Application.Common.Interfaces;
 using CAS.CoreTrack.Application.Common.Models;
@@ -112,7 +113,11 @@ public sealed class UserAccessService(
 	public async Task<ApiResponse<UserAccessDto>> CreateAsync(
 		CreateUserAccessRequest request, CancellationToken ct = default)
 	{
+		// Audit M2: a real Admin only, and never for themselves.
+		await currentUser.EnsureRealAdminAsync(ct);
+		EnsureNotCallersOwnUser(request.UserId, "give yourself");
 		await EnsureAccessTypeIsActiveAsync(request.UserAccessTypeId, ct);
+		await EnsureLoginExistsAsync(request.UserId, ct);
 		await EnsureUserDoesNotHoldTypeAsync(request.UserId, request.UserAccessTypeId, exceptId: null, ct);
 
 		// UserAccessId is an identity; CreatedBy/CreatedAt are stamped by the interceptor.
@@ -132,11 +137,17 @@ public sealed class UserAccessService(
 	public async Task<ApiResponse<UserAccessDto>> UpdateAsync(
 		int id, UpdateUserAccessRequest request, CancellationToken ct = default)
 	{
+		await currentUser.EnsureRealAdminAsync(ct);
+
 		var entity = await Repository.GetByIdAsync(id, ct)
 			?? throw NotFoundException.For(nameof(UserAccess), id);
 
 		if (entity.IsActive && !request.IsActive)
 			EnsureNotCallersOwnGrant(entity, "deactivate");
+
+		// Audit M2: reactivating one's own inactive grant is self-granting by another route.
+		if (!entity.IsActive && request.IsActive)
+			EnsureNotCallersOwnGrant(entity, "reactivate");
 
 		if (entity.UserAccessTypeId != request.UserAccessTypeId)
 		{
@@ -156,6 +167,8 @@ public sealed class UserAccessService(
 
 	public async Task<ApiResponse> DeleteAsync(int id, CancellationToken ct = default)
 	{
+		await currentUser.EnsureRealAdminAsync(ct);
+
 		var entity = await Repository.GetByIdAsync(id, ct)
 			?? throw NotFoundException.For(nameof(UserAccess), id);
 
@@ -174,6 +187,20 @@ public sealed class UserAccessService(
 		if (currentUser.UserId is { } userId && entity.UserId == userId)
 			throw new ConflictException(
 				$"Cannot {verb} this grant — it is your own account's access to this system.");
+	}
+
+	private void EnsureNotCallersOwnUser(int targetUserId, string verb)
+	{
+		if (currentUser.UserId is { } userId && targetUserId == userId)
+			throw new ConflictException(
+				$"Cannot {verb} access — it would change your own account's access to this system.");
+	}
+
+	/// <summary>Audit M2: a grant must name a real login, or it waits for whoever later gets that id.</summary>
+	private async Task EnsureLoginExistsAsync(int userId, CancellationToken ct)
+	{
+		if (!await unitOfWork.Repository<VwCombinedUserInformation>().ExistsAsync(u => u.UserId == userId, ct))
+			throw new ConflictException($"User {userId} is not an existing login.");
 	}
 
 	/// <summary>

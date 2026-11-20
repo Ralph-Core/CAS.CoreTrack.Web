@@ -2,9 +2,16 @@ namespace CAS.CoreTrack.Application.Common.Access;
 
 /// <summary>
 /// An HRIS employee as the access rules need them. BusinessUnit is the employee's team.
-/// AccessTypeCodes are the active grants of the employee login and ignore login state on purpose
-/// (BR-ACC-003: a deactivated senior employee stays senior).
 /// </summary>
+/// <param name="AccessTypeCodes">
+/// The SUBJECT's current grants (active UserAccess rows of active types; login state ignored), for
+/// display only. Never decide the CALLER's access from this: use <c>ICurrentUser</c>, which is the one
+/// place that resolves the caller's effective types (ADR 0005, previews included). Never decide
+/// whether the subject is senior from this either: the BR-ACC-003 overlay uses
+/// <see cref="IEmployeeDirectory.SeniorStaffCodesAsync"/>, which also counts deactivated grants and
+/// grants of a deactivated type (security audit M1), so the two can differ for an offboarded or
+/// demoted senior employee.
+/// </param>
 public sealed record EmployeeInfo(
 	int EmployeeId,
 	string FirstName,
@@ -23,8 +30,8 @@ public sealed record EmployeeInfo(
 public interface IEmployeeDirectory
 {
 	/// <remarks>
-	/// <see cref="EmployeeInfo.AccessTypeCodes"/> ignore login state on purpose (BR-ACC-003: a deactivated
-	/// senior employee stays senior). Identify the caller through <see cref="CurrentEmployeeIdAsync"/> first.
+	/// <see cref="EmployeeInfo.AccessTypeCodes"/> describe the subject only (see there). Identify the
+	/// caller through <see cref="CurrentEmployeeIdAsync"/> and their access through <c>ICurrentUser</c>.
 	/// </remarks>
 	Task<EmployeeInfo?> GetAsync(int employeeId, CancellationToken ct = default);
 
@@ -41,13 +48,11 @@ public interface IEmployeeDirectory
 	/// <summary>Everyone in the department, inactive employees included.</summary>
 	Task<IReadOnlySet<int>> DepartmentEmployeeIdsAsync(int departmentId, CancellationToken ct = default);
 
-	/// <summary>True when the employee holds OPERATIONS_MANAGER, BUSINESS_PROCESS_MANAGER or SENIOR_TEAM_LEAD.</summary>
-	Task<bool> IsSeniorStaffAsync(int employeeId, CancellationToken ct = default);
-
 	/// <summary>
-	/// Every employee who holds at least one senior-staff code (OM, BPM, STL), with ALL their
-	/// codes, so the record scope can rank them by their best senior code (BR-ACC-003). Same grant rules
-	/// as <see cref="EmployeeInfo.AccessTypeCodes"/>: login state is ignored on purpose.
+	/// THE answer to "is this employee senior staff" (BR-ACC-003): every employee who has EVER been
+	/// granted a senior-staff code (OM, BPM, STL), with ALL their codes, so the record scope can rank
+	/// them by their best senior code. Counts grants whatever the grant, the access type and the login
+	/// say (security audit M1), keyed on the employee login, not on the employee view.
 	/// </summary>
 	Task<IReadOnlyDictionary<int, IReadOnlyList<string>>> SeniorStaffCodesAsync(CancellationToken ct = default);
 }

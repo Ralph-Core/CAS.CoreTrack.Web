@@ -107,19 +107,19 @@ public class EmployeeDirectoryTests
 	[InlineData(AccessTypeCodes.DepartmentLead, false)]
 	[InlineData(AccessTypeCodes.TeamLead, false)]
 	[InlineData(AccessTypeCodes.Agent, false)]
-	public async Task BR_ACC_003_IsSeniorStaff_PerCode(string code, bool expected)
+	public async Task BR_ACC_003_OverlaySubjects_PerCode(string code, bool expected)
 	{
 		var (dir, src) = Make();
-		src.Employees[5] = Emp(5);
 		src.Codes[5] = [code];
-		Assert.Equal(expected, await dir.IsSeniorStaffAsync(5));
+		Assert.Equal(expected, (await dir.SeniorStaffCodesAsync()).ContainsKey(5));
 	}
 
 	[Fact]
-	public async Task BR_ACC_003_IsSeniorStaff_UnknownEmployee_IsFalse()
+	public void A2_TheDirectoryHasNoSecondSeniorityAnswer()
 	{
-		var (dir, _) = Make();
-		Assert.False(await dir.IsSeniorStaffAsync(99));
+		// The overlay map (SeniorStaffCodesAsync) is the only answer to "is this employee senior";
+		// EmployeeInfo.AccessTypeCodes are current grants for display and must not decide it.
+		Assert.Null(typeof(IEmployeeDirectory).GetMethod("IsSeniorStaffAsync"));
 	}
 
 	[Fact]
@@ -162,7 +162,6 @@ public class EmployeeDirectoryTests
 
 		await dir.GetAsync(1);
 		await dir.GetAsync(1);
-		await dir.IsSeniorStaffAsync(1);
 		Assert.Equal(1, src.EmployeeCalls);
 		Assert.Equal(1, src.CodeCalls);
 

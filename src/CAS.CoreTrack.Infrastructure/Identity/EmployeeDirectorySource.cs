@@ -49,15 +49,20 @@ public sealed class EmployeeDirectorySource(CurrentApplicationDbContext db) : IE
 	public async Task<IReadOnlyList<EmployeeCodeRow>> SeniorStaffCodesAsync(
 		IReadOnlyCollection<string> seniorCodes, CancellationToken ct)
 	{
-		// Same joins and filters as AccessTypeCodesAsync, for every employee at once.
+		// BR-ACC-003 overlay membership (security audit M1). Deliberately NOT the AccessTypeCodesAsync
+		// filters:
+		// - every grant ever held counts, whatever UserAccess.IsActive and UserAccessType.IsActive say,
+		//   so offboarding (deactivate the login AND its grants, SECURITY-NOTES) or deactivating the
+		//   STL type does not expose a senior employee's records to the levels below them;
+		// - keyed on the login's user_reference_id (user_type 1 = employee), NOT through
+		//   vw_evr_trainee_employees: that view drops anyone it cannot join, and a senior employee
+		//   missing from it would silently stop being an overlay subject (fail open).
 		var grants =
 			from user in db.VwCombinedUserInformations.AsNoTracking()
-			join employee in db.VwEvrTraineeEmployees.AsNoTracking()
-				on user.UserReferenceId equals employee.EmployeeId
 			join access in db.UserAccesses.AsNoTracking() on user.UserId equals access.UserId
 			join type in db.UserAccessTypes.AsNoTracking() on access.UserAccessTypeId equals type.UserAccessTypeId
-			where user.UserType == LoginUserTypes.Employee && access.IsActive && type.IsActive
-			select new { employee.EmployeeId, type.AccessTypeCode };
+			where user.UserType == LoginUserTypes.Employee
+			select new { EmployeeId = user.UserReferenceId, type.AccessTypeCode };
 
 		var codes = seniorCodes.ToList();
 		var seniorIds = grants.Where(g => codes.Contains(g.AccessTypeCode)).Select(g => g.EmployeeId);

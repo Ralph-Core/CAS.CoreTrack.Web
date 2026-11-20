@@ -1,3 +1,4 @@
+using CAS.CoreTrack.Application.Common.Access;
 using CAS.CoreTrack.Application.Common.Exceptions;
 using CAS.CoreTrack.Application.Common.Interfaces;
 using CAS.CoreTrack.Application.Common.Models;
@@ -125,6 +126,9 @@ public sealed class SystemMenuService(
 	public async Task<ApiResponse<SystemMenuDto>> CreateAsync(
 		CreateSystemMenuRequest request, CancellationToken ct = default)
 	{
+		// Audit M2: System Configuration writes need a REAL Admin, whatever the permission grants say.
+		await currentUser.EnsureRealAdminAsync(ct);
+
 		var typeIds = await EnsureAccessTypesActiveAsync(request.UserAccessTypeIds, ct);
 
 		if (request.ParentMenuId is { } parentId)
@@ -155,6 +159,9 @@ public sealed class SystemMenuService(
 	public async Task<ApiResponse<SystemMenuDto>> UpdateAsync(
 		int id, UpdateSystemMenuRequest request, CancellationToken ct = default)
 	{
+		// Audit M2: System Configuration writes need a REAL Admin, whatever the permission grants say.
+		await currentUser.EnsureRealAdminAsync(ct);
+
 		var entity = await Repository.GetByIdAsync(id, ct)
 			?? throw NotFoundException.For(nameof(SystemMenu), id);
 
@@ -191,6 +198,9 @@ public sealed class SystemMenuService(
 
 	public async Task<ApiResponse> DeleteAsync(int id, CancellationToken ct = default)
 	{
+		// Audit M2: System Configuration writes need a REAL Admin, whatever the permission grants say.
+		await currentUser.EnsureRealAdminAsync(ct);
+
 		var entity = await Repository.GetByIdAsync(id, ct)
 			?? throw NotFoundException.For(nameof(SystemMenu), id);
 

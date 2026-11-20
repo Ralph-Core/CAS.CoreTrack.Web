@@ -41,4 +41,12 @@ public interface ICurrentUser
 	/// from it; access decisions use <see cref="GetAccessTypeCodesAsync"/> and <see cref="GetPermissionsAsync"/>.
 	/// </summary>
 	ValueTask<IReadOnlyCollection<string>?> GetPreviewCeilingAsync(CancellationToken ct = default);
+
+	/// <summary>
+	/// True when the caller's REAL access types (before any Admin role preview) include ADMIN.
+	/// For NARROWING ONLY: an extra gate a write must ALSO pass on top of its <c>[HasPermission]</c>
+	/// (System Configuration writes, security audit M2). Never grant, scope or authorise more from it;
+	/// access decisions use <see cref="GetAccessTypeCodesAsync"/> and <see cref="GetPermissionsAsync"/>.
+	/// </summary>
+	ValueTask<bool> IsRealAdminAsync(CancellationToken ct = default);
 }

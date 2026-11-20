@@ -18,14 +18,38 @@ public class UserAccessTypeServiceTests
 	private readonly IGenericRepository<UserAccessTypeMenu> _menuGrants = Substitute.For<IGenericRepository<UserAccessTypeMenu>>();
 	private readonly IGenericRepository<SystemMenu> _menus = Substitute.For<IGenericRepository<SystemMenu>>();
 
-	private UserAccessTypeService CreateSut()
+	private UserAccessTypeService CreateSut(bool realAdmin = true)
 	{
 		_uow.Repository<UserAccessType>().Returns(_types);
 		_uow.Repository<UserAccess>().Returns(_grants);
 		_uow.Repository<UserAccessTypeMenu>().Returns(_menuGrants);
 		_uow.Repository<SystemMenu>().Returns(_menus);
 		_currentUser.UserId.Returns(7);
+		_currentUser.IsRealAdminAsync(Arg.Any<CancellationToken>()).Returns(realAdmin);
 		return new UserAccessTypeService(_uow, _executor, _currentUser, _dataTable);
+	}
+
+	public enum Write { Create, Update, Delete }
+
+	[Theory]
+	[InlineData(Write.Create)]
+	[InlineData(Write.Update)]
+	[InlineData(Write.Delete)]
+	public async Task M2_EveryWrite_RequiresARealAdmin(Write write)
+	{
+		var sut = CreateSut(realAdmin: false);
+		_types.GetByIdAsync(5, Arg.Any<CancellationToken>()).Returns(Type(5, "Auditor"));
+
+		Func<Task> act = write switch
+		{
+			Write.Create => () => sut.CreateAsync(new CreateUserAccessTypeRequest("AUDITOR2", "Auditor 2", null)),
+			Write.Update => () => sut.UpdateAsync(5, new UpdateUserAccessTypeRequest("Auditor", null, true)),
+			_ => () => sut.DeleteAsync(5)
+		};
+
+		var ex = await Assert.ThrowsAsync<ConflictException>(act);
+		Assert.Equal(CAS.CoreTrack.Application.Common.Access.SystemConfigurationAccess.RealAdminOnlyMessage, ex.Message);
+		await _uow.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
 	}
 
 	private static UserAccessType Type(int id, string name) =>

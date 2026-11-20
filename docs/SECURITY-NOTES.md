@@ -35,10 +35,21 @@ while their token is still alive.
 - For an **employee** login, deactivating every grant does not revoke access: with no
   active row the user is treated as Agent ("no row = Agent", App_Schema section 2.4) and
   keeps the Agent permissions. A client or unknown login with no active row gets nothing.
-- Offboarding still depends on the login's `is_active`. Only the Agent fallback (employee
-  resolution) reads it. An inactive login that still has active grants keeps those
-  permissions, because the grant query does not look at the login. Deactivate the grants
-  as well as the login.
+- Offboarding still depends on the login's `is_active`. Only employee resolution
+  (`EmployeeIdForUserAsync`: the Agent fallback, self-reach, team and department reach) reads
+  it. An inactive login that still has active grants keeps those permissions, because the grant
+  query does not look at the login. **Deactivate the grants as well as the login.** Doing so
+  does NOT lift the BR-ACC-003 senior-staff overlay: overlay membership counts every senior
+  grant ever held (OM, BPM, STL), whatever `UserAccess.IsActive` and `UserAccessType.IsActive`
+  say, and is keyed on the employee login rather than the employee view (security audit M1,
+  `EmployeeDirectorySource.SeniorStaffCodesAsync`). A departing OM's records therefore stay
+  hidden from the levels below them after offboarding.
+- **Demotion cost (open question for Ralph, BR-ACC-003):** the same rule means a demoted
+  ex-senior (e.g. OM to TL) stays an overlay subject for good, so ALL their records, including
+  ones written after the demotion, stay hidden from the levels the overlay covered. The
+  alternative (a senior-rank snapshot on each record at create time) is a module-level change.
+  Deleting the old senior `UserAccess` row is the only way to lift it today, and that is a
+  manual database change.
 
 **Why the rest was not fixed:** closing it means the permission query must also check the
 login's `is_active`/`is_lock_out`, and the Agent fallback needs an explicit "revoked"
@@ -167,6 +178,17 @@ guarantees:
 keeps it on `[HttpPost("table")]` actions and off actions named like writes, but it cannot see what a
 service does. A POST that writes and carries the attribute lets a previewing Admin write. Review every
 new use of it.
+
+## System Configuration writes need a real Admin (security audit M2, 2026-11-21)
+
+`systemsettings.create/edit/delete` alone is not enough to change menus, access types or access
+grants: every write in `SystemMenuService`, `UserAccessTypeService` and `UserAccessService` also
+requires the caller's REAL access types to include ADMIN (`ICurrentUser.IsRealAdminAsync`, which
+ignores any preview narrowing; 409 otherwise). In addition nobody can create a grant for
+themselves or reactivate, retype, deactivate or remove their own grant (409), and a grant must
+name an existing login in `vw_combined_user_informations` (409). So a later settings page that
+reuses a `systemsettings.*` code for OM or BPM cannot become a route to ADMIN. Splitting the
+access-control endpoints onto their own permission codes remains a possible later cleanup.
 
 ## Accepted by design (Plan 00, 2026-11-21)
 

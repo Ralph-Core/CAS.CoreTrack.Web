@@ -1,3 +1,4 @@
+using CAS.CoreTrack.Application.Common.Access;
 using CAS.CoreTrack.Application.Common.Exceptions;
 using CAS.CoreTrack.Application.Common.Interfaces;
 using CAS.CoreTrack.Application.Common.Models;
@@ -97,6 +98,9 @@ public sealed class UserAccessTypeService(
 	public async Task<ApiResponse<UserAccessTypeDto>> CreateAsync(
 		CreateUserAccessTypeRequest request, CancellationToken ct = default)
 	{
+		// Audit M2: System Configuration writes need a REAL Admin, whatever the permission grants say.
+		await currentUser.EnsureRealAdminAsync(ct);
+
 		// Scoped to active rows so a deactivated name can be reused.
 		await EnsureNameIsFreeAsync(request.AccessTypeName, exceptId: null, ct);
 
@@ -139,6 +143,9 @@ public sealed class UserAccessTypeService(
 	public async Task<ApiResponse<UserAccessTypeDto>> UpdateAsync(
 		int id, UpdateUserAccessTypeRequest request, CancellationToken ct = default)
 	{
+		// Audit M2: System Configuration writes need a REAL Admin, whatever the permission grants say.
+		await currentUser.EnsureRealAdminAsync(ct);
+
 		var entity = await Repository.GetByIdAsync(id, ct)
 			?? throw NotFoundException.For(nameof(UserAccessType), id);
 
@@ -162,6 +169,9 @@ public sealed class UserAccessTypeService(
 
 	public async Task<ApiResponse> DeleteAsync(int id, CancellationToken ct = default)
 	{
+		// Audit M2: System Configuration writes need a REAL Admin, whatever the permission grants say.
+		await currentUser.EnsureRealAdminAsync(ct);
+
 		var entity = await Repository.GetByIdAsync(id, ct)
 			?? throw NotFoundException.For(nameof(UserAccessType), id);
 

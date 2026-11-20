@@ -37,7 +37,14 @@ Code that applies them: `CurrentUser` (effective access types and permissions, A
   `app.UserAccessTypePermissions` grants. It joins by code and menu path, never by id, and a second
   run changes nothing. It never deletes; its drift report lists rows and grants it does not know.
 - **System Configuration** (menu rows, access types, permissions, user access) is an Administration menu row
-  granted to ADMIN only, and its endpoints use `systemsettings.*`.
+  granted to ADMIN only, and its endpoints use `systemsettings.*`. Its writes ALSO require the caller's
+  real access types to include ADMIN (`ICurrentUser.IsRealAdminAsync`, security audit M2), so a
+  `systemsettings.*` grant to another type never lets that type change access. Nobody creates,
+  reactivates, retypes, deactivates or removes their own grant, and a grant must name an existing login
+  (all 409).
+- **The senior-staff overlay (BR-ACC-003) counts every senior grant ever held**, active or not, of an
+  active or inactive type, keyed on the employee login (security audit M1). Offboarding does not lift it;
+  a demotion does not either (open question (h) in `docs/BUSINESS-RULES.md`).
 
 ## Business rules
 

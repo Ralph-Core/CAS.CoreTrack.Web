@@ -57,6 +57,9 @@ public sealed class CurrentUser(IHttpContextAccessor accessor, IServiceProvider 
 		return access.Preview is null ? null : access.Real;
 	}
 
+	public async ValueTask<bool> IsRealAdminAsync(CancellationToken ct = default) =>
+		(await GetPreviewAsync(ct)).CanPreview;
+
 	/// <summary>
 	/// THE effective-access seam (ADR 0005): the only place that decides which access types this
 	/// request acts as. Permissions (below), the menu tree, verify_token and record scope (ADR 0006)
