@@ -12,11 +12,13 @@ namespace CAS.CoreTrack.Application.Features.Dashboard;
 /// </summary>
 public static class DashboardSourceRegistration
 {
-	private static readonly Type[] Contracts = [typeof(IAwaitingSignatureSource), typeof(IRecentActivitySource)];
+	private static readonly Type[] Contracts =
+		[typeof(IAwaitingSignatureSource), typeof(IRecentActivitySource), typeof(IHomeTileSource)];
 
 	/// <summary>
 	/// Registers each concrete (non-abstract, non-generic-definition) implementation of
-	/// <see cref="IAwaitingSignatureSource"/> and <see cref="IRecentActivitySource"/> in
+	/// <see cref="IAwaitingSignatureSource"/>, <see cref="IRecentActivitySource"/> and
+	/// <see cref="IHomeTileSource"/> in
 	/// <paramref name="assembly"/> as scoped (the sources read the scoped unit of work), resolved
 	/// as <c>IEnumerable&lt;T&gt;</c>. Idempotent: scanning an assembly twice adds nothing.
 	/// </summary>

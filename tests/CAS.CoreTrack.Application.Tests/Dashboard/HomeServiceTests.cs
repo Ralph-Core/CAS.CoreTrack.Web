@@ -10,8 +10,9 @@ using NSubstitute;
 namespace CAS.CoreTrack.Application.Tests.Dashboard;
 
 /// <summary>
-/// Portal Home (Plan 01 Task 2): BR-ACC-007 and BR-ACC-008 live in the two source base classes,
-/// HomeService only aggregates. The base classes are driven here with in-memory rows.
+/// Portal Home (Plan 01 Task 2, Plan 01b Task 2): BR-ACC-007 and BR-ACC-008 live in the two source
+/// base classes; HomeService aggregates and applies BR-ACC-009 (no tiles or Recent activity for an
+/// agent-only caller). The base classes are driven here with in-memory rows.
 /// </summary>
 public class HomeServiceTests
 {
@@ -53,6 +54,13 @@ public class HomeServiceTests
 		};
 	}
 
+	/// <summary>A module's tile source, as Plans 05-07 will write one (discovery only; never resolved).</summary>
+	private sealed class OpenPipsTileStub : IHomeTileSource
+	{
+		public string TileKey => DashboardTileKeys.OpenPips;
+		public Task<HomeTileValue> GetAsync(CancellationToken ct = default) => Task.FromResult(new HomeTileValue(0, null));
+	}
+
 	/// <summary>Scope that lets only <paramref name="visibleSubjects"/> through, and records what it saw.</summary>
 	private sealed class SubjectScope(params int[] visibleSubjects) : IRecordScope
 	{
@@ -75,10 +83,12 @@ public class HomeServiceTests
 		public Task EnsureCanSignAsync(ScopePolicy policy, RecordRef reference, [NotNull] IScopedRecord? record, SignerRole role, CancellationToken ct = default) => throw new NotSupportedException();
 	}
 
-	private static ICurrentUser User(int? employeeId)
+	private static ICurrentUser User(int? employeeId, params string[] codes)
 	{
 		var user = Substitute.For<ICurrentUser>();
 		user.GetEmployeeIdAsync(Arg.Any<CancellationToken>()).Returns(new ValueTask<int?>(employeeId));
+		user.GetAccessTypeCodesAsync(Arg.Any<CancellationToken>())
+			.Returns(new ValueTask<IReadOnlyCollection<string>>(codes));
 		return user;
 	}
 
@@ -106,14 +116,25 @@ public class HomeServiceTests
 		return source;
 	}
 
+	private static IHomeTileSource Tile(string key, int value, string? hint = null)
+	{
+		var source = Substitute.For<IHomeTileSource>();
+		source.TileKey.Returns(key);
+		source.GetAsync(Arg.Any<CancellationToken>()).Returns(new HomeTileValue(value, hint));
+		return source;
+	}
+
 	private static RecentActivityRow Item(int id, int minutesAgo) =>
 		new() { RecordId = id, SubjectName = $"S{id}", Action = "Signed", At = Now.AddMinutes(-minutesAgo) };
 
+	/// <summary>The caller is a Team Lead unless <paramref name="codes"/> says otherwise.</summary>
 	private static HomeService Home(
 		IEnumerable<IAwaitingSignatureSource>? awaiting = null,
 		IEnumerable<IRecentActivitySource>? recent = null,
-		int? employeeId = Me) =>
-		new(User(employeeId), Directory(), awaiting ?? [], recent ?? []);
+		int? employeeId = Me,
+		IEnumerable<IHomeTileSource>? tiles = null,
+		string[]? codes = null) =>
+		new(User(employeeId, codes ?? [AccessTypeCodes.TeamLead]), Directory(), awaiting ?? [], recent ?? [], tiles ?? []);
 
 	// ---- BR-ACC-007 --------------------------------------------------------------------------
 
@@ -189,6 +210,117 @@ public class HomeServiceTests
 		Assert.Equal("PIP", recent[1].ModuleTitle);
 	}
 
+	// ---- BR-ACC-009: summary tiles -----------------------------------------------------------
+
+	[Fact]
+	public async Task BR_ACC_009_agent_only_caller_gets_no_tiles_and_no_recent()
+	{
+		var tile = Tile(DashboardTileKeys.OpenPips, 2, "1 waiting on employee signature");
+		var recent = Recent(DashboardModuleKeys.Coaching, Item(1, 1));
+		var sut = Home(
+			awaiting: [Awaiting(DashboardModuleKeys.Scorecard, 1)], recent: [recent], tiles: [tile],
+			codes: [AccessTypeCodes.Agent]);
+
+		var home = (await sut.GetHomeAsync()).Data!;
+
+		Assert.Empty(home.Tiles);
+		Assert.Empty(home.Recent);
+		await tile.DidNotReceive().GetAsync(Arg.Any<CancellationToken>());
+		await recent.DidNotReceive().GetRecentAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
+		// The agent's own rows and counts are still theirs (BR-ACC-007).
+		Assert.Equal(7, home.Modules.Count);
+		Assert.Equal(1, home.Modules[0].AwaitingCount);
+		Assert.Equal(1, home.AwaitingTotal);
+	}
+
+	[Fact]
+	public async Task BR_ACC_009_caller_with_no_access_type_is_treated_as_agent_only()
+	{
+		var tile = Tile(DashboardTileKeys.OpenPips, 2);
+		var recent = Recent(DashboardModuleKeys.Coaching, Item(1, 1));
+		var sut = Home(tiles: [tile], recent: [recent], codes: []);
+
+		var home = (await sut.GetHomeAsync()).Data!;
+
+		Assert.Empty(home.Tiles);
+		Assert.Empty(home.Recent);
+		await tile.DidNotReceive().GetAsync(Arg.Any<CancellationToken>());
+		await recent.DidNotReceive().GetRecentAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
+	}
+
+	[Theory]
+	[InlineData(AccessTypeCodes.Admin)]
+	[InlineData(AccessTypeCodes.OperationsManager)]
+	[InlineData(AccessTypeCodes.BusinessProcessManager)]
+	[InlineData(AccessTypeCodes.DepartmentLead)]
+	[InlineData(AccessTypeCodes.SeniorTeamLead)]
+	[InlineData(AccessTypeCodes.HrPersonnel)] // open question (l): controller ruling, HR-only gets tiles
+	public async Task BR_ACC_009_team_lead_and_above_and_hr_get_tiles_and_recent(string code)
+	{
+		var sut = Home(recent: [Recent(DashboardModuleKeys.Coaching, Item(1, 1))], codes: [code]);
+
+		var home = (await sut.GetHomeAsync()).Data!;
+
+		Assert.Equal(4, home.Tiles.Count);
+		Assert.Single(home.Recent);
+	}
+
+	[Fact]
+	public async Task BR_ACC_009_agent_who_also_holds_team_lead_gets_tiles()
+	{
+		var home = (await Home(codes: [AccessTypeCodes.Agent, AccessTypeCodes.TeamLead]).GetHomeAsync()).Data!;
+
+		Assert.Equal(4, home.Tiles.Count);
+	}
+
+	[Fact]
+	public async Task BR_ACC_009_team_lead_gets_four_tiles_in_catalog_order()
+	{
+		var tile = Tile(DashboardTileKeys.OpenPips, 2, "1 waiting on employee signature");
+		var sut = Home(tiles: [tile], codes: [AccessTypeCodes.TeamLead]);
+
+		var tiles = (await sut.GetHomeAsync()).Data!.Tiles;
+
+		Assert.Equal(["awaiting", "open-pips", "violations-30-days", "policy-acknowledgement"], tiles.Select(t => t.Key));
+		Assert.Equal(
+			["Awaiting your signature", "Open PIPs", "Violations, 30 days", "Policy acknowledgement"],
+			tiles.Select(t => t.Label));
+		Assert.Equal(["count", "count", "count", "percent"], tiles.Select(t => t.Unit));
+		Assert.Equal(2, tiles[1].Value);
+		Assert.Equal("1 waiting on employee signature", tiles[1].Hint);
+		Assert.Equal("count", tiles[1].Unit);
+		// Review focus 2: an unfed tile is null ("—"), never 0 or 0%.
+		Assert.Null(tiles[2].Value);
+		Assert.Null(tiles[2].Hint);
+		Assert.Null(tiles[3].Value);
+		Assert.Null(tiles[3].Hint);
+		Assert.Equal("percent", tiles[3].Unit);
+		await tile.Received(1).GetAsync(Arg.Any<CancellationToken>());
+	}
+
+	[Fact]
+	public async Task awaiting_tile_hint_counts_modules_with_items()
+	{
+		async Task<HomeTileDto> AwaitingTileOf(params IAwaitingSignatureSource[] sources) =>
+			(await Home(awaiting: sources).GetHomeAsync()).Data!.Tiles.Single(t => t.Key == DashboardTileKeys.Awaiting);
+
+		var two = await AwaitingTileOf(Awaiting(DashboardModuleKeys.Scorecard, 3), Awaiting(DashboardModuleKeys.Pip, 2));
+		var one = await AwaitingTileOf(Awaiting(DashboardModuleKeys.Coaching, 1), Awaiting(DashboardModuleKeys.Ovr, 0));
+		var zero = await AwaitingTileOf(Awaiting(DashboardModuleKeys.Scorecard, 0), Awaiting(DashboardModuleKeys.Policy, 0));
+		var none = await AwaitingTileOf();
+
+		Assert.Equal(5, two.Value);
+		Assert.Equal("Across 2 modules", two.Hint);
+		Assert.Equal(1, one.Value);
+		Assert.Equal("Across 1 module", one.Hint);
+		Assert.Equal(0, zero.Value);
+		Assert.Null(zero.Hint);
+		Assert.Null(none.Value);
+		Assert.Null(none.Hint);
+		Assert.Equal("Awaiting your signature", two.Label);
+		Assert.Equal("count", two.Unit);
+	}
+
 	// ---- Aggregation -------------------------------------------------------------------------
 
 	[Fact]
@@ -207,17 +339,34 @@ public class HomeServiceTests
 	}
 
 	[Fact]
-	public async Task Home_module_catalog_titles_and_routes_are_the_prototype_rows()
+	public async Task Home_module_catalog_titles_are_the_prototype_rows()
 	{
 		var home = (await Home().GetHomeAsync()).Data!;
 
+		// Title is the short module name Recent activity also shows (ModuleTitle).
+		Assert.Equal(
+			["Scorecard", "Performance Evaluation", "Coaching", "PIP", "Violation", "Attendance EVR", "Policy Documents"],
+			home.Modules.Select(m => m.Title));
+	}
+
+	[Fact]
+	public async Task module_rows_link_to_my_records_pages()
+	{
+		var home = (await Home().GetHomeAsync()).Data!;
+
+		// Open question (k), option 3: each row opens the module's "My records" page.
 		Assert.Equal(
 			[
-				("Scorecard", "/scorecards"), ("Performance Evaluation", "/performance-evaluations"),
-				("Coaching", "/coaching"), ("PIP", "/pips"), ("Violation", "/violation-reports"),
-				("Attendance EVR", "/trainee-attendance/my-evrs"), ("Policy Documents", "/policies")
+				"/scorecards/my-records", "/performance-evaluations/my-records", "/coaching/my-records", "/pips/my-records",
+				"/violation-reports/my-records", "/trainee-attendance/my-evrs", "/policies/my-records"
 			],
-			home.Modules.Select(m => (m.Title, m.Route)));
+			home.Modules.Select(m => m.Route));
+		Assert.Equal(
+			[
+				"Scorecard Records", "Performance Evaluation Records", "Coaching Records", "PIP Records",
+				"Violation Records", "Attendance EVR Records", "Policy Documents"
+			],
+			home.Modules.Select(m => m.RecordsTitle));
 	}
 
 	[Fact]
@@ -229,21 +378,9 @@ public class HomeServiceTests
 		Assert.Equal(0, home.AwaitingTotal);
 		Assert.All(home.Modules, m => Assert.Null(m.AwaitingCount));
 		Assert.Empty(home.Recent);
-		Assert.Equal(["Awaiting your signature", "Modules with items waiting", "Recent updates"], home.Tiles.Select(t => t.Label));
+		Assert.Equal(4, home.Tiles.Count);
 		Assert.All(home.Tiles, t => Assert.Null(t.Value));
-	}
-
-	[Fact]
-	public async Task Home_tiles_sum_registered_modules()
-	{
-		var sut = Home(
-			awaiting: [Awaiting(DashboardModuleKeys.Scorecard, 2), Awaiting(DashboardModuleKeys.Ovr, 0), Awaiting(DashboardModuleKeys.Policy, 5)],
-			recent: [Recent(DashboardModuleKeys.Scorecard, Item(1, 1), Item(2, 2))]);
-
-		var home = (await sut.GetHomeAsync()).Data!;
-
-		Assert.Equal(7, home.AwaitingTotal);
-		Assert.Equal([7, 2, 2], home.Tiles.Select(t => t.Value));
+		Assert.All(home.Tiles, t => Assert.Null(t.Hint));
 	}
 
 	[Fact]
@@ -270,6 +407,33 @@ public class HomeServiceTests
 		await Assert.ThrowsAsync<InvalidOperationException>(() => sut.GetHomeAsync());
 	}
 
+	[Fact]
+	public async Task Home_two_tile_sources_for_one_tile_fail_fast()
+	{
+		var sut = Home(tiles: [Tile(DashboardTileKeys.OpenPips, 1), Tile(DashboardTileKeys.OpenPips, 2)]);
+
+		await Assert.ThrowsAsync<InvalidOperationException>(() => sut.GetHomeAsync());
+	}
+
+	[Theory]
+	[InlineData("open-pip")]                 // typo: not a DashboardTileKeys constant
+	[InlineData(DashboardTileKeys.Awaiting)] // HomeService computes this tile; a source for it would be ignored
+	public async Task Home_tile_source_with_a_key_outside_the_catalog_fails_fast(string key)
+	{
+		var sut = Home(tiles: [Tile(key, 1)]);
+
+		await Assert.ThrowsAsync<InvalidOperationException>(() => sut.GetHomeAsync());
+	}
+
+	[Fact]
+	public async Task Home_mis_keyed_tile_source_fails_fast_even_for_an_agent()
+	{
+		// The programming error surfaces on every Home load, not only on a Team Lead's.
+		var sut = Home(tiles: [Tile("open-pip", 1)], codes: [AccessTypeCodes.Agent]);
+
+		await Assert.ThrowsAsync<InvalidOperationException>(() => sut.GetHomeAsync());
+	}
+
 	// ---- Discovery ---------------------------------------------------------------------------
 
 	[Fact]
@@ -283,10 +447,13 @@ public class HomeServiceTests
 
 		var awaiting = twice.Where(d => d.ServiceType == typeof(IAwaitingSignatureSource)).ToList();
 		var recent = twice.Where(d => d.ServiceType == typeof(IRecentActivitySource)).ToList();
+		var tiles = twice.Where(d => d.ServiceType == typeof(IHomeTileSource)).ToList();
+		var all = awaiting.Concat(recent).Concat(tiles).ToList();
 		Assert.Contains(typeof(RowAwaitingSource), awaiting.Select(d => d.ImplementationType));
 		Assert.Contains(typeof(RowRecentSource), recent.Select(d => d.ImplementationType));
-		Assert.DoesNotContain(awaiting.Concat(recent), d => d.ImplementationType!.IsAbstract || d.ImplementationType.ContainsGenericParameters);
-		Assert.All(awaiting.Concat(recent), d => Assert.Equal(ServiceLifetime.Scoped, d.Lifetime));
+		Assert.Contains(typeof(OpenPipsTileStub), tiles.Select(d => d.ImplementationType));
+		Assert.DoesNotContain(all, d => d.ImplementationType!.IsAbstract || d.ImplementationType.ContainsGenericParameters);
+		Assert.All(all, d => Assert.Equal(ServiceLifetime.Scoped, d.Lifetime));
 		Assert.Equal(once.Count, twice.Count); // idempotent: a second scan adds nothing
 	}
 

@@ -16,23 +16,28 @@ public static class DashboardModuleKeys
 	public const string Policy = "policy";
 }
 
-/// <summary>One Home module row before counts: its key, display title and link.</summary>
-public sealed record DashboardModule(string Key, string Title, string Route);
+/// <summary>
+/// One Home module row before counts: its key, short title (also Recent activity's module name),
+/// the row heading (the module's "My records" page title) and that page's route.
+/// </summary>
+public sealed record DashboardModule(string Key, string Title, string RecordsTitle, string Route);
 
 /// <summary>
-/// The seven Home rows, in prototype order (v34 §2). Routes are the module's sidebar dashboard
-/// path, provisional pending Ralph (open question (k) in docs/BUSINESS-RULES.md).
+/// The seven Home rows, in prototype order (v34 §2). Each row links to the module's "My records"
+/// page, which lists only records about the signed-in employee, so a row's count and the page it
+/// opens agree (open question (k), option 3, decided 2026-11-24). The module plans build the pages.
+/// RecordsTitles are provisional: only "Scorecard Records" is visible in the prototype screenshot.
 /// </summary>
 public static class DashboardModuleCatalog
 {
 	public static readonly IReadOnlyList<DashboardModule> All =
 	[
-		new(DashboardModuleKeys.Scorecard, "Scorecard", "/scorecards"),
-		new(DashboardModuleKeys.PerformanceEvaluation, "Performance Evaluation", "/performance-evaluations"),
-		new(DashboardModuleKeys.Coaching, "Coaching", "/coaching"),
-		new(DashboardModuleKeys.Pip, "PIP", "/pips"),
-		new(DashboardModuleKeys.Ovr, "Violation", "/violation-reports"),
-		new(DashboardModuleKeys.Evr, "Attendance EVR", "/trainee-attendance/my-evrs"),
-		new(DashboardModuleKeys.Policy, "Policy Documents", "/policies")
+		new(DashboardModuleKeys.Scorecard, "Scorecard", "Scorecard Records", "/scorecards/my-records"),
+		new(DashboardModuleKeys.PerformanceEvaluation, "Performance Evaluation", "Performance Evaluation Records", "/performance-evaluations/my-records"),
+		new(DashboardModuleKeys.Coaching, "Coaching", "Coaching Records", "/coaching/my-records"),
+		new(DashboardModuleKeys.Pip, "PIP", "PIP Records", "/pips/my-records"),
+		new(DashboardModuleKeys.Ovr, "Violation", "Violation Records", "/violation-reports/my-records"),
+		new(DashboardModuleKeys.Evr, "Attendance EVR", "Attendance EVR Records", "/trainee-attendance/my-evrs"),
+		new(DashboardModuleKeys.Policy, "Policy Documents", "Policy Documents", "/policies/my-records")
 	];
 }
