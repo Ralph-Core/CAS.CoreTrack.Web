@@ -50,7 +50,7 @@ public class HomeServiceTests
 		protected override Expression<Func<Row, int>> SubjectEmployeeId => r => r.Subject;
 		protected override Expression<Func<Row, RecentActivityRow>> Project => r => new RecentActivityRow
 		{
-			RecordId = r.Id, SubjectName = "Employee " + r.Subject, Action = "Created", At = r.At
+			RecordId = r.Id, SubjectName = "Employee " + r.Subject, Action = "created", At = r.At
 		};
 	}
 
@@ -125,7 +125,7 @@ public class HomeServiceTests
 	}
 
 	private static RecentActivityRow Item(int id, int minutesAgo) =>
-		new() { RecordId = id, SubjectName = $"S{id}", Action = "Signed", At = Now.AddMinutes(-minutesAgo) };
+		new() { RecordId = id, SubjectName = $"S{id}", Action = "signed", At = Now.AddMinutes(-minutesAgo) };
 
 	/// <summary>The caller is a Team Lead unless <paramref name="codes"/> says otherwise.</summary>
 	private static HomeService Home(
@@ -210,6 +210,23 @@ public class HomeServiceTests
 		Assert.Equal("PIP", recent[1].ModuleTitle);
 	}
 
+	[Fact]
+	public async Task BR_ACC_008_recent_item_carries_the_actor_and_a_null_actor_stays_null()
+	{
+		// Open question (n): a supervisor's act names the supervisor; the subject's own act has no actor.
+		var byActor = Item(1, 1) with { Action = "created", ActorName = "Maria Santos" };
+		var bySubject = Item(2, 2) with { Action = "acknowledged" };
+		var sut = Home(recent: [Recent(DashboardModuleKeys.Coaching, byActor, bySubject)]);
+
+		var recent = (await sut.GetHomeAsync()).Data!.Recent;
+
+		Assert.Equal("Maria Santos", recent[0].ActorName);
+		Assert.Equal("created", recent[0].Action);
+		Assert.Equal("S1", recent[0].SubjectName);
+		Assert.Null(recent[1].ActorName);
+		Assert.Equal("acknowledged", recent[1].Action);
+	}
+
 	// ---- BR-ACC-009: summary tiles -----------------------------------------------------------
 
 	[Fact]
@@ -239,6 +256,24 @@ public class HomeServiceTests
 		var tile = Tile(DashboardTileKeys.OpenPips, 2);
 		var recent = Recent(DashboardModuleKeys.Coaching, Item(1, 1));
 		var sut = Home(tiles: [tile], recent: [recent], codes: []);
+
+		var home = (await sut.GetHomeAsync()).Data!;
+
+		Assert.Empty(home.Tiles);
+		Assert.Empty(home.Recent);
+		await tile.DidNotReceive().GetAsync(Arg.Any<CancellationToken>());
+		await recent.DidNotReceive().GetRecentAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
+	}
+
+	[Theory]
+	[InlineData("TRAINEE")]                       // a code this build does not know
+	[InlineData(AccessTypeCodes.Agent, "TRAINEE")] // agent plus an unknown code
+	public async Task BR_ACC_009_caller_with_only_unknown_or_agent_codes_gets_no_tiles_and_no_recent(params string[] codes)
+	{
+		// Allow-list, fails closed: only Team Lead and above, and HR, see team figures.
+		var tile = Tile(DashboardTileKeys.OpenPips, 2);
+		var recent = Recent(DashboardModuleKeys.Coaching, Item(1, 1));
+		var sut = Home(tiles: [tile], recent: [recent], codes: codes);
 
 		var home = (await sut.GetHomeAsync()).Data!;
 
@@ -298,8 +333,23 @@ public class HomeServiceTests
 		await tile.Received(1).GetAsync(Arg.Any<CancellationToken>());
 	}
 
+	[Theory]
+	[InlineData(140, 100)]
+	[InlineData(-5, 0)]
+	[InlineData(85, 85)]
+	public async Task BR_ACC_009_percent_tile_value_is_clamped_to_0_100(int fromSource, int shown)
+	{
+		var policy = Tile(DashboardTileKeys.PolicyAcknowledgement, fromSource, "105 of 124 signatures");
+		var pips = Tile(DashboardTileKeys.OpenPips, 140); // a count is never clamped
+
+		var tiles = (await Home(tiles: [policy, pips]).GetHomeAsync()).Data!.Tiles;
+
+		Assert.Equal(shown, tiles.Single(t => t.Key == DashboardTileKeys.PolicyAcknowledgement).Value);
+		Assert.Equal(140, tiles.Single(t => t.Key == DashboardTileKeys.OpenPips).Value);
+	}
+
 	[Fact]
-	public async Task awaiting_tile_hint_counts_modules_with_items()
+	public async Task BR_ACC_007_awaiting_tile_hint_counts_modules_with_items()
 	{
 		async Task<HomeTileDto> AwaitingTileOf(params IAwaitingSignatureSource[] sources) =>
 			(await Home(awaiting: sources).GetHomeAsync()).Data!.Tiles.Single(t => t.Key == DashboardTileKeys.Awaiting);

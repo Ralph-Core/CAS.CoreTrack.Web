@@ -20,10 +20,10 @@ public sealed record HomeTileValue(int Value, string? Hint);
 /// <see cref="ScopePolicy"/>, so a tile never counts a record the caller cannot open.</item>
 /// <item>ADR 0002: available rows only (<c>!IsDeleted</c>, and <c>IsActive</c> where the table has it).</item>
 /// <item>Dates (e.g. "last 30 days") come from <see cref="IDateTimeProvider"/>, never the system clock.</item>
-/// <item>A <see cref="DashboardTileUnits.Percent"/> tile returns 0–100.</item>
+/// <item>A <see cref="DashboardTileUnits.Percent"/> tile returns 0–100 (HomeService clamps anything outside).</item>
 /// </list>
-/// HomeService calls sources only for callers who are not agent-only, and one at a time (they share
-/// the request's DbContext).
+/// HomeService calls sources only for Team Lead and above and HR (BR-ACC-009), and one at a time
+/// (they share the request's DbContext).
 /// </summary>
 public interface IHomeTileSource
 {

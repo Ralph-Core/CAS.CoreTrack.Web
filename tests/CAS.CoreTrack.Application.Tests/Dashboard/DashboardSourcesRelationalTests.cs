@@ -74,10 +74,11 @@ public sealed class DashboardSourcesRelationalTests : IDisposable
 		protected override IQueryable<RecordRow> Query() => db.Records.AsNoTracking().Where(r => !r.IsDeleted);
 		protected override Expression<Func<RecordRow, int>> SubjectEmployeeId => r => r.EmployeeId;
 
-		// A computed At (last change, else creation), as a module is likely to write it.
+		// A computed At (last change, else creation) and a nullable ActorName, as a module is likely to write them.
 		protected override Expression<Func<RecordRow, RecentActivityRow>> Project => r => new RecentActivityRow
 		{
-			RecordId = r.RecordId, SubjectName = "Employee", Action = "Updated", At = r.UpdatedAt ?? r.CreatedAt
+			RecordId = r.RecordId, SubjectName = "Employee", Action = "updated",
+			ActorName = r.UpdatedAt != null ? "Supervisor" : null, At = r.UpdatedAt ?? r.CreatedAt
 		};
 	}
 
@@ -151,6 +152,9 @@ public sealed class DashboardSourcesRelationalTests : IDisposable
 
 		Assert.Equal([12, 4, 5, 6, 7, 8, 9, 10], rows.Select(r => r.RecordId));
 		Assert.Equal(Now.AddMinutes(-3.5), rows[0].At);
+		// The nullable ActorName projects in SQL: set for the updated row, null for the rest.
+		Assert.Equal("Supervisor", rows[0].ActorName);
+		Assert.All(rows.Skip(1), r => Assert.Null(r.ActorName));
 		// Ordered and limited by the database, not on the client.
 		Assert.Contains("ORDER BY", executor.LastSql);
 		Assert.Contains("LIMIT", executor.LastSql);

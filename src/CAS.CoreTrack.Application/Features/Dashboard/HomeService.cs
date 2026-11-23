@@ -9,7 +9,7 @@ namespace CAS.CoreTrack.Application.Features.Dashboard;
 /// BR-ACC-008's scoping in <see cref="RecentActivitySource{T}"/>, and each tile's scoping in its
 /// <see cref="IHomeTileSource"/> (BR-ACC-009). This lays the module sources over
 /// <see cref="DashboardModuleCatalog"/> and <see cref="DashboardTileCatalog"/>, merges their rows,
-/// and decides BR-ACC-009's audience: agent-only callers get no tiles and no Recent activity.
+/// and decides BR-ACC-009's audience: only Team Lead and above, and HR, get tiles and Recent activity.
 /// </summary>
 public sealed class HomeService(
 	ICurrentUser currentUser,
@@ -52,32 +52,43 @@ public sealed class HomeService(
 
 		var awaitingTotal = modules.Sum(m => m.AwaitingCount ?? 0);
 
-		// BR-ACC-009: an agent-only caller (a real agent, or an Admin previewing as Agent) gets no
-		// team-level figures. Their tile and recent sources are not even called, so nothing is
-		// computed that could leak; their own module rows and awaiting counts (BR-ACC-007) stay.
-		var agentOnly = await IsAgentOnlyAsync(ct);
+		// BR-ACC-009: only Team Lead and above, and HR, get team-level figures. Anyone else (an agent,
+		// an Admin previewing as Agent, a caller with no or unknown codes) gets none: their tile and
+		// recent sources are not even called, so nothing is computed that could leak. Their own
+		// module rows and awaiting counts (BR-ACC-007) stay.
+		var seesTeamFigures = await SeesTeamFiguresAsync(ct);
 
 		return ApiResponses.Ok(new HomeDto
 		{
 			FirstName = await FirstNameAsync(ct),
 			AwaitingTotal = awaitingTotal,
-			Tiles = agentOnly ? [] : await TilesAsync(awaiting.Count > 0, awaitingTotal, modules, tiles, ct),
+			Tiles = seesTeamFigures ? await TilesAsync(awaiting.Count > 0, awaitingTotal, modules, tiles, ct) : [],
 			Modules = modules,
-			Recent = agentOnly ? [] : await RecentAsync(recent, ct)
+			Recent = seesTeamFigures ? await RecentAsync(recent, ct) : []
 		});
 	}
 
 	/// <summary>
-	/// BR-ACC-009: true when every effective access type code is AGENT. Effective codes already
-	/// reflect an honoured Admin role preview, so "Preview as Agent" is agent-only too. HR_PERSONNEL
-	/// alone is NOT agent-only (open question (l): HR sees the tiles). A caller with no code at all
-	/// fails closed: <c>All</c> over an empty list is true, so they are treated as agent-only and
-	/// see no team figures.
+	/// BR-ACC-009: the access types that see team-level figures (tiles and Recent activity): Team
+	/// Lead and above, and HR_PERSONNEL (open question (l): HR sees the tiles). An allow-list, so it
+	/// fails closed: AGENT alone, no code at all, or only codes this build does not know see none.
 	/// </summary>
-	private async Task<bool> IsAgentOnlyAsync(CancellationToken ct)
+	private static readonly IReadOnlySet<string> TeamFigureCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+	{
+		AccessTypeCodes.TeamLead, AccessTypeCodes.SeniorTeamLead, AccessTypeCodes.DepartmentLead,
+		AccessTypeCodes.OperationsManager, AccessTypeCodes.BusinessProcessManager, AccessTypeCodes.Admin,
+		AccessTypeCodes.HrPersonnel
+	};
+
+	/// <summary>
+	/// BR-ACC-009: true when the caller holds at least one of <see cref="TeamFigureCodes"/>.
+	/// Effective codes already reflect an honoured Admin role preview, so "Preview as Agent" sees
+	/// no team figures either.
+	/// </summary>
+	private async Task<bool> SeesTeamFiguresAsync(CancellationToken ct)
 	{
 		var codes = await currentUser.GetAccessTypeCodesAsync(ct);
-		return codes.All(code => string.Equals(code, AccessTypeCodes.Agent, StringComparison.OrdinalIgnoreCase));
+		return codes.Any(TeamFigureCodes.Contains);
 	}
 
 	/// <summary>
@@ -108,7 +119,8 @@ public sealed class HomeService(
 			{
 				// Sequential: tile sources share the request's DbContext.
 				var figure = await source.GetAsync(ct);
-				value = figure.Value;
+				// A percent tile shows 0–100; a source bug outside that range is clamped, never thrown.
+				value = tile.Unit == DashboardTileUnits.Percent ? Math.Clamp(figure.Value, 0, 100) : figure.Value;
 				hint = figure.Hint;
 			}
 
@@ -143,7 +155,7 @@ public sealed class HomeService(
 				items.Add((order, new RecentActivityDto
 				{
 					Module = module.Key, ModuleTitle = module.Title, RecordId = row.RecordId,
-					SubjectName = row.SubjectName, Action = row.Action, At = row.At
+					SubjectName = row.SubjectName, Action = row.Action, ActorName = row.ActorName, At = row.At
 				}));
 		}
 

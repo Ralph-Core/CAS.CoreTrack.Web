@@ -11,14 +11,14 @@ public sealed record HomeDto
 
 	/// <summary>
 	/// The four summary tiles in <see cref="DashboardTileCatalog"/> order (open question (j)).
-	/// BR-ACC-009: empty for an agent-only caller.
+	/// BR-ACC-009: empty unless the caller is Team Lead and above or HR.
 	/// </summary>
 	public IReadOnlyList<HomeTileDto> Tiles { get; init; } = [];
 
 	/// <summary>The seven module rows, prototype order.</summary>
 	public IReadOnlyList<HomeModuleDto> Modules { get; init; } = [];
 
-	/// <summary>BR-ACC-008: at most 8 items, newest first. BR-ACC-009: empty for an agent-only caller.</summary>
+	/// <summary>BR-ACC-008: at most 8 items, newest first. BR-ACC-009: empty unless the caller is Team Lead and above or HR.</summary>
 	public IReadOnlyList<RecentActivityDto> Recent { get; init; } = [];
 }
 
@@ -73,7 +73,15 @@ public sealed record RecentActivityDto
 
 	public int RecordId { get; init; }
 	public string SubjectName { get; init; } = string.Empty;
+
+	/// <summary>A past-tense verb the client lower-cases: "created", "signed", "acknowledged", "submitted".</summary>
 	public string Action { get; init; } = string.Empty;
+
+	/// <summary>
+	/// Who performed <see cref="Action"/> (an HRIS employee name); null when the subject performed
+	/// it or the actor is unknown (open question (n)).
+	/// </summary>
+	public string? ActorName { get; init; }
 
 	/// <summary>Manila time (ADR 0009).</summary>
 	public DateTime At { get; init; }

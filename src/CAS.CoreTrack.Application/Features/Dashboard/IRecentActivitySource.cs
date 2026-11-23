@@ -10,8 +10,19 @@ public sealed record RecentActivityRow
 	public int RecordId { get; init; }
 	public string SubjectName { get; init; } = string.Empty;
 
-	/// <summary>What happened, e.g. "Created", "Signed".</summary>
+	/// <summary>
+	/// What happened, as a past-tense verb the client lower-cases into the sentence: "created",
+	/// "signed", "acknowledged", "submitted".
+	/// </summary>
 	public string Action { get; init; } = string.Empty;
+
+	/// <summary>
+	/// Who performed <see cref="Action"/>: an HRIS employee name, projected in SQL like
+	/// <see cref="SubjectName"/>. Null when the subject performed it or the actor is unknown. The
+	/// client reads "{subject} {action} {module} #{id}" when null, otherwise
+	/// "{actor} {action} {module} #{id} for {subject}" (open question (n)).
+	/// </summary>
+	public string? ActorName { get; init; }
 
 	/// <summary>Manila time (ADR 0009). The source orders by this value, newest first.</summary>
 	public DateTime At { get; init; }
