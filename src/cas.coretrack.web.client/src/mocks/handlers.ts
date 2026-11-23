@@ -2,6 +2,7 @@ import { HttpResponse, http } from "msw";
 import type { ApiResponse } from "@shared/types/api.types";
 import { isPreviewCode, PREVIEW_HEADER, type PreviewCode } from "@shared/coretrack/lib/preview";
 import {
+  mockHome,
   mockMenusFor,
   mockPreviewUser,
   mockUser,
@@ -53,6 +54,8 @@ export const handlers = [
       menus.flatMap((menu) => [menu.path, ...flatten(menu.subMenus)]);
     return HttpResponse.json(ok(flatten(mockMenusFor(honouredPreview(request) ?? "ADMIN"))));
   }),
+
+  http.get("/api/dashboard/home", () => HttpResponse.json(ok(mockHome))),
 
   ...savedSignatureHandlers,
 ];

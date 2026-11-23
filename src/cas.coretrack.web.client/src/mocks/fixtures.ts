@@ -173,3 +173,28 @@ export function mockMenusFor(accessType: "ADMIN" | PreviewCode): MockMenu[] {
 }
 
 
+
+/** GET /api/dashboard/home: one built module (count + link), the rest not built yet. */
+export const mockHome = {
+  firstName: "Ralph",
+  awaitingTotal: 3,
+  tiles: [
+    { label: "Awaiting your signature", value: 3 },
+    { label: "Open coaching", value: null },
+    { label: "Active PIPs", value: null },
+    { label: "Policies to read", value: null },
+  ],
+  modules: [
+    { key: "scorecard", title: "Scorecard", awaitingCount: 3, route: "/scorecard/my-records" },
+    { key: "performance-evaluation", title: "Performance Evaluation", awaitingCount: null, route: "/performance-evaluation/my-records" },
+    { key: "coaching", title: "Coaching", awaitingCount: null, route: "/coaching/my-records" },
+    { key: "pip", title: "PIP", awaitingCount: null, route: "/pip/my-records" },
+    { key: "violation", title: "Violation", awaitingCount: null, route: "/violation/my-records" },
+    { key: "attendance-evr", title: "Attendance EVR", awaitingCount: null, route: "/attendance-evr/my-records" },
+    { key: "policy-documents", title: "Policy Documents", awaitingCount: null, route: "/policy-documents/my-records" },
+  ],
+  recent: [
+    { module: "scorecard", moduleTitle: "Scorecard", recordId: 12, subjectName: "Ana Reyes", action: "Signed", at: "2026-11-20T09:15:00" },
+    { module: "scorecard", moduleTitle: "Scorecard", recordId: 11, subjectName: "Ben Cruz", action: "Submitted", at: "2026-11-19T16:40:00" },
+  ],
+};

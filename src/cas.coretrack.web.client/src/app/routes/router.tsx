@@ -1,5 +1,6 @@
 import { createBrowserRouter } from "react-router-dom";
 import { DashboardLayout } from "@app/layouts/DashboardLayout";
+import HomePage from "@features/dashboard/pages/HomePage";
 import ComingSoonPage from "@app/pages/ComingSoonPage";
 import NotFoundPage from "@app/pages/NotFoundPage";
 import UnauthorizedPage from "@app/pages/UnauthorizedPage";
@@ -16,13 +17,13 @@ export const router = createBrowserRouter(
         {
           element: <DashboardLayout />,
           children: [
-            // Placeholders until Plan 01 (Dashboard) and Plan 13 (Executive view). "/" stays
+            // "/" is the Home page (Plan 01); Executive view is a placeholder until Plan 13. "/" stays
             // ungated and inside the shell: every dead end links back to it, and the old
             // redirect to a gated page left a previewing Admin on the full-screen 403 with
             // no profile menu to exit the preview from.
             {
               path: ROUTES.dashboard,
-              element: <ComingSoonPage title="Dashboard" description="The home dashboard is coming soon." />,
+              element: <HomePage />,
             },
             {
               path: ROUTES.executive,
