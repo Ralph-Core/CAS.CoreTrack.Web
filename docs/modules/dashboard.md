@@ -17,12 +17,51 @@ modules.
 
 ## Main entities
 
-None. Home reads other modules' records through two contracts each module registers as it is built:
+None. Home reads other modules' records through three contracts, all in
+`Application/Features/Dashboard`, found by assembly scan (`DashboardSourceRegistration`, no DI edit):
 
 - `IAwaitingSignatureSource`: the module's count for BR-ACC-007.
 - `IRecentActivitySource`: the module's recent rows for BR-ACC-008, scoped through `IRecordScope`.
+- `IHomeTileSource` (`TileKey`, `GetAsync` returning `HomeTileValue(Value, Hint)`): a summary tile
+  figure for BR-ACC-009, scoped through `IRecordScope`. Only three tiles have module sources.
 
-A module whose source is not registered yet shows "—" in its row (not 0) and the row has no link.
+A module whose awaiting source is not registered yet shows "—" in its row (not 0) and the row has no
+link. A tile whose source is not registered is sent with a null value and shows "—", never 0 or 0%.
+
+### Tile catalog
+
+`DashboardTileCatalog.All` (`DashboardTiles.cs`), in screenshot order; keys are `DashboardTileKeys`.
+
+| Key | Label | Unit | Filled by |
+|-----|-------|------|-----------|
+| `awaiting` | Awaiting your signature | `count` | `HomeService`, from the awaiting sources (BR-ACC-007); hint "Across N modules" (N = modules with a count above 0; no hint at 0) |
+| `open-pips` | Open PIPs | `count` | an `IHomeTileSource` (Plan 05) |
+| `violations-30-days` | Violations, 30 days | `count` | an `IHomeTileSource` (Plan 07) |
+| `policy-acknowledgement` | Policy acknowledgement | `percent` (0 to 100) | an `IHomeTileSource` (Plan 06, provisional, open question (m)) |
+
+`HomeService` fails fast (`InvalidOperationException`, on every load, agent callers included) on two
+tile sources for one key, a key outside the catalog, and a source keyed `awaiting`.
+`DashboardSourceKeyTests` checks the same in CI. A tile source must keep the contract in the
+`IHomeTileSource` XML docs (scoped figures, available rows only, `IDateTimeProvider`); see
+`docs/ADDING-A-MODULE.md`, "Tile sources".
+
+### Module catalog and My records routes
+
+`DashboardModuleCatalog.All` (`DashboardModules.cs`): `DashboardModule(Key, Title, RecordsTitle, Route)`.
+`Title` is the short name used by Recent activity; `RecordsTitle` is the row heading.
+
+| Key | Row title (`RecordsTitle`) | Route |
+|-----|----------------------------|-------|
+| scorecard | Scorecard Records | `/scorecards/my-records` |
+| performance-evaluation | Performance Evaluation Records | `/performance-evaluations/my-records` |
+| coaching | Coaching Records | `/coaching/my-records` |
+| pip | PIP Records | `/pips/my-records` |
+| ovr | Violation Records | `/violation-reports/my-records` |
+| evr | Attendance EVR Records | `/trainee-attendance/my-evrs` |
+| policy | Policy Documents | `/policies/my-records` |
+
+The My records pages are built by the module plans (02 to 07; Trainee Attendance's page exists in
+Plan 09), each with its own menu row (`docs/ADDING-A-MODULE.md`, "My records page").
 
 ## Business rules
 
@@ -31,7 +70,7 @@ A module whose source is not registered yet shows "—" in its row (not 0) and t
 - BR-ACC-009: summary tiles are shown only to Team Lead and above (and HR); agent-only callers get none; every figure except "Awaiting your signature" (which follows BR-ACC-007) counts only in-scope records (ADR 0006); an unbuilt tile shows "—". See open questions (l) (HR) and (m) (Policy acknowledgement).
 - Related: BR-ACC-002, BR-ACC-005, BR-SIG-001, BR-SIG-005.
 
-Decided 2026-11-24 (Ralph; open questions (j) and (k) in `docs/BUSINESS-RULES.md`). The technical sections below that mention the earlier provisional tiles and links are superseded by Plan 01b, see the technical update.
+Decided 2026-11-24 (Ralph; open questions (j) and (k) in `docs/BUSINESS-RULES.md`).
 
 - Tiles (keys `awaiting`, `open-pips`, `violations-30-days`, `policy-acknowledgement`):
   - Awaiting your signature: the caller's own records, Pending, unsigned (BR-ACC-007); hint "Across N modules".
@@ -78,7 +117,9 @@ Decided 2026-11-24 (Ralph; open questions (j) and (k) in `docs/BUSINESS-RULES.md
 ## Dependencies on other modules
 
 Scorecard, Performance Evaluation, Coaching, PIP, Violation, Attendance EVR and Policy Documents
-each register their two sources when built (Plans 02 to 09). Announcements fills the carousel slot.
+each register their awaiting and recent sources and build a My records page when built (Plans 02 to
+09). PIP (Plan 05), Policies (Plan 06) and OVR (Plan 07) also register one tile source each.
+Announcements fills the carousel slot.
 Record scope: ADR 0006.
 
 ## Known gotchas
@@ -92,3 +133,16 @@ Record scope: ADR 0006.
   the menu tree the sidebar already loads); otherwise the count is shown without a link. HR's menus,
   for example, grant only `/performance-evaluations`.
 - While no module is built (every row "—"), the greeting says no count, not "Nothing is waiting".
+- Agent-only means every effective access-type code from `ICurrentUser.GetAccessTypeCodesAsync` is
+  AGENT (an empty list counts, so it fails closed; an Admin "Preview as Agent" counts because the
+  effective codes reflect the preview; HR alone does not). For such a caller `HomeService` returns
+  `Tiles = []` and `Recent = []` and never calls the tile or recent sources; module rows, counts
+  and `AwaitingTotal` are still computed. A caller who holds AGENT plus any other code gets the tiles.
+  This changed Plan 01 behaviour: Recent activity used to be computed for every caller.
+- Until a module plan adds its My records menu row, its row's route is not among the caller's menu
+  paths, so the row shows its count without a link.
+- Tile sources are called one at a time because they share the request's DbContext.
+- `awaiting` is computed by `HomeService`; a tile source claiming that key fails fast rather than
+  being silently ignored.
+- The "Awaiting your signature" tile hint counts modules with at least one waiting document, not
+  registered modules.

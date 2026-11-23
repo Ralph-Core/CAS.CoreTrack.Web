@@ -79,6 +79,11 @@ Each one is a data or policy flag, so a later answer needs no code change.
   - seed: `HR1@onecoredevit.com`.
   Ralph applies the section twice.
 - [ ] Confirm that `07_PerformanceEvaluation_Migration.sql` has run on the dev copy.
+- [ ] **My records menu row:** add a `My Records` row for `/performance-evaluations/my-records`
+  to `references/database/Sql/App_Menus_And_Grants.sql` (the fresh-build `#Menus` table and the
+  align script), granted to every access type that can be a subject of evaluations (not to a
+  view-only HR login unless it can also be a subject). See `docs/ADDING-A-MODULE.md`,
+  "My records page".
 - [ ] Commit `feat(pev): map the evaluation schema and HR access table`.
 
 ### Task 3: Scoring rules (backend-engineer)
@@ -150,6 +155,10 @@ server is the authority).
   - the row menu has View Evaluation Detail and Download Evaluation Record only;
   - other routes redirect to that dashboard;
   - a 404 shows "Not available".
+- [ ] **My records page** at `/performance-evaluations/my-records` (route constant in
+  `routes.config.tsx`; title "Performance Evaluation Records"): only records about the signed-in
+  employee, from `GET /mine`. Home's row links here. See `docs/ADDING-A-MODULE.md`, "My records
+  page".
 - [ ] Commit `feat(pev-client): evaluation pages and HR view-only mode`.
 
 ### Task 6: Verify and hand off

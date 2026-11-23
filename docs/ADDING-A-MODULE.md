@@ -193,7 +193,12 @@ list; treat it as the checklist, not just a log line.
 A CoreTrack record module that has an employee signature (Scorecard, Performance Evaluation,
 Coaching, PIP, Violation, Attendance EVR, Policy Documents) also feeds Portal Home
 (`docs/modules/dashboard.md`). Until it does, its Home row shows "—". The generator does not
-write these; add two classes in the module's `Features/<Module>` folder:
+write any of this. A module has up to three Home pieces: two source classes (below), a **My records
+page**, and, for three modules only, a **tile source**.
+
+### Sources: awaiting and recent
+
+Add two classes in the module's `Features/<Module>` folder:
 
 1. **Subclass the two bases** in `Application/Features/Dashboard`:
    `AwaitingSignatureSource<T>` (the row's count, BR-ACC-007) and `RecentActivitySource<T>`
@@ -220,6 +225,45 @@ write these; add two classes in the module's `Features/<Module>` folder:
 8. **Name the tests after the rules**: `BR_ACC_007_…` for the awaiting source (counts only my
    Pending unsigned records; signed, completed, deleted and other people's records add nothing)
    and `BR_ACC_008_…` for the recent source (out-of-scope records are absent).
+
+### My records page
+
+Home's module row links to the module's "My records" page, so the row's count and the page it opens
+agree (open question (k)). Each module builds one:
+
+1. **Route** `/<module base>/my-records`, as a constant in `src/app/routes/routes.config.tsx`. The
+   routes are fixed by `DashboardModuleCatalog` (`Application/Features/Dashboard/DashboardModules.cs`):
+   `/scorecards/my-records`, `/performance-evaluations/my-records`, `/coaching/my-records`,
+   `/pips/my-records`, `/violation-reports/my-records`, `/policies/my-records`; Attendance EVR
+   keeps `/trainee-attendance/my-evrs`. The page title is the catalog's `RecordsTitle`.
+2. **Content:** only records about the signed-in employee (`SubjectEmployeeId = me`), through the
+   module's `GET /mine`, which also goes through `IRecordScope` like every record service. The page
+   lists every status; the row's count is Pending unsigned records only (BR-ACC-007).
+3. **Menu row:** a `My Records` row for the route in `references/database/Sql/App_Menus_And_Grants.sql`
+   (the fresh-build `#Menus` table and the align script), granted to every access type that can be a
+   subject of that module's records. Home links a row only when its route is among the caller's menu
+   paths (Plan 01 A4), so without this row the count shows without a link.
+4. **Client:** page of 100 lines or fewer, logic in a pure `.ts`, under the module's own permission guard.
+
+### Tile sources (Plans 05, 06 and 07 only)
+
+Home's four summary tiles are a fixed catalog (`DashboardTileCatalog`; keys in `DashboardTileKeys`:
+`awaiting`, `open-pips`, `violations-30-days`, `policy-acknowledgement`). `HomeService` computes
+`awaiting` itself from the awaiting sources (BR-ACC-007), so a tile source keyed `awaiting` fails
+fast. The other three are filled by a module class implementing `IHomeTileSource`
+(`Application/Features/Dashboard/IHomeTileSource.cs`):
+
+1. **`TileKey`** is the `DashboardTileKeys` constant, never a literal. `DashboardSourceKeyTests`
+   fails CI on a key outside `DashboardTileCatalog.SourceKeys` or a second source for one key.
+2. **`GetAsync` returns `HomeTileValue(Value, Hint)`;** a `percent` tile returns 0 to 100.
+3. **Scope rule (BR-ACC-009 / BR-ACC-005):** every figure, the hint's figures included, comes from
+   queries passed through `IRecordScope.ApplyAsync` under the module's `ScopePolicy`. Available rows
+   only (ADR 0002). Dates come from `IDateTimeProvider` (Manila time), never the system clock.
+4. **Called one at a time, and only for callers who are not agent-only** (sources share the
+   request's DbContext). Do not add your own role check.
+5. **No DI edit:** `DashboardSourceRegistration` finds the class by assembly scan.
+6. **Name the tests after the rule:** `BR_ACC_009_…` (an out-of-scope record is never counted; the
+   hint follows the same scope; no matching records returns 0, not null).
 
 ## Adding a field
 

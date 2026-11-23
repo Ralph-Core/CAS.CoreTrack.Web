@@ -73,6 +73,10 @@ generate skeletons.
   (seeded with dept 19).
 - [ ] Confirm with Ralph that `06_Scorecard_Migration.sql` has run on the dev copy. If not,
   note it in the hand-off; Plan 11 checks it.
+- [ ] **My records menu row:** add a `My Records` row for `/scorecards/my-records` to
+  `references/database/Sql/App_Menus_And_Grants.sql` (the fresh-build `#Menus` table and the
+  align script), granted to every access type that can be a subject of scorecards. See
+  `docs/ADDING-A-MODULE.md`, "My records page".
 - [ ] Commit `feat(scr): map the scorecard schema`.
 
 ### Task 3: Summary Report builder (backend-engineer)
@@ -146,6 +150,9 @@ Endpoints under `api/scorecards`:
   Comments, `SignaturesPanel`, and a lock banner after acknowledgement.
 - [ ] **Acknowledge:** Agent Comments/Commitments + Sign Here + Submit. No SFR3 Aggregate here.
 - [ ] Show the "SFR3 department only" tag on the SFR3 cards.
+- [ ] **My records page** (`MyScorecardsPage`) at `/scorecards/my-records` (route constant in
+  `routes.config.tsx`; title "Scorecard Records"): only records about the signed-in employee, from
+  `GET /mine`. Home's Scorecard row links here. See `docs/ADDING-A-MODULE.md`, "My records page".
 - [ ] Commit `feat(scr-client): scorecard pages`.
 
 ### Task 6: Verify and hand off

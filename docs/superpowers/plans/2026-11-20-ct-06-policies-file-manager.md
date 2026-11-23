@@ -70,6 +70,10 @@ Design §3. Branch `ct/06-policies-file-manager`. Permissions: `policy.view/crea
 - [ ] Write `09_FileManager_Import.sql`, plus a PowerShell walker
   `references/database/Migration/09_FileManager_Import.ps1` that lists the old folder tree into
   a staging table. Ralph runs both.
+- [ ] **My records menu row:** add a `My Records` row for `/policies/my-records` (Policy
+  Documents only, not File Manager) to `references/database/Sql/App_Menus_And_Grants.sql` (the
+  fresh-build `#Menus` table and the align script), granted to every access type that can have a
+  document assigned. See `docs/ADDING-A-MODULE.md`, "My records page".
 - [ ] Commit `feat(pol,fmg): map schemas and write migration scripts`.
 
 ### Task 3: Policy service (backend-engineer)
@@ -89,12 +93,21 @@ Endpoints under `api/policies`:
 | `DELETE /{id}` | Delete the document |
 
 - [ ] Add the Home awaiting-signature and recent-activity sources (Policy Documents only, not File Manager; key `policy`). See `docs/ADDING-A-MODULE.md`, "Home (Portal dashboard) sources".
+- [ ] Add the **Policy acknowledgement** Home tile source (`IHomeTileSource`, `TileKey` =
+  `DashboardTileKeys.PolicyAcknowledgement`, "policy-acknowledgement"; unit `percent`). Provisional
+  definition (open question (m)): acknowledgements given ÷ acknowledgements required, over active
+  documents that require acknowledgement and the employees in the caller's scope (through
+  `IRecordScope`, BR-ACC-009), rounded to a whole 0 to 100. Hint = `"{given} of {required}
+  signatures"`. Confirm with Ralph who must acknowledge a document before building it. With
+  nothing required, return 0 with no hint. See `docs/ADDING-A-MODULE.md`, "Tile sources".
 - [ ] Tests:
   - `BR_POL_002_exactly_one_assignment_level`;
   - `BR_POL_005_one_acknowledgment_per_employee`;
   - `BR_POL_001_team_lead_sees_only_assigned`;
   - `BR_POL_006_default_signer_when_no_roles`;
-  - `BR_POL_003_non_word_refused`.
+  - `BR_POL_003_non_word_refused`;
+  - `BR_ACC_009_policy_acknowledgement_counts_only_in_scope_employees`;
+  - `BR_ACC_009_policy_acknowledgement_percent_and_hint_agree`.
 - [ ] Commit `feat(pol): policy service and endpoints`.
 
 ### Task 4: File Manager service (backend-engineer)
@@ -125,6 +138,9 @@ Endpoints under `api/file-manager`, Admin only (`filemanager.*` + the `ADMIN` ty
 - [ ] **Employee page:** "ACKNOWLEDGE AND SIGN".
 - [ ] **File Manager:** folder tree, breadcrumb, New Folder, Upload Files, Rename, Move to
   Folder, Delete, Trash view with Restore.
+- [ ] **My records page** at `/policies/my-records` (route constant in `routes.config.tsx`; title
+  "Policy Documents"): only documents assigned to the signed-in employee, from `GET /mine`.
+  Home's row links here. See `docs/ADDING-A-MODULE.md`, "My records page".
 - [ ] Commit `feat(pol-client): policies and file manager pages`.
 
 ### Task 6: Verify and hand off
