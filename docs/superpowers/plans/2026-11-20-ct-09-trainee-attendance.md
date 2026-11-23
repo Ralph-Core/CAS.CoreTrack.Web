@@ -79,6 +79,7 @@ Design §3. Branch `ct/09-trainee-attendance`. Permissions:
   - rule sets (a new version per change).
 - [ ] Rosters live on `app.RosterTeams` / `app.EmployeeRosters`: assign, edit, remove, team
   CRUD (BR-EVR-007).
+- [ ] Add the Home awaiting-signature and recent-activity sources (EVR; key `evr`). See `docs/ADDING-A-MODULE.md`, "Home (Portal dashboard) sources".
 - [ ] Tests:
   - `BR_EVR_002_transitions` (a theory over every state × action);
   - `BR_EVR_003_same_level_no_new_evr`;

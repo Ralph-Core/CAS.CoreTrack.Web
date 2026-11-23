@@ -88,6 +88,7 @@ Endpoints under `api/policies`:
 | `GET /{id}/preview`, `GET /{id}/download` | Document files |
 | `DELETE /{id}` | Delete the document |
 
+- [ ] Add the Home awaiting-signature and recent-activity sources (Policy Documents only, not File Manager; key `policy`). See `docs/ADDING-A-MODULE.md`, "Home (Portal dashboard) sources".
 - [ ] Tests:
   - `BR_POL_002_exactly_one_assignment_level`;
   - `BR_POL_005_one_acknowledgment_per_employee`;

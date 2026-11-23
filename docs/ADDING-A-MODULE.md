@@ -188,6 +188,39 @@ should have been automatic:
 The generator's own closing output restates the first two as a numbered "Next"
 list; treat it as the checklist, not just a log line.
 
+## Home (Portal dashboard) sources
+
+A CoreTrack record module that has an employee signature (Scorecard, Performance Evaluation,
+Coaching, PIP, Violation, Attendance EVR, Policy Documents) also feeds Portal Home
+(`docs/modules/dashboard.md`). Until it does, its Home row shows "—". The generator does not
+write these; add two classes in the module's `Features/<Module>` folder:
+
+1. **Subclass the two bases** in `Application/Features/Dashboard`:
+   `AwaitingSignatureSource<T>` (the row's count, BR-ACC-007) and `RecentActivitySource<T>`
+   (Recent activity, BR-ACC-008). Do not implement `IAwaitingSignatureSource` /
+   `IRecentActivitySource` directly: the bases enforce "about me" and the record scope.
+2. **`ModuleKey` is the module's `DashboardModuleKeys` constant** (e.g.
+   `=> DashboardModuleKeys.Pip;`), never a literal or a value computed from constructor state.
+   `DashboardSourceKeyTests` fails CI on a key outside `DashboardModuleCatalog` or a second
+   source for the same key.
+3. **`Query()` returns available rows only** (ADR 0002: `!IsDeleted`, plus `IsActive` where the
+   table has it).
+4. **The awaiting predicate (`AwaitingEmployeeSignature`) is "Pending and no Employee
+   signature"** in the module's own terms. The base already adds `subject == me` and returns 0
+   for a login with no employee id; do not repeat either and do not apply `IRecordScope`
+   (BR-ACC-002).
+5. **The recent source declares its `ScopePolicy`** from `ScopePolicies`; the base scopes the
+   query before ordering and limiting.
+6. **`Project` must be SQL-translatable**, including `SubjectName` (a join or a mapped column,
+   not a C# method call). Prove it with a relational test (SQLite, as
+   `Dashboard/DashboardSourcesRelationalTests.cs` does); the InMemory provider would hide a
+   client-side evaluation.
+7. **No DI edit.** `DashboardSourceRegistration` scans Application and Infrastructure and
+   registers every concrete source.
+8. **Name the tests after the rules**: `BR_ACC_007_…` for the awaiting source (counts only my
+   Pending unsigned records; signed, completed, deleted and other people's records add nothing)
+   and `BR_ACC_008_…` for the recent source (out-of-scope records are absent).
+
 ## Adding a field
 
 The generator produces exactly three fields: `Name` (`string`, required, max 150),
