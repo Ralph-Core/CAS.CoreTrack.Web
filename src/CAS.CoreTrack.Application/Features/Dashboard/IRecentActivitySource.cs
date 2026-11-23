@@ -66,6 +66,8 @@ public abstract class RecentActivitySource<T>(IRecordScope scope, IQueryExecutor
 		// BR-ACC-008: scope first (ADR 0006), then order and limit, so hidden rows take no slot.
 		// Ordering on the projected At stays in SQL: EF maps r.At back to the column it was set from.
 		var scoped = await scope.ApplyAsync(Query(), Policy, SubjectEmployeeId, ct);
-		return await executor.ToListAsync(scoped.Select(Project).OrderByDescending(r => r.At).Take(take), ct);
+		// RecordId breaks ties on At, so equal timestamps list in the same order on every load.
+		var ordered = scoped.Select(Project).OrderByDescending(r => r.At).ThenByDescending(r => r.RecordId);
+		return await executor.ToListAsync(ordered.Take(take), ct);
 	}
 }

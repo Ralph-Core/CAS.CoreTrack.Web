@@ -155,4 +155,30 @@ public sealed class DashboardSourcesRelationalTests : IDisposable
 		Assert.Contains("ORDER BY", executor.LastSql);
 		Assert.Contains("LIMIT", executor.LastSql);
 	}
+
+	[Fact]
+	public async Task BR_ACC_008_equal_at_rows_order_by_record_id_descending_in_sql()
+	{
+		const int visible = 20, hidden = 99;
+		// Ten visible rows share one At (inserted out of order) and one older row trails them; a
+		// hidden row at the same At must still take no slot. Ties break on RecordId, newest id first.
+		foreach (var id in new[] { 3, 9, 1, 7, 5, 10, 2, 8, 4, 6 })
+			_db.Records.Add(new RecordRow { RecordId = id, EmployeeId = visible, CreatedAt = Now });
+		_db.Records.Add(new RecordRow { RecordId = 11, EmployeeId = visible, CreatedAt = Now.AddMinutes(-1) });
+		_db.Records.Add(new RecordRow { RecordId = 12, EmployeeId = hidden, CreatedAt = Now });
+		await _db.SaveChangesAsync();
+		var executor = new RecordingExecutor();
+		var source = new DbRecentSource(ScopeOf(visible), executor, _db);
+
+		var first = await source.GetRecentAsync(HomeService.RecentLimit);
+		var second = await source.GetRecentAsync(HomeService.RecentLimit);
+
+		Assert.Equal([10, 9, 8, 7, 6, 5, 4, 3], first.Select(r => r.RecordId));
+		Assert.Equal(first.Select(r => r.RecordId), second.Select(r => r.RecordId));
+		// The tie-breaker is in the SQL ORDER BY, applied before LIMIT.
+		var sql = Assert.IsType<string>(executor.LastSql);
+		var orderBy = sql[sql.IndexOf("ORDER BY", StringComparison.Ordinal)..];
+		Assert.Contains("\"RecordId\" DESC", orderBy);
+		Assert.Contains("LIMIT", orderBy);
+	}
 }

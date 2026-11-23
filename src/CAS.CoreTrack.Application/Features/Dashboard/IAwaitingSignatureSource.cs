@@ -19,9 +19,14 @@ public interface IAwaitingSignatureSource
 }
 
 /// <summary>
-/// BR-ACC-007 for one module: count the module's records whose subject is the caller (HRIS
-/// EmployeeId from <see cref="ICurrentUser"/>) and which are Pending without an Employee
-/// signature. A login with no EmployeeId counts 0. Deliberately NOT passed through
+/// BR-ACC-007 for one module, split in two:
+/// <list type="bullet">
+/// <item>The base enforces "about me": <c>subject == me</c> (HRIS EmployeeId from
+/// <see cref="ICurrentUser"/>), and a login with no EmployeeId counts 0.</item>
+/// <item>The module's <see cref="AwaitingEmployeeSignature"/> predicate owns "Pending and no
+/// Employee signature"; the base cannot know the module's status or signature tables.</item>
+/// </list>
+/// Each module's source test is named <c>BR_ACC_007_…</c>. Deliberately NOT passed through
 /// <c>IRecordScope</c>: the subject may always open and sign their own record (BR-ACC-002), so a
 /// policy must not hide them.
 /// </summary>
