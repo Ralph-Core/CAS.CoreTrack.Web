@@ -35,6 +35,8 @@ is signed off with a written go-live checklist and rollback plan.
   - the Serilog path.
 - [ ] Script run order: schemas → align → migrations 00–01 → menus/grants (`App_Menus_And_Grants.sql`, which must run AFTER `01_App_Migration.sql`) → migrations 02–10 → executive views.
   Ralph runs them, with backups first.
+- [ ] If UAT uses its own database, bring it to the same shape as the dev server first: the
+  **Database parity** list in Task 6 applies to it too.
 - [ ] Create a test account for each access type.
 
 ### Task 3: Round 1 (Feb 18–24; timeline 4.2)
@@ -56,4 +58,30 @@ is signed off with a written go-live checklist and rollback plan.
 - [ ] Release notes and the first Change Log entry (documentation-manager).
 - [ ] The go-live checklist and rollback plan (release-manager): previous build kept, DB backup,
   cutover order for the old portal.
+- [ ] **Database parity: production `[cas.coretrack]` on 172.16.254.3 matches the dev server.**
+  The code maps what is deployed on dev (`references/database/Current/`, ADR 0008), so every
+  change applied to dev must also be applied to production before the build goes live. Ralph runs
+  each script, with a backup first. Changes applied to dev as of 2026-11-24:
+  - [ ] `Manual/sfr3_align_2_IsCurrent.sql`: `IsCurrent` on `sfr3.PerformanceMetrics` and
+    `sfr3.ScorecardAggregates`; the old `UQ_…` constraints replaced by filtered `UX_…_Current_…`
+    indexes. Required before migration `04_SFR3_Migration.sql`, which keeps every old upload.
+  - [ ] Views: all seven in `app` (`CombinedUserInformationView`, `TraineeEmployeeView`,
+    `ShiftAttendanceLogsView`, `StaffingLogsView`, `OperationEmployeeView`, `DepartmentsView`,
+    `DepartmentTeamsView`), built from `Current/app_views.sql`. If the views already exist there:
+    - move `OperationEmployeeView` from `dbo` to `app`;
+    - run `Manual/app_views_align_1_TraineeEmployeeView.sql`, so `TraineeEmployeeView` LEFT JOINs
+      Departments (otherwise employees with no department cannot sign in properly or write).
+  - [ ] `Manual/app_align_2_EmployeeSystemName.sql`: one active roster row per SFR3 system name.
+    Its step 1 lists duplicates; fix them in Team Roster and run it again until the index exists.
+  - [ ] Migration `00_Migration_Setup.sql`: on production the old `[cas.ops_portal]` is on the same
+    server, so `@Source = N'[cas.ops_portal].[dbo]'` (no linked server).
+  - [ ] Use the revised migration scripts (2026-11-24): they stamp Manila time, never `GETDATE()`
+    (the servers run at UTC-8, ADR 0009), and do not carry `permission_denial_logs` over.
+  - [ ] Server prerequisites: SQL Server 2017 or later (`AT TIME ZONE`, `STRING_AGG`), database
+    compatibility level 130 or higher (EF Core 9's `OPENJSON`), and `[cas.super_application]`,
+    `[core.hris]` and `[system_hris]` on the same instance (the `app` views read them by name).
+  - [ ] Check the result: script production's tables and views the same way `Current/` was scripted
+    from dev, and compare (same table, column, type, nullability, default and constraint names;
+    same view names and schemas). Any difference is fixed before go-live, not after.
+  - [ ] Every align script applied to dev after 2026-11-24 is added to this list when it runs.
 - [ ] Get the sign-off document signed by the stakeholders.
