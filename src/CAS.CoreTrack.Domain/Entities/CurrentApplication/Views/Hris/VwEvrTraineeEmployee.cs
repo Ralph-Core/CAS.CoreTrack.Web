@@ -1,6 +1,6 @@
 namespace CAS.CoreTrack.Domain.Entities.CurrentApplication.Views.Hris;
 
-// app.vw_evr_trainee_employees: every HRIS employee (active or not) with department and team; the
+// app.TraineeEmployeeView: every HRIS employee (active or not) with department and team; the
 // general employee directory despite its name. Department columns are null when HRIS has none.
 public class VwEvrTraineeEmployee
 {

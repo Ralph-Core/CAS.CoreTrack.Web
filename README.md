@@ -214,17 +214,21 @@ against the **CoreTrack application database** (`[cas.coretrack]`, what `Connect
 points at), never the super-application database. Agents do not run these scripts; a developer
 does, with a backup first.
 
+These files are kept in the developer's working copy and are not committed (ADR 0008).
+
 | Folder | What |
 | --- | --- |
-| `references/database/Sql/` | One fresh-build schema file per module (`App_Schema.sql`, `App_Views.sql`, `Scorecard_Schema.sql`, ...), each with design notes |
+| `references/database/Current/` | What is deployed on the dev server: `<schema>_tables.sql`, the runnable `app_views.sql` (seven `app` views), and the database diagram. **EF mappings follow this folder** (ADR 0008) |
+| `references/database/Sql/` | The design: one fresh-build schema file per module (`App_Schema.sql`, `Scorecard_Schema.sql`, ...), each with design notes |
 | `references/database/Manual/` | Align scripts for tables first created by hand (`app_align.sql`, ...) |
 | `references/database/Migration/` | Numbered data migrations from the old Ops Portal database (`00_Migration_Setup.sql` ... `07_...`) |
 
 Run order: schemas, then align scripts, then `Migration/00_Migration_Setup.sql` and
 `Migration/01_App_Migration.sql`, then `Sql/App_Menus_And_Grants.sql` (it must run AFTER
 `01_App_Migration.sql`, which needs the access tables empty), then migrations 02 onward.
-`App_Views.sql` needs `App_Schema.sql` first; two of its views are still pending (see
-`docs/modules/access.md`, Known gotchas).
+`Current/app_views.sql` needs the `app` schema first, and `[cas.super_application]`, `[core.hris]`
+and `[system_hris]` on the same server (see `docs/modules/access.md`, Known gotchas). Stamp times
+in Manila time, never `GETDATE()`: the servers run at UTC-8 (ADR 0009).
 
 Run every script with `sqlcmd -I` (QUOTED_IDENTIFIER ON, required by the filtered indexes) and
 `-b` (stop on the first error):

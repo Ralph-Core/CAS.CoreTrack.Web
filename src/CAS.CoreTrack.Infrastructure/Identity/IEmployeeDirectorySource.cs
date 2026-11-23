@@ -18,7 +18,7 @@ public interface IEmployeeDirectorySource
 {
 	Task<EmployeeRow?> GetEmployeeAsync(int employeeId, CancellationToken ct);
 
-	/// <summary>The HRIS employee id behind a login (vw_combined_user_informations.UserReferenceId).</summary>
+	/// <summary>The HRIS employee id behind a login (app.CombinedUserInformationView.UserReferenceId).</summary>
 	Task<int?> EmployeeIdForUserAsync(int userId, CancellationToken ct);
 
 	/// <summary>

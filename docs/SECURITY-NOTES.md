@@ -190,7 +190,7 @@ grants: every write in `SystemMenuService`, `UserAccessTypeService` and `UserAcc
 requires the caller's REAL access types to include ADMIN (`ICurrentUser.IsRealAdminAsync`, which
 ignores any preview narrowing; 409 otherwise). In addition nobody can create a grant for
 themselves or reactivate, retype, deactivate or remove their own grant (409), and a grant must
-name an existing login in `vw_combined_user_informations` (409). So a later settings page that
+name an existing login in `app.CombinedUserInformationView` (409). So a later settings page that
 reuses a `systemsettings.*` code for OM or BPM cannot become a route to ADMIN. Splitting the
 access-control endpoints onto their own permission codes remains a possible later cleanup.
 

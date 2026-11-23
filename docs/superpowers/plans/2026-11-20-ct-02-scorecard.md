@@ -15,7 +15,7 @@ departments, the signature lifecycle, the PDF, and the signed-PDF email.
 - `ScorecardService` uses `IRecordScope` with `ScopePolicies.EmployeeRecord`, and
   `RecordLifecycle` (completion = employee signed).
 - `SummaryReportBuilder` (Application, pure + `IQueryExecutor`) is **shared with PEV**. It
-  builds attendance from `app.vw_staffings` and the SFR3 metrics and aggregates
+  builds attendance from `app.StaffingLogsView` (entity `VwStaffing`; ADR 0008) and the SFR3 metrics and aggregates
   `WHERE IsCurrent = 1`. The output is written to `scr.AttendanceRecords` /
   `scr.ScoreRecords` at submit, and refreshed on edit until signed.
 - This plan also implements `IPdfRenderer` (D3) and a direct SMTP `IEmailSender`, the first

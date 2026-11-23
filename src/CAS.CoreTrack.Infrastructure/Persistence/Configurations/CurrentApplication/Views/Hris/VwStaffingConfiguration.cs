@@ -8,7 +8,9 @@ public class VwStaffingConfiguration : IEntityTypeConfiguration<VwStaffing>
 {
 	public void Configure(EntityTypeBuilder<VwStaffing> builder)
 	{
-		builder.HasNoKey().ToView("vw_staffings", "app");
+		// Deployed on the dev server as app.StaffingLogsView over [system_hris].dbo.Staffings
+		// (references/database/Current/app_views.sql). Columns are PascalCase.
+		builder.HasNoKey().ToView("StaffingLogsView", "app");
 
 		builder.Property(e => e.Id).HasColumnName("Id");
 		builder.Property(e => e.EmployeeId).HasColumnName("EmployeeId");

@@ -15,9 +15,11 @@ public class UserAccessTypeMenuConfiguration : IEntityTypeConfiguration<UserAcce
 		builder.Property(e => e.MenuId).HasColumnName("MenuId");
 		builder.Property(e => e.IsActive).HasColumnName("IsActive").HasDefaultValue(true).ValueGeneratedNever();
 		builder.Property(e => e.CreatedBy).HasColumnName("CreatedBy");
-		// No interceptor stamping (not IAuditableRecord): the column default fills CreatedAt.
+		// Not IAuditableRecord, so SystemMenuService.NewGrant stamps CreatedAt with IDateTimeProvider.Now.
+		// ValueGeneratedNever: EF always sends that value. The GETDATE() default runs in the server's
+		// time zone (UTC-8), never Manila, so it must never fill the column (ADR 0008).
 		builder.Property(e => e.CreatedAt).HasColumnName("CreatedAt").HasColumnType("datetime")
-			.HasDefaultValueSql("(GETDATE())");
+			.HasDefaultValueSql("(GETDATE())").ValueGeneratedNever();
 
 		// Unique constraint in SQL: a menu is mapped once per type.
 		builder.HasIndex(e => new { e.UserAccessTypeId, e.MenuId }).IsUnique().HasDatabaseName("UQ_UserAccessTypeMenus_Type_Menu");

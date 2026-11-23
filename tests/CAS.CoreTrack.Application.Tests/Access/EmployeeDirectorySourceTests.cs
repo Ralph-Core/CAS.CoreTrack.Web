@@ -20,11 +20,11 @@ public sealed class EmployeeDirectorySourceTests : IDisposable
 		_connection.Open();
 		Exec("""
 			ATTACH DATABASE ':memory:' AS app;
-			CREATE TABLE vw_combined_user_informations (user_id INTEGER, user_email TEXT, user_type INTEGER,
+			CREATE TABLE app.CombinedUserInformationView (user_id INTEGER, user_email TEXT, user_type INTEGER,
 				is_active INTEGER, is_lock_out INTEGER, login_attemps INTEGER, user_reference_id INTEGER,
-				first_name TEXT, last_name TEXT, department_id INTEGER);
-			CREATE TABLE app.vw_evr_trainee_employees (EmployeeId INTEGER, FirstName TEXT, LastName TEXT,
-				Position TEXT, DepartmentId INTEGER, DepartmentName TEXT, TeamName TEXT, IsActive INTEGER);
+				first_name TEXT, last_name TEXT, DepartmentId INTEGER);
+			CREATE TABLE app.TraineeEmployeeView (employee_id INTEGER, first_name TEXT, last_name TEXT,
+				position TEXT, department_id INTEGER, department_name TEXT, team_name TEXT, is_active INTEGER);
 			CREATE TABLE app.UserAccessTypes (UserAccessTypeId INTEGER PRIMARY KEY, AccessTypeCode TEXT,
 				AccessTypeName TEXT, DisplayOrder INTEGER, IsActive INTEGER);
 			CREATE TABLE app.UserAccess (UserAccessId INTEGER PRIMARY KEY, UserId INTEGER,
@@ -48,10 +48,10 @@ public sealed class EmployeeDirectorySourceTests : IDisposable
 	}
 
 	private void Login(int userId, int type, int referenceId, bool active = true) =>
-		Exec($"INSERT INTO vw_combined_user_informations VALUES ({userId}, 'u{userId}@x', {type}, {(active ? 1 : 0)}, 0, 0, {referenceId}, 'F', 'L', 1)");
+		Exec($"INSERT INTO app.CombinedUserInformationView VALUES ({userId}, 'u{userId}@x', {type}, {(active ? 1 : 0)}, 0, 0, {referenceId}, 'F', 'L', 1)");
 
 	private void Employee(int id, int dept = 1, bool active = true) =>
-		Exec($"INSERT INTO app.vw_evr_trainee_employees VALUES ({id}, 'F{id}', 'L{id}', 'Agent', {dept}, 'Dept{dept}', 'Team', {(active ? 1 : 0)})");
+		Exec($"INSERT INTO app.TraineeEmployeeView VALUES ({id}, 'F{id}', 'L{id}', 'Agent', {dept}, 'Dept{dept}', 'Team', {(active ? 1 : 0)})");
 
 	private void Grant(int userId, int typeId, string code, bool accessActive = true, bool typeActive = true)
 	{
@@ -188,7 +188,7 @@ public sealed class EmployeeDirectorySourceTests : IDisposable
 	[Fact]
 	public async Task BR_ACC_003_Overlay_IsKeyedOnTheLogin_NotOnTheDirectoryView()
 	{
-		// No vw_evr_trainee_employees row (e.g. no department): the overlay must not fail open.
+		// No TraineeEmployeeView row (e.g. no department): the overlay must not fail open.
 		Login(109, LoginUserTypes.Employee, 9);
 		Grant(109, 2, "OPERATIONS_MANAGER");
 
@@ -210,8 +210,8 @@ public sealed class EmployeeDirectorySourceTests : IDisposable
 	[Fact]
 	public async Task C1_EmployeeWithoutADepartment_StaysInTheDirectory()
 	{
-		// App_Views.sql now LEFT JOINs Departments: no department means NULL columns, not a missing row.
-		Exec("INSERT INTO app.vw_evr_trainee_employees VALUES (9, 'F9', 'L9', 'Agent', NULL, NULL, NULL, 1)");
+		// TraineeEmployeeView must LEFT JOIN Departments (re-apply on the dev server): no department means NULL columns, not a missing row.
+		Exec("INSERT INTO app.TraineeEmployeeView VALUES (9, 'F9', 'L9', 'Agent', NULL, NULL, NULL, 1)");
 		Login(109, LoginUserTypes.Employee, 9);
 
 		var row = await _source.GetEmployeeAsync(9, default);

@@ -8,7 +8,9 @@ public class VwCombinedUserInformationConfiguration : IEntityTypeConfiguration<V
 {
 	public void Configure(EntityTypeBuilder<VwCombinedUserInformation> builder)
 	{
-		builder.ToView("vw_combined_user_informations");
+		// Deployed on the dev server as app.CombinedUserInformationView (references/database/Current/app_views.sql).
+		// Snake_case columns, except DepartmentId which the view aliases in PascalCase.
+		builder.ToView("CombinedUserInformationView", "app");
 		builder.HasKey(e => e.UserId);
 		builder.Property(e => e.UserId).HasColumnName("user_id");
 		builder.Property(e => e.UserEmail).IsRequired().HasColumnName("user_email");
@@ -19,6 +21,6 @@ public class VwCombinedUserInformationConfiguration : IEntityTypeConfiguration<V
 		builder.Property(e => e.UserReferenceId).HasColumnName("user_reference_id");
 		builder.Property(e => e.FirstName).HasMaxLength(500).HasColumnName("first_name");
 		builder.Property(e => e.LastName).HasMaxLength(500).HasColumnName("last_name");
-		builder.Property(e => e.DepartmentId).HasColumnName("department_id");
+		builder.Property(e => e.DepartmentId).HasColumnName("DepartmentId");
 	}
 }

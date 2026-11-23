@@ -55,7 +55,7 @@ public sealed class EmployeeDirectorySource(CurrentApplicationDbContext db) : IE
 		//   so offboarding (deactivate the login AND its grants, SECURITY-NOTES) or deactivating the
 		//   STL type does not expose a senior employee's records to the levels below them;
 		// - keyed on the login's user_reference_id (user_type 1 = employee), NOT through
-		//   vw_evr_trainee_employees: that view drops anyone it cannot join, and a senior employee
+		//   app.TraineeEmployeeView: that view drops anyone it cannot join, and a senior employee
 		//   missing from it would silently stop being an overlay subject (fail open).
 		var grants =
 			from user in db.VwCombinedUserInformations.AsNoTracking()

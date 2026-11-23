@@ -1,6 +1,6 @@
 namespace CAS.CoreTrack.Domain.Entities.CurrentApplication.Views.Hris;
 
-// app.vw_evr_shift_attendance_logs: one ShiftAttendanceLogs row with its schedule tag's group.
+// app.ShiftAttendanceLogsView: one ShiftAttendanceLogs row with its schedule tag's group.
 // Times are the Mnl* (Manila) mirrors; ShiftDate is department-local.
 public class VwEvrShiftAttendanceLog
 {

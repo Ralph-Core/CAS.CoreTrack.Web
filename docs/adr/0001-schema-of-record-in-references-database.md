@@ -1,6 +1,6 @@
 # 0001. The schema of record lives in `references/database/`
 
-- **Status:** Accepted
+- **Status:** Accepted; amended by [0008](0008-code-maps-the-deployed-schema-in-current.md) (2026-11-24)
 - **Date:** 2026-11-20
 - **Deciders:** Ralph Magat
 

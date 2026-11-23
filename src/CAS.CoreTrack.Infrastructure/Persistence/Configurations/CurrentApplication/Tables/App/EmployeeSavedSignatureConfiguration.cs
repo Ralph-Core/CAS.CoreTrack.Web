@@ -14,8 +14,10 @@ public class EmployeeSavedSignatureConfiguration : IEntityTypeConfiguration<Empl
 		builder.Property(e => e.EmployeeId).HasColumnName("EmployeeId");
 		builder.Property(e => e.Signature).HasColumnName("Signature").HasColumnType("nvarchar(max)").IsRequired();
 		builder.Property(e => e.IsDeleted).HasColumnName("IsDeleted").HasDefaultValue(false).ValueGeneratedNever();
+		// SavedSignatureService stamps CreatedAt with IDateTimeProvider.Now; ValueGeneratedNever makes EF
+		// always send it. The GETDATE() default is server time (UTC-8), never Manila (ADR 0008).
 		builder.Property(e => e.CreatedAt).HasColumnName("CreatedAt").HasColumnType("datetime")
-			.HasDefaultValueSql("(GETDATE())");
+			.HasDefaultValueSql("(GETDATE())").ValueGeneratedNever();
 		builder.Property(e => e.DeletedAt).HasColumnName("DeletedAt").HasColumnType("datetime");
 
 		// Serves "an employee's live saved signatures" (picker list and the 3-signature limit check).

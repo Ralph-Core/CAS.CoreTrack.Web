@@ -9,7 +9,7 @@ namespace CAS.CoreTrack.Application.Common.Interfaces;
 /// </summary>
 public interface IUserAccessRepository
 {
-	/// <summary>The login from vw_combined_user_informations with its highest-ranked active type
+	/// <summary>The login from app.CombinedUserInformationView with its highest-ranked active type
 	/// among <paramref name="accessTypeCodes"/>; null when the login is not in the view.</summary>
 	Task<UserDto?> GetLoggedUserAsync(int userId, IReadOnlyCollection<string> accessTypeCodes, CancellationToken ct = default);
 

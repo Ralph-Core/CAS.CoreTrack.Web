@@ -227,7 +227,7 @@ Each module supplies its completion rule (employee signed; OVR: employee **and**
 PIP: the PIP and every live check-in).
 
 **6.5 Snapshots.** Module services copy the values they freeze at submit, and refresh them
-until the employee signs. Copied values include attendance from `vw_staffings`, SFR3 scores
+until the employee signs. Copied values include attendance from `app.StaffingLogsView` (the old portal's `vw_staffings`), SFR3 scores
 `WHERE IsCurrent = 1`, and lookup names. No read path recomputes a snapshot for a signed record.
 
 **6.6 Files.** One `IFileStore` (Infrastructure): GUID file names under a configured root
@@ -350,7 +350,8 @@ verification → docs) → what it produces → spec coverage.
 - **D5 · Signature images.** Kept in the same format as the old portal, so migrated signatures
   render unchanged.
 - **D6 · Dates.** The server writes Manila time through `IDateTimeProvider`. DB defaults
-  (`GETDATE()`) are a fallback only.
+  (`GETDATE()`) must never fill a column: the servers run at UTC-8, so they would store US Pacific
+  time (ADR 0009, which replaces "fallback only").
 - **D7 · Template samples.** `Categories` and `Items` (backend, client, menu rows) are removed in
   Plan 00. The generator's reference modules become System Configuration.
 

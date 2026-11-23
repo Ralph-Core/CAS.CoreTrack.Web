@@ -202,25 +202,25 @@ state of the referenced set — the same request would have succeeded yesterday 
 succeed again tomorrow — which is what 409 means. Rule: **referential guards throw
 `ConflictException`; validators never query the database.**
 
-## `SystemSetting` and `AuditLog` ship unwired — nothing writes to `audit_logs`
+## There is no settings table and no audit-trail table (yet)
 
-`SystemSetting` and `AuditLog` have entities
-(`src/CAS.CoreTrack.Domain/Entities/CurrentApplication/Tables/`), configurations,
-`DbSet`s on `CurrentApplicationDbContext`, and tables in
-`references/template/db/seed/001_template_tables.sql` (the template's own scripts; they are not in
-CoreTrack's schema of record). They ship so that a module needing per-tenant settings
-or an audit trail does not re-derive the shape of either. **Nothing in this template
-reads or writes them.** In particular `audit_logs` is empty and stays empty:
-`AuditableEntityInterceptor` stamps the `created_at`/`created_by`/`updated_at`/`updated_by`
-columns on each row, which is a different thing entirely from an audit trail, and no code
-anywhere inserts an `AuditLog`. Do not assume auditing is happening because the table
-exists — if a module needs an audit trail, it must write one.
+The template shipped `SystemSetting` and `AuditLog` entities over `dbo.system_settings` and
+`dbo.audit_logs`. Neither table is deployed in `[cas.coretrack]`, nothing read or wrote them, and
+CoreTrack removed both mappings (2026-11-24). The template's shapes stay in
+`references/template/db/seed/001_template_tables.sql` for reference only.
+
+- **Settings:** a `SystemSettings` table is added in the System Settings phase, under CoreTrack's
+  naming (PascalCase, a module schema, `<Table>Id` key — ADR 0003), not as `dbo.system_settings`.
+- **Audit trail:** `AuditableEntityInterceptor` stamps `CreatedAt`/`CreatedBy`/`UpdatedAt`/`UpdatedBy`
+  on each row, which is not an audit trail. A module that needs history writes its own (e.g.
+  `fmg.ActivityLog`, `evr.Histories`).
 
 ## Table and column names are spelled as in the schema files and set only in `IEntityTypeConfiguration<T>`
 
-CoreTrack schemas are PascalCase (`app.UserAccessTypes.AccessTypeName`, ADR 0003); the shared
-`dbo.vw_combined_user_informations` keeps its snake_case columns. Either way the name is copied from
-`references/database/`, never inferred.
+CoreTrack schemas are PascalCase (`app.UserAccessTypes.AccessTypeName`, ADR 0003). Some deployed
+views are not: `app.CombinedUserInformationView`, `app.TraineeEmployeeView` and
+`app.ShiftAttendanceLogsView` alias snake_case columns. Either way the name is copied from what is
+deployed, `references/database/Current/` (ADR 0008), never inferred.
 
 Every table, e.g. `builder.ToTable("UserAccessTypes", "app")`, and every column, e.g.
 `builder.Property(e => e.AccessTypeName).HasColumnName("AccessTypeName")`

@@ -1,7 +1,7 @@
 namespace CAS.CoreTrack.Domain.Entities.CurrentApplication.Views.Hris;
 
-// app.vw_staffings: one shift per row with clock times and the attendance Tag.
-// Shape taken from the old portal's database-first model; the view body is PENDING in App_Views.sql.
+// app.StaffingLogsView ([system_hris].dbo.Staffings): one shift per row with clock times and the attendance Tag.
+// Tag is LATE / UNDERTIME when those are set, else the Staffings tag name.
 public class VwStaffing
 {
 	public int Id { get; set; }

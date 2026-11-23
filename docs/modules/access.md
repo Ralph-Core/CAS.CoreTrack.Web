@@ -18,10 +18,19 @@ record, ADR 0001) and mapped in `Domain/Entities/CurrentApplication/Tables/App/`
 - `app.EmployeeSavedSignatures` (max 3 active per employee; stamped by `SavedSignatureService`)
 - `app.RosterTeams`, `app.EmployeeRosters` (team and team lead; the source for team scope)
 
-Read-only HRIS views the scope and snapshots read (`references/database/Sql/App_Views.sql`, mapped
-under `Entities/CurrentApplication/Views/Hris/`): `app.vw_evr_shift_attendance_logs`,
-`app.vw_evr_trainee_employees`, `app.vw_operation_employees`, `app.vw_staffings`. The template's
-`dbo.vw_combined_user_informations` stays in `dbo`.
+Read-only views as deployed (`references/database/Current/app_views.sql`, ADR 0008), all in `app`:
+
+| View | Mapped as | Columns | Read by |
+| --- | --- | --- | --- |
+| `CombinedUserInformationView` | `VwCombinedUserInformation` | snake_case + `DepartmentId` | logins: `CurrentUser`, `UserAccessService`, the senior-staff overlay |
+| `TraineeEmployeeView` | `VwEvrTraineeEmployee` | snake_case | the employee directory (identity, self-reach, Agent fallback, department reach) |
+| `ShiftAttendanceLogsView` | `VwEvrShiftAttendanceLog` | snake_case | Trainee Attendance detection |
+| `StaffingLogsView` | `VwStaffing` | PascalCase | Scorecard / Performance Evaluation attendance snapshots |
+| `OperationEmployeeView` | `VwOperationEmployee` | PascalCase | Scorecard / Performance Evaluation |
+| `DepartmentsView`, `DepartmentTeamsView` | not mapped yet | | the first module that needs a department or team list |
+
+The C# names still carry the old view names (`VwEvr…`, `VwStaffing`); only the mapped object
+changed.
 
 Code that applies them: `CurrentUser` (effective access types and permissions, ADR 0005),
 `PreviewContext` (ADR 0007), `EmployeeDirectory` (who is on whose team or in whose department),
@@ -85,7 +94,8 @@ The record rules apply to every module's endpoints. The foundation itself expose
 - Every employee-record module (Scorecard, PEV, Coaching, PIP, OVR) applies these rules.
 - Team Roster and HRIS employee data for team and department scope (ADR 0006).
 - System Settings for BR-SIG-009 (checklist items, signers, templates, metric sources).
-- `[cas.coretrack]` reads the HRIS tables through `App_Views.sql` and needs `core.hris` reachable from the server.
+- `[cas.coretrack]` reads logins and HRIS through its `app` views, so `[cas.super_application]`,
+  `[core.hris]` and `[system_hris]` must be on the same SQL Server instance (they are on .3 and .4).
 - File storage (`IFileStore`, `Files:Root`) for any module that uploads.
 
 ## Known gotchas
@@ -124,12 +134,17 @@ The record rules apply to every module's endpoints. The foundation itself expose
   `UserAccessTypes` and `Permissions` empty and deletes them first; the grants script joins by code, so
   the migrated ids do not matter. Set `@SystemUserId` at the top, and run with `sqlcmd -I -b`. Run it a
   second time and every "changed" counter must read 0.
-- **Two views in `App_Views.sql` are PENDING:** `vw_operation_employees` and `vw_staffings`. The old
-  bodies were not available, so the script carries a marked block for the `sp_helptext` output from
-  `[cas.ops_portal]`. Until pasted, querying them fails with "Invalid object name" (Scorecard and
-  Performance Evaluation snapshots depend on them). `ShiftDate` is mapped as `datetime` by inference; confirm on paste.
-  `vw_combined_user_informations.department_id` is mapped but the template's view body lacks it;
-  check the CoreTrack database's definition.
+- **The view names changed on the dev server (2026-11-24).** The code first mapped the planned
+  `app.vw_*` names; the deployed views are `app.*View` (table above). A mapping that names a view
+  that does not exist builds and passes the unit tests, then fails at runtime with "Invalid object
+  name". Map from `references/database/Current/`, not from the design scripts.
+- **`app.TraineeEmployeeView` still INNER JOINs Departments on the dev server.** An employee with no
+  department drops out of the directory (no self-reach, no Agent fallback) until
+  `Manual/app_views_align_1_TraineeEmployeeView.sql` is applied. The code already handles NULL
+  department columns.
+- **`OperationEmployeeView` was created in `dbo`;** it is being moved to `app`, which the code maps.
+  Nothing reads it yet.
+- **`StaffingLogsView` reads `[system_hris]`, not `[core.hris]`.**
 - **`Files:Root` must be set** (absolute path, outside the web root) in the environment's appsettings
   before anything resolves `IFileStore`; the app throws a message naming the key otherwise. It is
   unset in the shipped appsettings (only `.example` files show a placeholder).

@@ -35,11 +35,11 @@ public sealed class AppSchemaDb : IDisposable
 		_connection.Open();
 		Exec("""
 			ATTACH DATABASE ':memory:' AS app;
-			CREATE TABLE vw_combined_user_informations (user_id INTEGER, user_email TEXT, user_type INTEGER,
+			CREATE TABLE app.CombinedUserInformationView (user_id INTEGER, user_email TEXT, user_type INTEGER,
 				is_active INTEGER, is_lock_out INTEGER, login_attemps INTEGER, user_reference_id INTEGER,
-				first_name TEXT, last_name TEXT, department_id INTEGER);
-			CREATE TABLE app.vw_evr_trainee_employees (EmployeeId INTEGER, FirstName TEXT, LastName TEXT,
-				Position TEXT, DepartmentId INTEGER, DepartmentName TEXT, TeamName TEXT, IsActive INTEGER);
+				first_name TEXT, last_name TEXT, DepartmentId INTEGER);
+			CREATE TABLE app.TraineeEmployeeView (employee_id INTEGER, first_name TEXT, last_name TEXT,
+				position TEXT, department_id INTEGER, department_name TEXT, team_name TEXT, is_active INTEGER);
 			CREATE TABLE app.UserAccessTypes (UserAccessTypeId INTEGER PRIMARY KEY, AccessTypeCode TEXT NOT NULL UNIQUE,
 				AccessTypeName TEXT NOT NULL, DisplayOrder INTEGER, IsActive INTEGER NOT NULL DEFAULT 1,
 				CreatedBy INTEGER, CreatedAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UpdatedBy INTEGER, UpdatedAt TEXT);
@@ -158,13 +158,13 @@ public sealed class AppSchemaDb : IDisposable
 	/// <summary>An active employee login (user_type 1) for an HRIS employee.</summary>
 	public void EmployeeLogin(int userId, int employeeId)
 	{
-		Exec($"INSERT INTO app.vw_evr_trainee_employees VALUES ({employeeId}, 'F{employeeId}', 'L{employeeId}', 'Agent', 1, 'Dept1', 'Team', 1)");
-		Exec($"INSERT INTO vw_combined_user_informations VALUES ({userId}, 'u{userId}@x', {LoginUserTypes.Employee}, 1, 0, 0, {employeeId}, 'First{userId}', 'Last{userId}', 1)");
+		Exec($"INSERT INTO app.TraineeEmployeeView VALUES ({employeeId}, 'F{employeeId}', 'L{employeeId}', 'Agent', 1, 'Dept1', 'Team', 1)");
+		Exec($"INSERT INTO app.CombinedUserInformationView VALUES ({userId}, 'u{userId}@x', {LoginUserTypes.Employee}, 1, 0, 0, {employeeId}, 'First{userId}', 'Last{userId}', 1)");
 	}
 
 	/// <summary>A client login (user_type 2); its reference id is not an employee id.</summary>
 	public void ClientLogin(int userId, int referenceId) =>
-		Exec($"INSERT INTO vw_combined_user_informations VALUES ({userId}, 'c{userId}@x', {LoginUserTypes.Client}, 1, 0, 0, {referenceId}, 'Client', '{userId}', NULL)");
+		Exec($"INSERT INTO app.CombinedUserInformationView VALUES ({userId}, 'c{userId}@x', {LoginUserTypes.Client}, 1, 0, 0, {referenceId}, 'Client', '{userId}', NULL)");
 
 	public void Dispose()
 	{

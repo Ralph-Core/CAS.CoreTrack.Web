@@ -23,8 +23,10 @@ holidays). This is the largest module: 7 pages, so the tasks are cut to ship pag
   `SigningRequests`, `ReportSignatures`, `ReportNotes`, `CertificationSummaries`, `Histories`).
 - `EvrStateMachine` is pure: allowed transitions per state, using the CHECK constants.
 - `EvrDetection`:
-  - reads `app.vw_evr_shift_attendance_logs` and `app.vw_evr_trainee_employees` (Plan 00
-    Task 3);
+  - reads `app.ShiftAttendanceLogsView` and `app.TraineeEmployeeView` (entities
+    `VwEvrShiftAttendanceLog`, `VwEvrTraineeEmployee`; Plan 00 Task 3, renamed per ADR 0008).
+    Discuss the `TraineeEmployeeView` LEFT JOIN with Ralph here if
+    `Manual/app_views_align_1_TraineeEmployeeView.sql` has not been applied yet;
   - drafts a new EVR only when the level rises (BR-EVR-003);
   - logs same-level occurrences.
 - `ScopePolicies.Evr` follows the module's own table (BR-EVR-001).

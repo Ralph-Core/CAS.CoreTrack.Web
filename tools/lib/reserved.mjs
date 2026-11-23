@@ -14,7 +14,7 @@
 export const RESERVED_ENTITIES = [
   "UserAccess", "UserAccessType", "Permission", "UserAccessTypePermission", "SystemMenu",
   "UserAccessTypeMenu", "EmployeeSavedSignature", "RosterTeam", "EmployeeRoster",
-  "SavedSignature", "SystemSetting", "AuditLog",
+  "SavedSignature",
   // View entities live under Views/, which the remover does not target; listed so a
   // same-named feature folder or controller cannot be removed either.
   "VwCombinedUserInformation", "VwEvrShiftAttendanceLog", "VwEvrTraineeEmployee",
