@@ -16,6 +16,11 @@
 - Tiles are for **Team Lead and above**; agents see no tiles.
 - (k) Option 3: **separate "My records" pages** per module, URL `/<module base>/my-records`; Trainee Attendance keeps `/trainee-attendance/my-evrs`. "Let's do this for now."
 
+**Rulings during execution (2026-11-24, controller; the task text below is left as written):**
+- BR-ACC-009's scope clause excludes the Awaiting tile, which follows BR-ACC-007 (the caller's own records, not scope-filtered).
+- The My Records menu row is granted to all 8 access types, HR included (BR-ACC-002; HR-only edge: open question (d)).
+- Recent activity names the actor when someone other than the subject acted: `ActorName` on the row and DTO, "{actor} {action} {module} #{id} for {subject}" (open question (n)).
+
 ## Global Constraints
 
 - Design §3 holds verbatim (no try/catch in controllers; services return `ApiResponse`; no EF Core in Application; no direct clock — `IDateTimeProvider`; permission strings identical server/client; every record service goes through `IRecordScope`; rule IDs cited at enforcement points and in test names; client TypeScript strict, no `enum`, pages ≤ 100 lines, logic in pure `.ts`; `dotnet build CAS.CoreTrack.Web.sln` 0 warnings; `dotnet test`, `npm run build`, `npm run lint` clean; layouts at 1280 / 900 / 380 px light and dark; stakeholder text never mentions AI).

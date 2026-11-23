@@ -220,6 +220,13 @@ Add two classes in the module's `Features/<Module>` folder:
    not a C# method call). Prove it with a relational test (SQLite, as
    `Dashboard/DashboardSourcesRelationalTests.cs` does); the InMemory provider would hide a
    client-side evaluation.
+   - **`Action`** is a past-tense verb the client lower-cases into the sentence: "created",
+     "signed", "acknowledged", "submitted".
+   - **`ActorName`** is who performed the action, an HRIS employee name projected in SQL like
+     `SubjectName`; null when the subject performed it (e.g. signing their own record) or the
+     actor is unknown. With an actor the line reads "Maria Santos created Performance
+     Evaluation #21 for Dana Lim"; without one, "Carlo Mendoza acknowledged Coaching #39" (open
+     question (n)).
 7. **No DI edit.** `DashboardSourceRegistration` scans Application and Infrastructure and
    registers every concrete source.
 8. **Name the tests after the rules**: `BR_ACC_007_…` for the awaiting source (counts only my
@@ -240,8 +247,10 @@ agree (open question (k)). Each module builds one:
    module's `GET /mine`, which also goes through `IRecordScope` like every record service. The page
    lists every status; the row's count is Pending unsigned records only (BR-ACC-007).
 3. **Menu row:** a `My Records` row for the route in `references/database/Sql/App_Menus_And_Grants.sql`
-   (the fresh-build `#Menus` table and the align script), granted to all 8 access types, including HR (BR-ACC-002; HR-only edge: open question (d)). Home links a row only when its route is among the caller's menu
-   paths (Plan 01 A4), so without this row the count shows without a link.
+   (the fresh-build `#Menus` table and the align script), granted to all 8 access types,
+   including HR (BR-ACC-002; HR-only edge: open question (d)).
+   Home links a row only when its route is among the caller's menu paths (Plan 01 A4), so
+   without this row the count shows without a link.
 4. **Client:** page of 100 lines or fewer, logic in a pure `.ts`, under the module's own permission guard.
 
 ### Tile sources (Plans 05, 06 and 07 only)
@@ -258,8 +267,9 @@ fast. The other three are filled by a module class implementing `IHomeTileSource
 3. **Scope rule (BR-ACC-009 / BR-ACC-005):** every figure, the hint's figures included, comes from
    queries passed through `IRecordScope.ApplyAsync` under the module's `ScopePolicy`. Available rows
    only (ADR 0002). Dates come from `IDateTimeProvider` (Manila time), never the system clock.
-4. **Called one at a time, and only for callers who are not agent-only** (sources share the
-   request's DbContext). Do not add your own role check.
+4. **Called one at a time, and only for Team Lead and above and HR** (BR-ACC-009; sources share
+   the request's DbContext). Do not add your own role check. A `percent` value outside 0 to 100 is
+   clamped by `HomeService`; return 0 to 100 anyway.
 5. **No DI edit:** `DashboardSourceRegistration` finds the class by assembly scan.
 6. **Name the tests after the rule:** `BR_ACC_009_…` (an out-of-scope record is never counted; the
    hint follows the same scope; no matching records returns 0, not null).
