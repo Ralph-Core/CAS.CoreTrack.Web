@@ -1,4 +1,5 @@
 ﻿using System.Reflection;
+using CAS.CoreTrack.Application.Features.Dashboard;
 using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -26,6 +27,10 @@ public static class DependencyInjection
 			if (contract is not null)
 				services.AddScoped(contract, implementation);
 		}
+
+		// Home sources (Plan 01): each module's IAwaitingSignatureSource / IRecentActivitySource is
+		// found here; Infrastructure scans its own assembly the same way.
+		services.AddDashboardSources(assembly);
 
 		// Shared signature lifecycle (BR-SIG-005/006); lives in Common, so the scan above misses it.
 		services.AddScoped<Common.Records.IRecordLifecycle, Common.Records.RecordLifecycle>();

@@ -1,6 +1,7 @@
 using CAS.CoreTrack.Application.Common.Access;
 using CAS.CoreTrack.Application.Common.Files;
 using CAS.CoreTrack.Application.Common.Interfaces;
+using CAS.CoreTrack.Application.Features.Dashboard;
 using CAS.CoreTrack.Infrastructure.Files;
 using CAS.CoreTrack.Infrastructure.Identity;
 using CAS.CoreTrack.Infrastructure.Persistence;
@@ -68,6 +69,9 @@ public static class DependencyInjection
 		services.AddScoped<IEmployeeDirectorySource, EmployeeDirectorySource>();
 		services.AddScoped<IEmployeeDirectory, EmployeeDirectory>();
 		services.AddScoped<IRecordScope, RecordScope>();
+
+		// Home sources a module keeps in Infrastructure (Plan 01); Application scans its own assembly.
+		services.AddDashboardSources(typeof(DependencyInjection).Assembly);
 
 		// Plan 06 registers its fmg-backed IFileTypePolicySource before/after; the default refuses everything.
 		// Scoped: the File Manager source reads the database. Files:Root is validated when it is resolved.

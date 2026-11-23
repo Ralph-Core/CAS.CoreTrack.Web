@@ -1,0 +1,56 @@
+namespace CAS.CoreTrack.Application.Features.Dashboard;
+
+/// <summary>GET /api/dashboard/home: everything the Portal Home shows.</summary>
+public sealed record HomeDto
+{
+	/// <summary>The caller's first name from the employee directory; empty for a non-employee login.</summary>
+	public string FirstName { get; init; } = string.Empty;
+
+	/// <summary>Documents waiting for the caller's signature: the sum of the registered modules' counts (0 when none is registered).</summary>
+	public int AwaitingTotal { get; init; }
+
+	/// <summary>Summary tiles (provisional, open question (j)).</summary>
+	public IReadOnlyList<HomeTileDto> Tiles { get; init; } = [];
+
+	/// <summary>The seven module rows, prototype order.</summary>
+	public IReadOnlyList<HomeModuleDto> Modules { get; init; } = [];
+
+	/// <summary>BR-ACC-008: at most 8 items, newest first.</summary>
+	public IReadOnlyList<RecentActivityDto> Recent { get; init; } = [];
+}
+
+/// <summary>One summary tile. Value null = no module feeds it yet (the client shows "—").</summary>
+public sealed record HomeTileDto
+{
+	public string Label { get; init; } = string.Empty;
+	public int? Value { get; init; }
+}
+
+/// <summary>
+/// One module row. AwaitingCount null = the module has no source registered yet (not built): the
+/// client shows "—" and no link. 0 means nothing is waiting.
+/// </summary>
+public sealed record HomeModuleDto
+{
+	public string Key { get; init; } = string.Empty;
+	public string Title { get; init; } = string.Empty;
+	public int? AwaitingCount { get; init; }
+	public string Route { get; init; } = string.Empty;
+}
+
+/// <summary>One Recent activity item.</summary>
+public sealed record RecentActivityDto
+{
+	/// <summary>The module key (<see cref="DashboardModuleKeys"/>), matching <see cref="HomeModuleDto.Key"/>.</summary>
+	public string Module { get; init; } = string.Empty;
+
+	/// <summary>The module's display title, so the client needs no lookup.</summary>
+	public string ModuleTitle { get; init; } = string.Empty;
+
+	public int RecordId { get; init; }
+	public string SubjectName { get; init; } = string.Empty;
+	public string Action { get; init; } = string.Empty;
+
+	/// <summary>Manila time (ADR 0009).</summary>
+	public DateTime At { get; init; }
+}
