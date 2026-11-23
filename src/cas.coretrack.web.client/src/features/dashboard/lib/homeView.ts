@@ -1,5 +1,5 @@
 import { ACCESS_TYPE_CODES } from "@shared/coretrack/lib/accessTypes";
-import type { HomeModuleDto, HomeTileDto, RecentActivityDto } from "@features/dashboard/types";
+import { HOME_TILE_KEYS, type HomeModuleDto, type HomeTileDto, type RecentActivityDto } from "@features/dashboard/types";
 
 /**
  * Agent view: the effective codes (narrowed by an Admin preview) are exactly AGENT.
@@ -86,8 +86,8 @@ export type TileTone = "default" | "warning" | "success" | "danger";
 /** The figure's colour (provisional; Ralph may restyle). A tile with no figure yet stays default. */
 export function tileTone(tile: HomeTileDto): TileTone {
   if (tile.value === null) return "default";
-  if (tile.key === "open-pips") return tile.value > 0 ? "warning" : "default";
-  if (tile.key === "policy-acknowledgement") {
+  if (tile.key === HOME_TILE_KEYS.openPips) return tile.value > 0 ? "warning" : "default";
+  if (tile.key === HOME_TILE_KEYS.policyAcknowledgement) {
     if (tile.value >= 80) return "success";
     return tile.value >= 50 ? "warning" : "danger";
   }
@@ -100,7 +100,14 @@ export function tileValueLabel(tile: HomeTileDto): string {
   return tile.unit === "percent" ? `${tile.value}%` : String(tile.value);
 }
 
-/** One Recent activity line: "Carlo Mendoza acknowledged Coaching #39". */
+/**
+ * One Recent activity line. The subject's own act: "Carlo Mendoza acknowledged Coaching #39".
+ * Someone else's act names them first: "Maria Santos created Performance Evaluation #21 for
+ * Dana Lim" (open question (n)).
+ */
 export function activitySentence(item: RecentActivityDto): string {
-  return `${item.subjectName} ${item.action.toLowerCase()} ${item.moduleTitle} #${item.recordId}`;
+  const what = `${item.action.toLowerCase()} ${item.moduleTitle} #${item.recordId}`;
+  const actor = item.actorName?.trim();
+  if (!actor || actor === item.subjectName) return `${item.subjectName} ${what}`;
+  return `${actor} ${what} for ${item.subjectName}`;
 }

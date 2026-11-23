@@ -3,6 +3,14 @@
 /** DashboardTileKeys on the server. */
 export type HomeTileKey = "awaiting" | "open-pips" | "violations-30-days" | "policy-acknowledgement";
 
+/** The tile keys as typed constants, so a misspelt key fails the build. */
+export const HOME_TILE_KEYS = {
+  awaiting: "awaiting",
+  openPips: "open-pips",
+  violations30Days: "violations-30-days",
+  policyAcknowledgement: "policy-acknowledgement",
+} as const satisfies Record<string, HomeTileKey>;
+
 /** DashboardTileUnits on the server: `percent` values are 0-100. */
 export type HomeTileUnit = "count" | "percent";
 
@@ -35,7 +43,10 @@ export interface RecentActivityDto {
   moduleTitle: string;
   recordId: number;
   subjectName: string;
+  /** A past-tense verb, lower-cased into the sentence: "created", "signed", "acknowledged", "submitted". */
   action: string;
+  /** Who performed the action; null when the subject did it or the actor is unknown (open question (n)). */
+  actorName: string | null;
   /** Manila wall-clock time without an offset (ADR 0009). */
   at: string;
 }

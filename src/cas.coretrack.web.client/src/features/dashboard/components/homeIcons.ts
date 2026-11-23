@@ -11,17 +11,23 @@ import {
   IconSignature,
   IconTrendingUp,
 } from "@tabler/icons-react";
-import type { RecentActivityDto } from "@features/dashboard/types";
+import { HOME_TILE_KEYS, type HomeTileKey, type RecentActivityDto } from "@features/dashboard/types";
 
 type Icon = ComponentType<{ className?: string }>;
 
-/** Summary tile icons by tile key (top-right of each tile). */
-export const TILE_ICONS: Readonly<Record<string, Icon>> = {
-  awaiting: IconSignature,
-  "open-pips": IconChartArrowsVertical,
-  "violations-30-days": IconAlertOctagon,
-  "policy-acknowledgement": IconScale,
-};
+/** One icon per HomeTileKey: a misspelt, missing or extra key fails the build. */
+const TILE_ICONS_BY_KEY = {
+  [HOME_TILE_KEYS.awaiting]: IconSignature,
+  [HOME_TILE_KEYS.openPips]: IconChartArrowsVertical,
+  [HOME_TILE_KEYS.violations30Days]: IconAlertOctagon,
+  [HOME_TILE_KEYS.policyAcknowledgement]: IconScale,
+} satisfies Record<HomeTileKey, Icon>;
+
+/**
+ * Summary tile icons by tile key (top-right of each tile). Indexed by string because
+ * HomeTileDto.key is a string (a newer server's unknown key renders without an icon).
+ */
+export const TILE_ICONS: Readonly<Partial<Record<string, Icon>>> = TILE_ICONS_BY_KEY;
 
 /** Module row icons by module key (DashboardModuleKeys); unknown keys fall back to DEFAULT_MODULE_ICON. */
 export const MODULE_ICONS: Readonly<Record<string, Icon>> = {

@@ -55,7 +55,9 @@ export const handlers = [
     return HttpResponse.json(ok(flatten(mockMenusFor(honouredPreview(request) ?? "ADMIN"))));
   }),
 
-  http.get("/api/dashboard/home", () => HttpResponse.json(ok(mockHome))),
+  // BR-ACC-009, as the server: Preview as Agent gets no tiles and no Recent activity; HR keeps both.
+  http.get("/api/dashboard/home", ({ request }) =>
+    HttpResponse.json(ok(honouredPreview(request) === "AGENT" ? { ...mockHome, tiles: [], recent: [] } : mockHome))),
 
   ...savedSignatureHandlers,
 ];

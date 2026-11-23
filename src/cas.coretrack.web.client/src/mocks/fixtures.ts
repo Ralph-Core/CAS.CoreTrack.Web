@@ -1,5 +1,6 @@
 import { decodeToken } from "@shared/lib/jwt";
 import type { PreviewCode } from "@shared/coretrack/lib/preview";
+import type { HomeDto } from "@features/dashboard/types";
 
 /** A JWT-shaped token: base64url header.payload.signature. The signature is not
  *  verified anywhere in the client — only the server checks it — so a fixed
@@ -180,7 +181,7 @@ export function mockMenusFor(accessType: "ADMIN" | PreviewCode): MockMenu[] {
  * its order. Recent times are fixed Manila wall-clock values, so they read as days ago or as a
  * date; relativeTime is checked with a fixed `now` instead.
  */
-export const mockHome = {
+export const mockHome: HomeDto = {
   firstName: "Ralph Gerard",
   awaitingTotal: 5,
   tiles: [
@@ -204,16 +205,27 @@ export const mockHome = {
     { key: "evr", title: "Attendance EVR", recordsTitle: "Attendance EVR Records", awaitingCount: null, route: "/trainee-attendance/my-evrs" },
     { key: "policy", title: "Policy Documents", recordsTitle: "Policy Documents", awaitingCount: null, route: "/policies/my-records" },
   ],
+  // Signing acts are the subject's own (actorName null); "submitted" and "created" are a
+  // supervisor's, so the line names them: "Maria Santos created Performance Evaluation #21 for Dana Lim".
   recent: [
-    { module: "coaching", moduleTitle: "Coaching", recordId: 39, subjectName: "Carlo Mendoza", action: "Acknowledged", at: "2026-11-23T17:50:00" },
-    { module: "scorecard", moduleTitle: "Scorecard", recordId: 12, subjectName: "Ana Reyes", action: "Signed", at: "2026-11-23T15:15:00" },
-    { module: "pip", moduleTitle: "PIP", recordId: 7, subjectName: "Ben Cruz", action: "Submitted", at: "2026-11-22T16:40:00" },
+    {
+      module: "coaching",
+      moduleTitle: "Coaching",
+      recordId: 39,
+      subjectName: "Carlo Mendoza",
+      action: "acknowledged",
+      actorName: null,
+      at: "2026-11-23T17:50:00",
+    },
+    { module: "scorecard", moduleTitle: "Scorecard", recordId: 12, subjectName: "Ana Reyes", action: "signed", actorName: null, at: "2026-11-23T15:15:00" },
+    { module: "pip", moduleTitle: "PIP", recordId: 7, subjectName: "Ben Cruz", action: "submitted", actorName: "Jose Ramos", at: "2026-11-22T16:40:00" },
     {
       module: "performance-evaluation",
       moduleTitle: "Performance Evaluation",
       recordId: 21,
       subjectName: "Dana Lim",
-      action: "Created",
+      action: "created",
+      actorName: "Maria Santos",
       at: "2026-11-10T13:05:00",
     },
   ],
