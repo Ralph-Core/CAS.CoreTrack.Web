@@ -15,9 +15,11 @@ function encodeSegment(value: object): string {
  *
  * `readonly` carries `systemsettings.view` only, so a mocked run hides every create/edit/delete
  * control on the System Configuration page (`<Can>`) while the page itself still renders.
+ * It also lacks `global.view`, so Home shows its no-permission empty state (another denial branch).
  */
 export const MOCK_ROLE_PERMISSIONS = {
   full: [
+    "global.view",
     "systemsettings.view", "systemsettings.create", "systemsettings.edit", "systemsettings.delete",
     "savedsignature.view", "savedsignature.create", "savedsignature.delete",
   ],
@@ -82,19 +84,19 @@ export const mockUser = {
 
 /**
  * What verify_token answers while the full-role fixture Admin previews a role. As on the
- * server, the previewed type's permissions are intersected with the Admin's own; none of
- * the fixture Admin's (systemsettings) is granted to Agent or HR, so both
- * previews carry none.
+ * server, the previewed type's permissions are intersected with the Admin's own; Agent and
+ * HR are both granted `global.view` and the fixture Admin holds it, so both previews keep
+ * it (and nothing else: the systemsettings grants are not theirs).
  */
 export const mockPreviewUser: Record<
   PreviewCode,
   { accessTypes: string[]; accessType: string; permissions: string[]; preview: PreviewCode }
 > = {
-  AGENT: { accessTypes: ["AGENT"], accessType: "Agent", permissions: [], preview: "AGENT" },
+  AGENT: { accessTypes: ["AGENT"], accessType: "Agent", permissions: ["global.view"], preview: "AGENT" },
   HR_PERSONNEL: {
     accessTypes: ["HR_PERSONNEL"],
     accessType: "HR Personnel",
-    permissions: [],
+    permissions: ["global.view"],
     preview: "HR_PERSONNEL",
   },
 };
