@@ -173,33 +173,48 @@ export function mockMenusFor(accessType: "ADMIN" | PreviewCode): MockMenu[] {
   }
   return [...byId.values()].filter((menu) => menu.parentId === null || !byId.has(menu.parentId));
 }
-
-
-
 /**
- * GET /api/dashboard/home: one built module (Scorecard), the rest not built yet. Keys, titles and
- * routes are DashboardModuleCatalog's, in its order; tile labels and values follow HomeService
- * (awaiting total, modules with a count above 0, recent items listed).
+ * GET /api/dashboard/home as the prototype screenshot shows it to a Team Lead and above: the four
+ * tiles with their screenshot figures, four modules with documents waiting (total 5), the rest
+ * not built yet. Keys, titles, row titles and My records routes are DashboardModuleCatalog's, in
+ * its order. Recent times are fixed Manila wall-clock values, so they read as days ago or as a
+ * date; relativeTime is checked with a fixed `now` instead.
  */
 export const mockHome = {
-  firstName: "Ralph",
-  awaitingTotal: 3,
+  firstName: "Ralph Gerard",
+  awaitingTotal: 5,
   tiles: [
-    { label: "Awaiting your signature", value: 3 },
-    { label: "Modules with items waiting", value: 1 },
-    { label: "Recent updates", value: 2 },
+    { key: "awaiting", label: "Awaiting your signature", value: 5, unit: "count", hint: "Across 4 modules" },
+    { key: "open-pips", label: "Open PIPs", value: 2, unit: "count", hint: "1 waiting on employee signature" },
+    { key: "violations-30-days", label: "Violations, 30 days", value: 2, unit: "count", hint: "HCV · Support" },
+    { key: "policy-acknowledgement", label: "Policy acknowledgement", value: 85, unit: "percent", hint: "105 of 124 signatures" },
   ],
   modules: [
-    { key: "scorecard", title: "Scorecard", awaitingCount: 3, route: "/scorecards" },
-    { key: "performance-evaluation", title: "Performance Evaluation", awaitingCount: null, route: "/performance-evaluations" },
-    { key: "coaching", title: "Coaching", awaitingCount: null, route: "/coaching" },
-    { key: "pip", title: "PIP", awaitingCount: null, route: "/pips" },
-    { key: "ovr", title: "Violation", awaitingCount: null, route: "/violation-reports" },
-    { key: "evr", title: "Attendance EVR", awaitingCount: null, route: "/trainee-attendance/my-evrs" },
-    { key: "policy", title: "Policy Documents", awaitingCount: null, route: "/policies" },
+    { key: "scorecard", title: "Scorecard", recordsTitle: "Scorecard Records", awaitingCount: 1, route: "/scorecards/my-records" },
+    {
+      key: "performance-evaluation",
+      title: "Performance Evaluation",
+      recordsTitle: "Performance Evaluation Records",
+      awaitingCount: 2,
+      route: "/performance-evaluations/my-records",
+    },
+    { key: "coaching", title: "Coaching", recordsTitle: "Coaching Records", awaitingCount: 1, route: "/coaching/my-records" },
+    { key: "pip", title: "PIP", recordsTitle: "PIP Records", awaitingCount: 1, route: "/pips/my-records" },
+    { key: "ovr", title: "Violation", recordsTitle: "Violation Records", awaitingCount: null, route: "/violation-reports/my-records" },
+    { key: "evr", title: "Attendance EVR", recordsTitle: "Attendance EVR Records", awaitingCount: null, route: "/trainee-attendance/my-evrs" },
+    { key: "policy", title: "Policy Documents", recordsTitle: "Policy Documents", awaitingCount: null, route: "/policies/my-records" },
   ],
   recent: [
-    { module: "scorecard", moduleTitle: "Scorecard", recordId: 12, subjectName: "Ana Reyes", action: "Signed", at: "2026-11-20T09:15:00" },
-    { module: "scorecard", moduleTitle: "Scorecard", recordId: 11, subjectName: "Ben Cruz", action: "Submitted", at: "2026-11-19T16:40:00" },
+    { module: "coaching", moduleTitle: "Coaching", recordId: 39, subjectName: "Carlo Mendoza", action: "Acknowledged", at: "2026-11-23T17:50:00" },
+    { module: "scorecard", moduleTitle: "Scorecard", recordId: 12, subjectName: "Ana Reyes", action: "Signed", at: "2026-11-23T15:15:00" },
+    { module: "pip", moduleTitle: "PIP", recordId: 7, subjectName: "Ben Cruz", action: "Submitted", at: "2026-11-22T16:40:00" },
+    {
+      module: "performance-evaluation",
+      moduleTitle: "Performance Evaluation",
+      recordId: 21,
+      subjectName: "Dana Lim",
+      action: "Created",
+      at: "2026-11-10T13:05:00",
+    },
   ],
 };

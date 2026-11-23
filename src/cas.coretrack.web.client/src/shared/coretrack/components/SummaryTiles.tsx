@@ -3,6 +3,16 @@ import { Skeleton } from "@shared/components/ui/skeleton";
 import { cn } from "@shared/lib/cn";
 import { SELECTED_CLASS } from "@shared/coretrack/lib/pill";
 
+export type SummaryTileTone = "default" | "warning" | "success" | "danger";
+
+/** Figure colours per tone; the amber and green match the status badges in coretrack/lib/status.ts. */
+const TONE_CLASS: Record<SummaryTileTone, string> = {
+  default: "",
+  warning: "text-amber-700 dark:text-amber-400",
+  success: "text-emerald-700 dark:text-emerald-400",
+  danger: "text-destructive",
+};
+
 export interface SummaryTile {
   key: string;
   label: string;
@@ -13,6 +23,8 @@ export interface SummaryTile {
   icon?: ComponentType<{ className?: string }>;
   /** Red figure for the single most important metric on the page. Use on one tile at most. */
   accent?: boolean;
+  /** Colours the figure by meaning (amber, green, red). Default: foreground. `accent` wins over it. */
+  tone?: SummaryTileTone;
   /** Makes the tile a button, e.g. a status filter. */
   onSelect?: () => void;
   /** With `onSelect`: the tile is the active filter (pill selection style). */
@@ -41,7 +53,7 @@ export function SummaryTiles({
         {Array.from({ length: placeholderCount }, (_, i) => (
           <div key={i} className="space-y-2 rounded-xl bg-card p-4 ring-1 ring-foreground/10">
             <Skeleton className="h-3 w-24" />
-            <Skeleton className="h-7 w-12" />
+            <Skeleton className="h-9 w-12" />
           </div>
         ))}
       </div>
@@ -85,14 +97,20 @@ function TileBody({ tile }: { tile: SummaryTile }) {
   const Icon = tile.icon;
   return (
     <>
-      <span className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
-        <span className="truncate">{tile.label}</span>
-        {Icon ? <Icon aria-hidden className={cn("size-4 shrink-0", tile.accent && "text-primary")} /> : null}
+      <span className="flex items-start justify-between gap-2 text-xs font-medium tracking-wider text-muted-foreground uppercase">
+        <span className="min-w-0 leading-snug break-words">{tile.label}</span>
+        {Icon ? <Icon aria-hidden className={cn("size-5 shrink-0", tile.accent && "text-primary")} /> : null}
       </span>
-      <span className={cn("text-2xl font-semibold tabular-nums", tile.accent && "text-primary")}>
+      <span
+        className={cn(
+          "mt-1 text-3xl font-semibold tabular-nums",
+          TONE_CLASS[tile.tone ?? "default"],
+          tile.accent && "text-primary",
+        )}
+      >
         {tile.value === null || tile.value === undefined ? "—" : tile.value}
       </span>
-      {tile.hint ? <span className="text-xs text-muted-foreground">{tile.hint}</span> : null}
+      {tile.hint ? <span className="text-sm text-muted-foreground">{tile.hint}</span> : null}
     </>
   );
 }
