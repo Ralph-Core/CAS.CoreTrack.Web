@@ -176,24 +176,27 @@ export function mockMenusFor(accessType: "ADMIN" | PreviewCode): MockMenu[] {
 
 
 
-/** GET /api/dashboard/home: one built module (count + link), the rest not built yet. */
+/**
+ * GET /api/dashboard/home: one built module (Scorecard), the rest not built yet. Keys, titles and
+ * routes are DashboardModuleCatalog's, in its order; tile labels and values follow HomeService
+ * (awaiting total, modules with a count above 0, recent items listed).
+ */
 export const mockHome = {
   firstName: "Ralph",
   awaitingTotal: 3,
   tiles: [
     { label: "Awaiting your signature", value: 3 },
-    { label: "Open coaching", value: null },
-    { label: "Active PIPs", value: null },
-    { label: "Policies to read", value: null },
+    { label: "Modules with items waiting", value: 1 },
+    { label: "Recent updates", value: 2 },
   ],
   modules: [
-    { key: "scorecard", title: "Scorecard", awaitingCount: 3, route: "/scorecard/my-records" },
-    { key: "performance-evaluation", title: "Performance Evaluation", awaitingCount: null, route: "/performance-evaluation/my-records" },
-    { key: "coaching", title: "Coaching", awaitingCount: null, route: "/coaching/my-records" },
-    { key: "pip", title: "PIP", awaitingCount: null, route: "/pip/my-records" },
-    { key: "violation", title: "Violation", awaitingCount: null, route: "/violation/my-records" },
-    { key: "attendance-evr", title: "Attendance EVR", awaitingCount: null, route: "/attendance-evr/my-records" },
-    { key: "policy-documents", title: "Policy Documents", awaitingCount: null, route: "/policy-documents/my-records" },
+    { key: "scorecard", title: "Scorecard", awaitingCount: 3, route: "/scorecards" },
+    { key: "performance-evaluation", title: "Performance Evaluation", awaitingCount: null, route: "/performance-evaluations" },
+    { key: "coaching", title: "Coaching", awaitingCount: null, route: "/coaching" },
+    { key: "pip", title: "PIP", awaitingCount: null, route: "/pips" },
+    { key: "ovr", title: "Violation", awaitingCount: null, route: "/violation-reports" },
+    { key: "evr", title: "Attendance EVR", awaitingCount: null, route: "/trainee-attendance/my-evrs" },
+    { key: "policy", title: "Policy Documents", awaitingCount: null, route: "/policies" },
   ],
   recent: [
     { module: "scorecard", moduleTitle: "Scorecard", recordId: 12, subjectName: "Ana Reyes", action: "Signed", at: "2026-11-20T09:15:00" },

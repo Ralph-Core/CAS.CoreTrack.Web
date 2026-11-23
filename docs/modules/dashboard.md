@@ -69,3 +69,10 @@ Record scope: ADR 0006.
 
 - A module not built yet is "—", never 0; 0 would claim nothing is waiting.
 - The awaiting count is about the caller only, so it can differ from what a supervisor sees in the module's list.
+- The client refetches Home every time the page mounts (`refetchOnMount: "always"`), so a count is
+  fresh after signing in a module and coming back. A module's sign mutation may also invalidate
+  `dashboardQueries.keys.all` so an already-mounted Home updates.
+- A row links only when its module is built and its route is one of the caller's menu paths (from
+  the menu tree the sidebar already loads); otherwise the count is shown without a link. HR's menus,
+  for example, grant only `/performance-evaluations`.
+- While no module is built (every row "—"), the greeting says no count, not "Nothing is waiting".
