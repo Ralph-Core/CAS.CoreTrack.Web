@@ -72,8 +72,8 @@ Design §3. Branch `ct/06-policies-file-manager`. Permissions: `policy.view/crea
   a staging table. Ralph runs both.
 - [ ] **My records menu row:** add a `My Records` row for `/policies/my-records` (Policy
   Documents only, not File Manager) to `references/database/Sql/App_Menus_And_Grants.sql` (the
-  fresh-build `#Menus` table and the align script), granted to every access type that can have a
-  document assigned. See `docs/ADDING-A-MODULE.md`, "My records page".
+  fresh-build `#Menus` table and the align script), granted to all 8 access types, including HR (BR-ACC-002; HR-only edge: open question (d)).
+  See `docs/ADDING-A-MODULE.md`, "My records page".
 - [ ] Commit `feat(pol,fmg): map schemas and write migration scripts`.
 
 ### Task 3: Policy service (backend-engineer)

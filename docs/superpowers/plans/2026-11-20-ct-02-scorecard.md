@@ -75,7 +75,7 @@ generate skeletons.
   note it in the hand-off; Plan 11 checks it.
 - [ ] **My records menu row:** add a `My Records` row for `/scorecards/my-records` to
   `references/database/Sql/App_Menus_And_Grants.sql` (the fresh-build `#Menus` table and the
-  align script), granted to every access type that can be a subject of scorecards. See
+  align script), granted to all 8 access types, including HR (BR-ACC-002; HR-only edge: open question (d)). See
   `docs/ADDING-A-MODULE.md`, "My records page".
 - [ ] Commit `feat(scr): map the scorecard schema`.
 

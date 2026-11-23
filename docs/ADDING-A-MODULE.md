@@ -240,8 +240,7 @@ agree (open question (k)). Each module builds one:
    module's `GET /mine`, which also goes through `IRecordScope` like every record service. The page
    lists every status; the row's count is Pending unsigned records only (BR-ACC-007).
 3. **Menu row:** a `My Records` row for the route in `references/database/Sql/App_Menus_And_Grants.sql`
-   (the fresh-build `#Menus` table and the align script), granted to every access type that can be a
-   subject of that module's records. Home links a row only when its route is among the caller's menu
+   (the fresh-build `#Menus` table and the align script), granted to all 8 access types, including HR (BR-ACC-002; HR-only edge: open question (d)). Home links a row only when its route is among the caller's menu
    paths (Plan 01 A4), so without this row the count shows without a link.
 4. **Client:** page of 100 lines or fewer, logic in a pure `.ts`, under the module's own permission guard.
 

@@ -130,8 +130,8 @@ Record scope: ADR 0006.
   fresh after signing in a module and coming back. A module's sign mutation may also invalidate
   `dashboardQueries.keys.all` so an already-mounted Home updates.
 - A row links only when its module is built and its route is one of the caller's menu paths (from
-  the menu tree the sidebar already loads); otherwise the count is shown without a link. HR's menus,
-  for example, grant only `/performance-evaluations`.
+  the menu tree the sidebar already loads); otherwise the count is shown without a link. So a row's
+  link depends on the caller holding that module's My Records menu row, which each module plan seeds for all 8 access types (HR included).
 - While no module is built (every row "—"), the greeting says no count, not "Nothing is waiting".
 - Agent-only means every effective access-type code from `ICurrentUser.GetAccessTypeCodesAsync` is
   AGENT (an empty list counts, so it fails closed; an Admin "Preview as Agent" counts because the

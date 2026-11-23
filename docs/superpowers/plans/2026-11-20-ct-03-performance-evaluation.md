@@ -81,9 +81,8 @@ Each one is a data or policy flag, so a later answer needs no code change.
 - [ ] Confirm that `07_PerformanceEvaluation_Migration.sql` has run on the dev copy.
 - [ ] **My records menu row:** add a `My Records` row for `/performance-evaluations/my-records`
   to `references/database/Sql/App_Menus_And_Grants.sql` (the fresh-build `#Menus` table and the
-  align script), granted to every access type that can be a subject of evaluations (not to a
-  view-only HR login unless it can also be a subject). See `docs/ADDING-A-MODULE.md`,
-  "My records page".
+  align script), granted to all 8 access types, including HR (BR-ACC-002; HR-only edge: open question (d)).
+  See `docs/ADDING-A-MODULE.md`, "My records page".
 - [ ] Commit `feat(pev): map the evaluation schema and HR access table`.
 
 ### Task 3: Scoring rules (backend-engineer)
