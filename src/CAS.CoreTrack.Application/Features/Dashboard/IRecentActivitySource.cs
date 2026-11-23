@@ -13,7 +13,7 @@ public sealed record RecentActivityRow
 	/// <summary>What happened, e.g. "Created", "Signed".</summary>
 	public string Action { get; init; } = string.Empty;
 
-	/// <summary>Manila time (ADR 0009). Must be the same value the source orders by.</summary>
+	/// <summary>Manila time (ADR 0009). The source orders by this value, newest first.</summary>
 	public DateTime At { get; init; }
 }
 
@@ -50,10 +50,12 @@ public abstract class RecentActivitySource<T>(IRecordScope scope, IQueryExecutor
 	/// <summary>The mapped column holding the subject's HRIS EmployeeId.</summary>
 	protected abstract Expression<Func<T, int>> SubjectEmployeeId { get; }
 
-	/// <summary>When the activity happened; the rows are ordered by it, newest first.</summary>
-	protected abstract Expression<Func<T, DateTime>> At { get; }
-
-	/// <summary>Translatable projection to the row; its <see cref="RecentActivityRow.At"/> is the same value as <see cref="At"/>.</summary>
+	/// <summary>
+	/// Translatable member-init projection to the row, e.g.
+	/// <c>e =&gt; new RecentActivityRow { RecordId = e.ScorecardId, ..., At = e.UpdatedAt ?? e.CreatedAt }</c>.
+	/// Its <see cref="RecentActivityRow.At"/> is the ONLY timestamp: the rows are ordered by it,
+	/// so what is shown and what is sorted can never disagree.
+	/// </summary>
 	protected abstract Expression<Func<T, RecentActivityRow>> Project { get; }
 
 	public async Task<IReadOnlyList<RecentActivityRow>> GetRecentAsync(int take, CancellationToken ct = default)
@@ -62,7 +64,8 @@ public abstract class RecentActivitySource<T>(IRecordScope scope, IQueryExecutor
 			return [];
 
 		// BR-ACC-008: scope first (ADR 0006), then order and limit, so hidden rows take no slot.
+		// Ordering on the projected At stays in SQL: EF maps r.At back to the column it was set from.
 		var scoped = await scope.ApplyAsync(Query(), Policy, SubjectEmployeeId, ct);
-		return await executor.ToListAsync(scoped.OrderByDescending(At).Take(take).Select(Project), ct);
+		return await executor.ToListAsync(scoped.Select(Project).OrderByDescending(r => r.At).Take(take), ct);
 	}
 }

@@ -47,7 +47,6 @@ public class HomeServiceTests
 		protected override ScopePolicy Policy => ScopePolicies.EmployeeRecord;
 		protected override IQueryable<Row> Query() => rows.AsQueryable().Where(r => !r.IsDeleted);
 		protected override Expression<Func<Row, int>> SubjectEmployeeId => r => r.Subject;
-		protected override Expression<Func<Row, DateTime>> At => r => r.At;
 		protected override Expression<Func<Row, RecentActivityRow>> Project => r => new RecentActivityRow
 		{
 			RecordId = r.Id, SubjectName = "Employee " + r.Subject, Action = "Created", At = r.At
@@ -276,16 +275,19 @@ public class HomeServiceTests
 	[Fact]
 	public void Sources_are_discovered_by_assembly_scan_as_scoped_and_only_once()
 	{
-		var services = new ServiceCollection();
+		// The test assembly holds several sources (here, the relational tests, the key-check stubs).
+		var once = new ServiceCollection().AddDashboardSources(typeof(HomeServiceTests).Assembly);
+		var twice = new ServiceCollection()
+			.AddDashboardSources(typeof(HomeServiceTests).Assembly)
+			.AddDashboardSources(typeof(HomeServiceTests).Assembly);
 
-		services.AddDashboardSources(typeof(HomeServiceTests).Assembly);
-		services.AddDashboardSources(typeof(HomeServiceTests).Assembly);
-
-		var awaiting = services.Where(d => d.ServiceType == typeof(IAwaitingSignatureSource)).ToList();
-		var recent = services.Where(d => d.ServiceType == typeof(IRecentActivitySource)).ToList();
-		Assert.Equal([typeof(RowAwaitingSource)], awaiting.Select(d => d.ImplementationType));
-		Assert.Equal([typeof(RowRecentSource)], recent.Select(d => d.ImplementationType));
+		var awaiting = twice.Where(d => d.ServiceType == typeof(IAwaitingSignatureSource)).ToList();
+		var recent = twice.Where(d => d.ServiceType == typeof(IRecentActivitySource)).ToList();
+		Assert.Contains(typeof(RowAwaitingSource), awaiting.Select(d => d.ImplementationType));
+		Assert.Contains(typeof(RowRecentSource), recent.Select(d => d.ImplementationType));
+		Assert.DoesNotContain(awaiting.Concat(recent), d => d.ImplementationType!.IsAbstract || d.ImplementationType.ContainsGenericParameters);
 		Assert.All(awaiting.Concat(recent), d => Assert.Equal(ServiceLifetime.Scoped, d.Lifetime));
+		Assert.Equal(once.Count, twice.Count); // idempotent: a second scan adds nothing
 	}
 
 	[Fact]
