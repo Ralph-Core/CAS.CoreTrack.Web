@@ -242,8 +242,8 @@ repeated:
 - JWT validation is complete, with nothing left defaulted open.
 - `CurrentUser` fails closed on every claim shape.
 - No user-impersonation surface. Admin role previews (ADR 0007) only NARROW the Admin's own access
-  (effective types, permissions, menus, record scope) and never switch identity: `UserId`, audit
-  stamps and "own" checks stay the Admin's.
+  (effective types, permissions, menus, record scope) and never switch identity: `UserId`, the
+  EmployeeId, audit stamps and "own" checks stay the Admin's (ADR 0010).
 - Error responses leak nothing — the unhandled branch returns only a trace id.
 - Logging is not a secret sink.
 - No secrets committed.

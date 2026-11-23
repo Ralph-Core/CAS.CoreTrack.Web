@@ -3,7 +3,7 @@ using CAS.CoreTrack.Application.Common.Interfaces;
 
 namespace CAS.CoreTrack.Infrastructure.Identity;
 
-/// <summary>Scoped: every answer is memoised per argument for the life of the request.</summary>
+/// <summary>Scoped: every successful answer is memoised per argument for the life of the request.</summary>
 public sealed class EmployeeDirectory(IEmployeeDirectorySource source, ICurrentUser currentUser)
 	: IEmployeeDirectory
 {
@@ -27,9 +27,9 @@ public sealed class EmployeeDirectory(IEmployeeDirectorySource source, ICurrentU
 	}
 
 	public Task<int?> CurrentEmployeeIdAsync(CancellationToken ct = default) =>
-		_currentEmployee ??= currentUser.UserId is { } userId
+		_currentEmployee = Usable(_currentEmployee) ?? (currentUser.UserId is { } userId
 			? source.EmployeeIdForUserAsync(userId, ct)
-			: Task.FromResult<int?>(null);
+			: Task.FromResult<int?>(null));
 
 	public Task<IReadOnlySet<int>> TeamMemberIdsAsync(
 		int leadEmployeeId, bool includeSubTeams, CancellationToken ct = default) =>
@@ -37,7 +37,7 @@ public sealed class EmployeeDirectory(IEmployeeDirectorySource source, ICurrentU
 
 	private async Task<IReadOnlySet<int>> LoadTeamAsync(int lead, bool includeSubTeams, CancellationToken ct)
 	{
-		var roster = await (_roster ??= source.ActiveRosterAsync(ct));
+		var roster = await (_roster = Usable(_roster) ?? source.ActiveRosterAsync(ct));
 
 		// BR-ACC-001: effective lead = the employee's own TeamLeadId, else the team's default lead.
 		var ledBy = roster
@@ -61,7 +61,7 @@ public sealed class EmployeeDirectory(IEmployeeDirectorySource source, ICurrentU
 			(IReadOnlySet<int>)(await source.DepartmentEmployeeIdsAsync(departmentId, ct)).ToHashSet());
 
 	public Task<IReadOnlyDictionary<int, IReadOnlyList<string>>> SeniorStaffCodesAsync(CancellationToken ct = default) =>
-		_seniorCodes ??= LoadSeniorCodesAsync(ct);
+		_seniorCodes = Usable(_seniorCodes) ?? LoadSeniorCodesAsync(ct);
 
 	private async Task<IReadOnlyDictionary<int, IReadOnlyList<string>>> LoadSeniorCodesAsync(CancellationToken ct)
 	{
@@ -73,7 +73,15 @@ public sealed class EmployeeDirectory(IEmployeeDirectorySource source, ICurrentU
 	private static Task<T> Memo<TKey, T>(Dictionary<TKey, Task<T>> cache, TKey key, Func<Task<T>> load)
 		where TKey : notnull
 	{
-		if (!cache.TryGetValue(key, out var task)) cache[key] = task = load();
+		if (!cache.TryGetValue(key, out var task) || Usable(task) is null) cache[key] = task = load();
 		return task;
 	}
+
+	/// <summary>
+	/// A memoised lookup, or null when there is none or it failed or was cancelled. A failed lookup is
+	/// never reused: inside <c>UnitOfWork.ExecuteInTransactionAsync</c> the retry strategy re-runs the
+	/// whole block after a transient SQL error, and re-awaiting the same faulted task would fail every
+	/// retry instead of recovering.
+	/// </summary>
+	private static Task<T>? Usable<T>(Task<T>? task) => task is { IsFaulted: false, IsCanceled: false } ? task : null;
 }

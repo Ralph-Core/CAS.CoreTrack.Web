@@ -15,7 +15,8 @@ namespace CAS.CoreTrack.Application.Tests.Access;
 /// </summary>
 public sealed class SystemConfigurationRelationalTests : IDisposable
 {
-	private const int Caller = 900;
+	private const int Caller = 900;          // login id: the key of the caller's own grants
+	private const int CallerEmployee = 60;   // HRIS EmployeeId: what CreatedBy / UpdatedBy hold (ADR 0010)
 
 	private readonly AppSchemaDb _db = new();
 
@@ -25,6 +26,8 @@ public sealed class SystemConfigurationRelationalTests : IDisposable
 		_db.Type(7, "TEAM_LEAD", order: 7, name: "Team Lead");
 		_db.Type(8, "AGENT", order: 8, name: "Agent");
 		_db.Type(9, "RETIRED", order: 9, active: false, name: "Retired");
+		// Only HRIS employees change CoreTrack data (ADR 0010), so the caller is an employee login.
+		_db.EmployeeLogin(Caller, CallerEmployee);
 		// M2: System Configuration writes need a REAL Admin, so the caller holds ADMIN.
 		_db.Access(Caller, 1);
 	}
@@ -67,8 +70,6 @@ public sealed class SystemConfigurationRelationalTests : IDisposable
 	[Fact]
 	public async Task M2_AdminCannotGrantThemselvesAnything()
 	{
-		_db.EmployeeLogin(Caller, 60);
-
 		await using var request = _db.Request(Caller, "POST");
 		var act = () => Service<IUserAccessService>(request).CreateAsync(new CreateUserAccessRequest(Caller, 7));
 
@@ -116,6 +117,24 @@ public sealed class SystemConfigurationRelationalTests : IDisposable
 		Assert.False(await Service<ICurrentUser>(teamLead).IsRealAdminAsync());
 	}
 
+	[Fact]
+	public async Task ADR0010_AClientLoginWithAnAdminGrant_CannotWrite_EvenWhenItsReferenceIdIsAnEmployeeId()
+	{
+		// A client login (user_type 2) whose client_informations id happens to equal an HRIS
+		// EmployeeId: it holds ADMIN, so the service lets it through, and the interceptor must refuse
+		// it before anything is written - it is not an HRIS employee.
+		const int client = 950;
+		_db.ClientLogin(client, referenceId: CallerEmployee);
+		_db.Access(client, 1);
+
+		await using var request = _db.Request(client, "POST");
+		await Assert.ThrowsAsync<ForbiddenException>(() => Service<ISystemMenuService>(request).CreateAsync(
+			new CreateSystemMenuRequest("Coaching", "/coaching", "icon", null, false, false, 3, [7])));
+
+		Assert.Equal(0, _db.Scalar("SELECT COUNT(*) FROM app.SystemMenus WHERE MenuPath = '/coaching'"));
+		Assert.Equal(0, _db.Scalar("SELECT COUNT(*) FROM app.UserAccessTypeMenus"));
+	}
+
 	public void Dispose() => _db.Dispose();
 
 	private T Service<T>(AsyncServiceScope scope) where T : notnull => scope.ServiceProvider.GetRequiredService<T>();
@@ -132,8 +151,8 @@ public sealed class SystemConfigurationRelationalTests : IDisposable
 		Assert.Equal([1, 7], menu.UserAccessTypeIds);
 		Assert.Equal(["Admin", "Team Lead"], menu.AccessTypeNames);
 		Assert.True(menu.IsActive);
-		Assert.Equal(2, _db.Scalar($"SELECT COUNT(*) FROM app.UserAccessTypeMenus WHERE MenuId = {menu.Id} AND IsActive = 1 AND CreatedBy = {Caller} AND CreatedAt LIKE '2026-11-20 09:30:00%'"));
-		Assert.Equal(1, _db.Scalar($"SELECT COUNT(*) FROM app.SystemMenus WHERE MenuId = {menu.Id} AND CreatedBy = {Caller}"));
+		Assert.Equal(2, _db.Scalar($"SELECT COUNT(*) FROM app.UserAccessTypeMenus WHERE MenuId = {menu.Id} AND IsActive = 1 AND CreatedBy = {CallerEmployee} AND CreatedAt LIKE '2026-11-20 09:30:00%'"));
+		Assert.Equal(1, _db.Scalar($"SELECT COUNT(*) FROM app.SystemMenus WHERE MenuId = {menu.Id} AND CreatedBy = {CallerEmployee}"));
 	}
 
 	[Fact]
@@ -282,7 +301,7 @@ public sealed class SystemConfigurationRelationalTests : IDisposable
 		Assert.Equal("Admin", grant.AccessTypeName);
 		Assert.Equal("First50 Last50", grant.UserFullName);
 		Assert.Equal(AppSchemaDb.Now, grant.CreatedAt);
-		Assert.Equal(1, _db.Scalar($"SELECT COUNT(*) FROM app.UserAccess WHERE UserId = 50 AND UserAccessTypeId = 1 AND CreatedBy = {Caller}"));
+		Assert.Equal(1, _db.Scalar($"SELECT COUNT(*) FROM app.UserAccess WHERE UserId = 50 AND UserAccessTypeId = 1 AND CreatedBy = {CallerEmployee}"));
 	}
 
 	[Fact]

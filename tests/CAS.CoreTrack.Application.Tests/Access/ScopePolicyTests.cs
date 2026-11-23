@@ -22,7 +22,9 @@ public class ScopePolicyTests
 	// The senior subjects sit inside the caller's team AND department on purpose: every lead
 	// reaches them structurally, so only the BR-ACC-003 overlay decides whether they are visible.
 	private const int CallerUserId = 1001;
-	private const int OtherUserId = 9999;
+	// CreatedBy holds an HRIS EmployeeId (ADR 0010): "created by the caller" is the caller's EmployeeId
+	// (Self by default), and CallerUserId is the LOGIN id, which must never count as ownership.
+	private const int OtherEmployeeId = 9999;
 	private const int Self = 1, Team = 2, SubTeam = 3, Dept = 4, OtherDept = 5, Om = 6, Bpm = 7, Stl = 8;
 
 	private static readonly Dictionary<string, int> Subjects = new()
@@ -82,7 +84,7 @@ public class ScopePolicyTests
 
 	/// <summary>A record about <paramref name="subject"/>, created by the caller unless it is about the caller.</summary>
 	private static ScopedRecord RecordAbout(int subject, bool signed = false, int? createdBy = null) =>
-		new(subject, createdBy ?? (subject == Self ? OtherUserId : CallerUserId), 10, signed);
+		new(subject, createdBy ?? (subject == Self ? OtherEmployeeId : Self), 10, signed);
 
 	[Fact]
 	public async Task C1_BR_ACC_001_DepartmentLeadWithoutADepartment_ReachesNobodyByDepartment_ButKeepsSelf()
@@ -385,8 +387,8 @@ public class ScopePolicyTests
 	{
 		var scope = Make([DepartmentLead]).Scope;
 		await Assert.ThrowsAsync<NotFoundException>(() =>
-			scope.EnsureCanViewAsync(Policy, Ref, new ScopedRecord(OtherDept, CallerUserId, DepartmentId: 10, false)));
-		await scope.EnsureCanViewAsync(Policy, Ref, new ScopedRecord(Dept, CallerUserId, DepartmentId: 20, false));
+			scope.EnsureCanViewAsync(Policy, Ref, new ScopedRecord(OtherDept, Self, DepartmentId: 10, false)));
+		await scope.EnsureCanViewAsync(Policy, Ref, new ScopedRecord(Dept, Self, DepartmentId: 20, false));
 	}
 
 	// ---- BR-ACC-003 ranks ------------------------------------------------------------------------
@@ -495,7 +497,7 @@ public class ScopePolicyTests
 	public async Task BR_SIG_002_RecordCreatedBySomeoneElse_OnlyAdminOmBpmEditOrDelete(string type, char expected)
 	{
 		var scope = Make([type]).Scope;
-		var notOwn = RecordAbout(Team, createdBy: OtherUserId);
+		var notOwn = RecordAbout(Team, createdBy: OtherEmployeeId);
 		Assert.Equal(expected, await Outcome(() => scope.EnsureCanEditAsync(Policy, Ref, notOwn)));
 		Assert.Equal(expected, await Outcome(() => scope.EnsureCanDeleteAsync(Policy, Ref, notOwn)));
 	}
@@ -508,16 +510,35 @@ public class ScopePolicyTests
 			tl.EnsureCanEditAsync(Policy, Ref, RecordAbout(Team, signed: true)));
 		Assert.Contains("signed", signed.Message);
 		var notOwn = await Assert.ThrowsAsync<ConflictException>(() =>
-			tl.EnsureCanEditAsync(Policy, Ref, RecordAbout(Team, createdBy: OtherUserId)));
+			tl.EnsureCanEditAsync(Policy, Ref, RecordAbout(Team, createdBy: OtherEmployeeId)));
 		Assert.Contains("created", notOwn.Message);
+	}
+
+	[Fact]
+	public async Task ADR0010_Own_IsTheCallersEmployeeId_NeverTheirLoginId()
+	{
+		var tl = Make([TeamLead]).Scope;
+
+		// CreatedBy = the caller's EmployeeId: theirs.
+		await tl.EnsureCanEditAsync(Policy, Ref, RecordAbout(Team, createdBy: Self));
+		await tl.EnsureCanDeleteAsync(Policy, Ref, RecordAbout(Team, createdBy: Self));
+
+		// CreatedBy = the caller's LOGIN id: some other employee's record that happens to carry the
+		// same number. Not theirs.
+		var ex = await Assert.ThrowsAsync<ConflictException>(() =>
+			tl.EnsureCanEditAsync(Policy, Ref, RecordAbout(Team, createdBy: CallerUserId)));
+		Assert.Contains("created", ex.Message);
+		await Assert.ThrowsAsync<ConflictException>(() =>
+			tl.EnsureCanDeleteAsync(Policy, Ref, RecordAbout(Team, createdBy: CallerUserId)));
 	}
 
 	[Fact]
 	public async Task BR_SIG_002_ExtraEditors_AddAnEditor_ButNotPastTheLockOrTheScope()
 	{
-		var policy = Policy with { ExtraEditors = (_, caller) => caller.UserId == CallerUserId };
+		// The pattern a module copies (e.g. BR-PIP-005, the PIP's creator): compare EmployeeIds (ADR 0010).
+		var policy = Policy with { ExtraEditors = (_, caller) => caller.EmployeeId == Self };
 		var scope = Make([TeamLead]).Scope;
-		var notOwn = RecordAbout(Team, createdBy: OtherUserId);
+		var notOwn = RecordAbout(Team, createdBy: OtherEmployeeId);
 
 		await scope.EnsureCanEditAsync(policy, Ref, notOwn);
 		await Assert.ThrowsAsync<ConflictException>(() => scope.EnsureCanEditAsync(policy, Ref, notOwn with { IsSignedByEmployee = true }));

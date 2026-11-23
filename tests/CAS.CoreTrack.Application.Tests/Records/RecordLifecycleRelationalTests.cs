@@ -45,6 +45,9 @@ public sealed class RecordLifecycleRelationalTests : IDisposable
 		{
 			var user = Substitute.For<ICurrentUser>();
 			user.UserId.Returns(sp.GetRequiredService<Signer>().UserId);
+			// The audit interceptor stamps the signer's EmployeeId (ADR 0010).
+			user.GetEmployeeIdAsync(Arg.Any<CancellationToken>())
+				.Returns(_ => ValueTask.FromResult<int?>(sp.GetRequiredService<Signer>().EmployeeId));
 			return user;
 		});
 		services.AddScoped(sp =>

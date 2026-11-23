@@ -102,18 +102,24 @@ The record rules apply to every module's endpoints. The foundation itself expose
 
 <!-- The most valuable section over time. Add an entry whenever something surprises you. -->
 
-- **`CreatedBy` is the LOGIN id, not the employee id.** The audit interceptor stamps the login's
-  `user_id`, and "own" (edit or delete for DL, STL, TL) compares `CreatedBy` with `ICurrentUser.UserId`.
-  Old Ops Portal rows hold the creator's EMPLOYEE id, so the data migrations must convert it, or migrated
-  records will not count as "own".
+- **`CreatedBy` / `UpdatedBy` hold the HRIS EmployeeId, never the login id (ADR 0010).** The audit
+  interceptor stamps `ICurrentUser.GetEmployeeIdAsync()`, and "own" (edit or delete for DL, STL, TL)
+  compares `CreatedBy` with the caller's EmployeeId. `ICurrentUser.UserId` (the login) is only for
+  `app.UserAccess.UserId`, the key a grant is attached to. A signed-in login that is not an HRIS
+  employee gets 403 on any write. Old Ops Portal rows already hold the creator's EmployeeId, and for
+  every employee login the login id equals the EmployeeId (checked 2026-11-24), so migrated rows count
+  as "own" with no conversion.
+- **Save with `SaveChangesAsync`.** Resolving the EmployeeId queries the database, so the synchronous
+  `SaveChanges` throws when a signed-in user changes a row that has a "who" column.
 - **No creator reach yet.** A creator loses sight of a record once the subject leaves their reach. The
   old portal let a creator keep seeing it; Plan 05 (BR-PIP-005 creator check-ins) must add a hook to `ScopePolicy`.
 - **Some `app` unique constraints are not filtered on `IsActive`**, although ADR 0002 says uniqueness is
   active-scoped. Services work around it with a 409 on duplicates and by reactivating a deactivated row.
   The schema and align scripts still need a decision.
-- **Two tables are stamped by services, not the interceptor.** `EmployeeSavedSignature` (`CreatedAt`,
-  `DeletedAt`, via `IDateTimeProvider`) and `UserAccessTypeMenu` (`CreatedBy`, `CreatedAt`) lack the
-  auditable interface, so a new write path must stamp them itself.
+- **Two tables get their times from services, not the interceptor.** `EmployeeSavedSignature`
+  (`CreatedAt`, `DeletedAt`) and `UserAccessTypeMenu` (`CreatedAt`) lack the auditable interface, so a
+  new write path must set those times from `IDateTimeProvider` (EF always sends them, ADR 0009). Their
+  "who" column (`UserAccessTypeMenu.CreatedBy`) is stamped by the interceptor, like every other.
 - **SQL Server compatibility level must be 130 or higher** on `cas.coretrack`. EF Core 9 translates
   `Contains` over a list with `OPENJSON`, which older levels do not have. Confirm it before first run.
 - **Map `ISignature.IsDeleted` where the signature table has the column.** The interface has a default
@@ -138,12 +144,10 @@ The record rules apply to every module's endpoints. The foundation itself expose
   `app.vw_*` names; the deployed views are `app.*View` (table above). A mapping that names a view
   that does not exist builds and passes the unit tests, then fails at runtime with "Invalid object
   name". Map from `references/database/Current/`, not from the design scripts.
-- **`app.TraineeEmployeeView` still INNER JOINs Departments on the dev server.** An employee with no
-  department drops out of the directory (no self-reach, no Agent fallback) until
-  `Manual/app_views_align_1_TraineeEmployeeView.sql` is applied. The code already handles NULL
-  department columns.
-- **`OperationEmployeeView` was created in `dbo`;** it is being moved to `app`, which the code maps.
-  Nothing reads it yet.
+- **`app.TraineeEmployeeView` must LEFT JOIN Departments.** With an inner join an employee with no
+  department drops out of the directory (no self-reach, no Agent fallback, and no EmployeeId, so they
+  cannot write). Fixed on the dev server on 2026-11-24
+  (`Manual/app_views_align_1_TraineeEmployeeView.sql`); production needs the same script.
 - **`StaffingLogsView` reads `[system_hris]`, not `[core.hris]`.**
 - **`Files:Root` must be set** (absolute path, outside the web root) in the environment's appsettings
   before anything resolves `IFileStore`; the app throws a message naming the key otherwise. It is

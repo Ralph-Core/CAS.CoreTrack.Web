@@ -41,6 +41,12 @@ public sealed class CurrentUser(IHttpContextAccessor accessor, IServiceProvider 
 
 	public string? Email => accessor.HttpContext?.User.FindFirst("email")?.Value;
 
+	public bool IsAuthenticated => accessor.HttpContext?.User.Identity?.IsAuthenticated == true;
+
+	// The directory memoises the current employee for the request, so this is one query at most.
+	public async ValueTask<int?> GetEmployeeIdAsync(CancellationToken ct = default) =>
+		UserId is null ? null : await Directory.CurrentEmployeeIdAsync(ct);
+
 	public async ValueTask<IReadOnlyCollection<string>> GetAccessTypeCodesAsync(CancellationToken ct = default) =>
 		(await AccessAsync(ct)).Effective;
 

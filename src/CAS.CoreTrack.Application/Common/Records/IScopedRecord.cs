@@ -11,8 +11,9 @@ public interface IScopedRecord
 	int SubjectEmployeeId { get; }
 
 	/// <summary>
-	/// The login (user) id that created the record, as <c>AuditableEntityInterceptor</c> stamps it.
-	/// "Own" for DL/STL/TL edit and delete means <c>CreatedBy == ICurrentUser.UserId</c> (BR-SIG-002).
+	/// The HRIS EmployeeId of whoever created the record, as <c>AuditableEntityInterceptor</c> stamps
+	/// it (ADR 0010). "Own" for DL/STL/TL edit and delete means
+	/// <c>CreatedBy == ICurrentUser.GetEmployeeIdAsync()</c> (BR-SIG-002).
 	/// </summary>
 	int? CreatedBy { get; }
 

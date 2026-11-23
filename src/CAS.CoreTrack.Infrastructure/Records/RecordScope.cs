@@ -159,7 +159,8 @@ public sealed class RecordScope(ICurrentUser currentUser, IEmployeeDirectory dir
 
 	// ---- Caller and per-policy context -----------------------------------------------------
 
-	private sealed record Caller(int? UserId, int? EmployeeId, IReadOnlyList<string> Codes);
+	// No login id: scope and "own" work only with the HRIS EmployeeId (ADR 0010).
+	private sealed record Caller(int? EmployeeId, IReadOnlyList<string> Codes);
 
 	private Task<Caller> CallerAsync(CancellationToken ct) => _caller ??= LoadCallerAsync(ct);
 
@@ -168,7 +169,7 @@ public sealed class RecordScope(ICurrentUser currentUser, IEmployeeDirectory dir
 		// The caller's types come ONLY from ICurrentUser (it narrows them for Admin previews).
 		var codes = await currentUser.GetAccessTypeCodesAsync(ct);
 		var employeeId = await directory.CurrentEmployeeIdAsync(ct);
-		return new Caller(currentUser.UserId, employeeId, codes.Distinct(StringComparer.OrdinalIgnoreCase).ToList());
+		return new Caller(employeeId, codes.Distinct(StringComparer.OrdinalIgnoreCase).ToList());
 	}
 
 	private async Task<Context> ContextAsync(ScopePolicy policy, CancellationToken ct)
@@ -208,7 +209,7 @@ public sealed class RecordScope(ICurrentUser currentUser, IEmployeeDirectory dir
 		IReadOnlySet<int> department,
 		IReadOnlyDictionary<int, IReadOnlyList<string>> seniorCodes)
 	{
-		public RecordCaller RecordCaller { get; } = new(caller.UserId, caller.EmployeeId, caller.Codes);
+		public RecordCaller RecordCaller { get; } = new(caller.EmployeeId, caller.Codes);
 
 		public bool HasAllReach => caller.Codes.Any(code => policy.ReachOf(code) == RecordReach.All);
 
@@ -233,8 +234,11 @@ public sealed class RecordScope(ICurrentUser currentUser, IEmployeeDirectory dir
 
 		public bool IsSelf(int subject) => caller.EmployeeId == subject;
 
-		/// <summary>BR-SIG-002: "own" = created by this login (CreatedBy as the audit interceptor stamps it).</summary>
-		public bool IsOwn(IScopedRecord record) => record.CreatedBy is { } by && by == caller.UserId;
+		/// <summary>BR-SIG-002: "own" = created by this employee. CreatedBy holds the creator's HRIS
+		/// EmployeeId (ADR 0010), so it is compared with the caller's EmployeeId, never the login id.
+		/// A caller with no EmployeeId owns nothing.</summary>
+		public bool IsOwn(IScopedRecord record) =>
+			record.CreatedBy is { } by && caller.EmployeeId is { } me && by == me;
 
 		/// <summary>BR-ACC-002 self-reach, or any of the caller's types covering the subject.</summary>
 		public bool Visible(int subject) => IsSelf(subject) || caller.Codes.Any(code => TypeCovers(code, subject));

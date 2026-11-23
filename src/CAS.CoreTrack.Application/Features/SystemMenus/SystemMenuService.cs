@@ -246,14 +246,14 @@ public sealed class SystemMenuService(
 
 	/// <summary>
 	/// app.UserAccessTypeMenus has CreatedBy/CreatedAt but no UpdatedBy/UpdatedAt, so it is not
-	/// an IAuditableRecord and the interceptor does not see it (design D6): stamped here.
+	/// an IAuditableRecord: CreatedAt is stamped here (design D6, ADR 0009). CreatedBy is stamped by
+	/// the interceptor with the caller's EmployeeId, like every other "who" column (ADR 0010).
 	/// </summary>
 	private UserAccessTypeMenu NewGrant(int typeId, int menuId = 0) => new()
 	{
 		UserAccessTypeId = typeId,
 		MenuId = menuId,
 		IsActive = true,
-		CreatedBy = currentUser.UserId,
 		CreatedAt = clock.Now
 	};
 

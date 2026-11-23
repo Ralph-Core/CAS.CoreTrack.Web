@@ -25,11 +25,15 @@ public enum RecordReach
 	All
 }
 
-/// <summary>The caller as a policy's <see cref="ScopePolicy.ExtraEditors"/> sees them.</summary>
-/// <param name="UserId">Login id (<c>ICurrentUser.UserId</c>); compare with <see cref="IScopedRecord.CreatedBy"/>.</param>
+/// <summary>
+/// The caller as a policy's <see cref="ScopePolicy.ExtraEditors"/> sees them. Deliberately no login
+/// id: every record column that names a person (<see cref="IScopedRecord.CreatedBy"/>, a PIP's
+/// creator, a signer) holds an HRIS EmployeeId (ADR 0010), so the EmployeeId is the only id a
+/// policy can compare.
+/// </summary>
 /// <param name="EmployeeId">HRIS employee id, or null for a non-employee login.</param>
 /// <param name="AccessTypeCodes">The caller's effective codes (<c>ICurrentUser.GetAccessTypeCodesAsync</c>).</param>
-public sealed record RecordCaller(int? UserId, int? EmployeeId, IReadOnlyCollection<string> AccessTypeCodes);
+public sealed record RecordCaller(int? EmployeeId, IReadOnlyCollection<string> AccessTypeCodes);
 
 /// <summary>
 /// One module's record-level rules (ADR 0006), as data: access type codes, never names.

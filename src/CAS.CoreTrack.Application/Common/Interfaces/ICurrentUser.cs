@@ -4,8 +4,29 @@ namespace CAS.CoreTrack.Application.Common.Interfaces;
 
 public interface ICurrentUser
 {
+	/// <summary>
+	/// The LOGIN id from the token (<c>login_credentials.id</c>). Use it only where the column is a
+	/// login id by design: <c>app.UserAccess.UserId</c> (the key a grant is attached to). Every
+	/// "who did it" column and every "own record" check uses <see cref="GetEmployeeIdAsync"/>
+	/// (ADR 0010).
+	/// </summary>
 	int? UserId { get; }
 	string? Email { get; }
+
+	/// <summary>
+	/// True when the request carries an authenticated principal, whatever its claims. Tells
+	/// "nobody signed in" (a background job: no request, or an anonymous one) apart from "signed in
+	/// with no usable <c>user_id</c>", which must never be allowed to write (ADR 0010).
+	/// </summary>
+	bool IsAuthenticated { get; }
+
+	/// <summary>
+	/// The caller's HRIS EmployeeId: the actor stamped into every <c>CreatedBy</c> / <c>UpdatedBy</c>
+	/// and the id "own" (BR-SIG-002) compares (ADR 0010). Null when nobody is signed in, or when the
+	/// login is not an active employee login found in the employee directory - such a login can read
+	/// what its permissions allow but cannot change CoreTrack data. Resolved once per request.
+	/// </summary>
+	ValueTask<int?> GetEmployeeIdAsync(CancellationToken ct = default);
 
 	/// <summary>
 	/// The caller's effective access types as <c>AccessTypeCode</c>s (never display names; D1),
