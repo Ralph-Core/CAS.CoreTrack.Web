@@ -3,8 +3,8 @@
 ## Purpose
 
 The landing page at `/`. It greets the signed-in employee ("Hi, {first name}!") with the count of
-documents waiting for their signature, shows four summary tiles (Team Lead and above only,
-BR-ACC-009), one row per module with its "awaiting your signature" count linking to that module's
+documents waiting for their signature, shows four summary tiles (Team Lead and above and HR,
+BR-ACC-009, open question (l)), one row per module with its "awaiting your signature" count linking to that module's
 "My records" page, a Recent activity list, and a slot for the Announcements carousel
 (filled by the Announcements plan; empty until then). It owns no data: every number comes from the
 modules.
@@ -28,7 +28,7 @@ A module whose source is not registered yet shows "—" in its row (not 0) and t
 
 - BR-ACC-007: awaiting-signature count = records about the caller, Pending, no Employee signature; not scope-filtered (BR-ACC-002); a login with no employee id gets 0.
 - BR-ACC-008: Recent activity is at most 8 items across modules, scoped per module before ordering and limiting (ADR 0006).
-- BR-ACC-009: summary tiles are shown only to Team Lead and above (and HR); agent-only callers get none; every figure counts only in-scope records (ADR 0006); an unbuilt tile shows "—".
+- BR-ACC-009: summary tiles are shown only to Team Lead and above (and HR); agent-only callers get none; every figure except "Awaiting your signature" (which follows BR-ACC-007) counts only in-scope records (ADR 0006); an unbuilt tile shows "—". See open questions (l) (HR) and (m) (Policy acknowledgement).
 - Related: BR-ACC-002, BR-ACC-005, BR-SIG-001, BR-SIG-005.
 
 Decided 2026-11-24 (Ralph; open questions (j) and (k) in `docs/BUSINESS-RULES.md`). The technical sections below that mention the earlier provisional tiles and links are superseded by Plan 01b, see the technical update.
@@ -66,6 +66,8 @@ Decided 2026-11-24 (Ralph; open questions (j) and (k) in `docs/BUSINESS-RULES.md
 | Role / access type | Permission string | What it allows |
 |--------------------|-------------------|----------------|
 | Every access type | `global.view` | Reads Home data (granted in `App_Menus_And_Grants.sql`) |
+| TL, STL, DL, OM, BPM, Admin, and HR (open question (l)) | `global.view` | Also see the four summary tiles and Recent activity (BR-ACC-009) |
+| Agent-only (real agent or Admin "Preview as Agent") | `global.view` | No tiles and no Recent activity; the server withholds them, not just the client |
 
 ## Endpoints
 
