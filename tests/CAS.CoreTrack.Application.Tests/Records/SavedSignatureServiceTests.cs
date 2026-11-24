@@ -10,7 +10,7 @@ namespace CAS.CoreTrack.Application.Tests.Records;
 
 public class SavedSignatureServiceTests
 {
-	private const string Png = "data:image/png;base64,iVBORw0KGgo=";
+	private const string Png = Records.TestPngs.DataUrl;
 	private static readonly DateTime Now = new(2026, 11, 20, 9, 30, 0);
 
 	private sealed class ListExecutor : IQueryExecutor

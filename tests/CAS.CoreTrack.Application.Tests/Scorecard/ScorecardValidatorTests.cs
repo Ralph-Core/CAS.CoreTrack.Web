@@ -8,7 +8,7 @@ namespace CAS.CoreTrack.Application.Tests.Scorecard;
 /// <summary>BR-SCR-001 / BR-SCR-004 request validation: the old form's messages, one per missing item.</summary>
 public class ScorecardValidatorTests
 {
-	private const string Png = "data:image/png;base64,iVBORw0KGgo=";
+	private const string Png = Records.TestPngs.DataUrl;
 
 	private static readonly CreateScorecardRequest Valid = new()
 	{

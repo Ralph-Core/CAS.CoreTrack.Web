@@ -13,7 +13,7 @@ namespace CAS.CoreTrack.Application.Tests.Scorecard;
 /// </summary>
 public sealed class ScorecardRelationalTests : IDisposable
 {
-	private const string Png = "data:image/png;base64,iVBORw0KGgo=";
+	private const string Png = Records.TestPngs.DataUrl;
 	private static readonly DateOnly Start = new(2026, 11, 1);
 	private static readonly DateOnly End = new(2026, 11, 30);
 

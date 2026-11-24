@@ -18,6 +18,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Tests reach the PDF signature decoder, the PDF tint helper and the SMTP connection rule (SEC H1, FR Minor 2, SEC L3). -->
+    <InternalsVisibleTo Include="CAS.CoreTrack.Application.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 

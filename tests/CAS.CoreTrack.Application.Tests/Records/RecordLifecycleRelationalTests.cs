@@ -21,7 +21,7 @@ namespace CAS.CoreTrack.Application.Tests.Records;
 public sealed class RecordLifecycleRelationalTests : IDisposable
 {
 	private static readonly DateTime Now = new(2026, 11, 20, 9, 30, 0);
-	private const string Png = "data:image/png;base64,AAAA";
+	private const string Png = Records.TestPngs.DataUrl;
 	private static readonly SignatureRoles Roles = new("Employee", "Supervisor");
 	private static readonly RecordRef Ref = new("TestRecord", 1);
 

@@ -34,7 +34,7 @@ public class RecordLifecycleTests
 	private readonly IRecordScope _scope = Substitute.For<IRecordScope>();
 	private readonly IDateTimeProvider _clock = Substitute.For<IDateTimeProvider>();
 	private readonly IEmployeeDirectory _directory = Substitute.For<IEmployeeDirectory>();
-	private const string Png = "data:image/png;base64,AAAA";
+	private const string Png = Records.TestPngs.DataUrl;
 	private static readonly SignatureRoles Roles = new("Employee", "Supervisor");
 
 	private RecordLifecycle CreateSut(int? employeeId = 10)
