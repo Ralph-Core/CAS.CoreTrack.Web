@@ -1,0 +1,162 @@
+using CAS.CoreTrack.Application.Common.Interfaces;
+using CAS.CoreTrack.Application.Features.Shared.SummaryReport;
+using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.Scr;
+using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.Sfr3;
+using CAS.CoreTrack.Domain.Entities.CurrentApplication.Views.Hris;
+using NSubstitute;
+
+namespace CAS.CoreTrack.Application.Tests.Scorecard;
+
+/// <summary>BR-SCR-002 / BR-SCR-003 (Summary Report). Rules run on in-memory rows; the builder on stubbed repositories.</summary>
+public class SummaryReportBuilderTests
+{
+	private static readonly DateOnly Start = new(2026, 10, 1);
+	private static readonly DateOnly End = new(2026, 10, 31);
+	private const int Emp = 7;
+
+	private static VwStaffing Row(string tag, DateTime shiftDate, TimeSpan? late = null, int id = 1) =>
+		new() { Id = id, EmployeeId = Emp, ShiftDate = shiftDate, Tag = tag, Late = late };
+
+	// ---- BR-SCR-002 ----
+
+	[Fact]
+	public void BR_SCR_002_late_under_one_minute_is_dropped()
+	{
+		var day = new DateTime(2026, 10, 10);
+		var rows = new[]
+		{
+			Row("LATE", day, TimeSpan.FromSeconds(45), 1),                  // dropped
+			Row("LATE", day.AddDays(1), TimeSpan.FromMinutes(1), 2),        // exactly 00:01:00 kept
+			Row("LATE", day.AddDays(2), null, 3),                           // null duration kept (old portal; open question (o))
+			Row("UNDERTIME", day.AddDays(3), TimeSpan.FromSeconds(10), 4),  // grace applies to LATE only
+			Row("ABSENT", day.AddDays(4), null, 5),
+			Row("PRESENT", day.AddDays(5), null, 6),                        // other tags never listed
+		};
+
+		var result = AttendanceRules.Count(rows, Start, End);
+
+		Assert.Equal([day.AddDays(1), day.AddDays(2), day.AddDays(3), day.AddDays(4)], result.Select(r => r.ShiftDate.ToDateTime(TimeOnly.MinValue)));
+		var report = new SummaryReportDto(result, []);
+		Assert.Equal(1, report.AbsenceCount);
+		Assert.Equal(2, report.LateCount);
+	}
+
+	[Fact]
+	public void BR_SCR_002_period_is_inclusive()
+	{
+		var rows = new[]
+		{
+			Row("ABSENT", new DateTime(2026, 9, 30), id: 1),            // one day before: out
+			Row("ABSENT", new DateTime(2026, 10, 1), id: 2),            // start day: in
+			Row("ABSENT", new DateTime(2026, 10, 31, 14, 0, 0), id: 3), // end day, any time: in
+			Row("ABSENT", new DateTime(2026, 11, 1), id: 4),            // one day after: out
+		};
+
+		var result = AttendanceRules.Count(rows.Reverse(), Start, End);
+
+		Assert.Equal([Start, End], result.Select(r => r.ShiftDate)); // ordered by shift date
+	}
+
+	// ---- BR-SCR-003 ----
+
+	private static PerformanceMetric Metric(int id, DateOnly start, bool current = true, int? emp = Emp) =>
+		new() { MetricId = id, EmployeeId = emp, StartOfPeriod = start, IsCurrent = current, PerformanceScore = 90, Team = "T", SystemName = "x", Cadence = "Weekly" };
+
+	private static ScorecardAggregate Aggregate(int id, DateOnly month, bool current = true) =>
+		new() { AggregateId = id, EmployeeId = Emp, Month = month, IsCurrent = current, PerformanceScore = 80, Team = "T", SystemName = "x", ScorecardCadence = "Monthly" };
+
+	[Fact]
+	public void BR_SCR_003_sfr3_rows_are_current_and_inclusive_at_both_ends()
+	{
+		var metrics = Sfr3Rules.Metrics(
+			[Metric(1, Start.AddDays(-1)), Metric(2, Start), Metric(3, End), Metric(4, End.AddDays(1)),
+			 Metric(5, Start.AddDays(3), current: false), Metric(6, Start.AddDays(3), emp: 99)], Emp, Start, End);
+		Assert.Equal([2, 3], metrics.Select(m => m.MetricId));
+
+		var aggregates = Sfr3Rules.Aggregates(
+			[Aggregate(1, new DateOnly(2026, 9, 30)), Aggregate(2, Start), Aggregate(3, End), Aggregate(4, new DateOnly(2026, 11, 1)),
+			 Aggregate(5, Start, current: false)], Emp, Start, End);
+		Assert.Equal([2, 3], aggregates.Select(a => a.AggregateId));
+	}
+
+	private sealed class Fixture
+	{
+		public List<VwStaffing> Staffings { get; } = [new() { Id = 1, EmployeeId = Emp, ShiftDate = new DateTime(2026, 10, 5), Tag = "ABSENT" }];
+		public List<PerformanceMetric> Metrics { get; } = [Metric(11, new DateOnly(2026, 10, 6))];
+		public List<ScorecardAggregate> Aggregates { get; } = [Aggregate(21, Start)];
+		public List<VwOperationEmployee> Employees { get; } = [];
+		public List<ScoreSource> Sources { get; } =
+		[
+			new() { ScoreSourceId = 1, SourceCode = ScoreSourceCodes.Sfr3PerformanceMetric, SourceName = "m", IsActive = true },
+			new() { ScoreSourceId = 2, SourceCode = ScoreSourceCodes.Sfr3ScorecardAggregate, SourceName = "a", IsActive = true },
+		];
+		public List<DepartmentScoreSourceMap> Maps { get; } = [];
+
+		public SummaryReportBuilder Build()
+		{
+			var uow = Substitute.For<IUnitOfWork>();
+			uow.Repository<VwStaffing>().Query().Returns(_ => Staffings.AsQueryable());
+			uow.Repository<PerformanceMetric>().Query().Returns(_ => Metrics.AsQueryable());
+			uow.Repository<ScorecardAggregate>().Query().Returns(_ => Aggregates.AsQueryable());
+			uow.Repository<VwOperationEmployee>().Query().Returns(_ => Employees.AsQueryable());
+			uow.Repository<ScoreSource>().Query().Returns(_ => Sources.AsQueryable());
+			uow.Repository<DepartmentScoreSourceMap>().Query().Returns(_ => Maps.AsQueryable());
+			var exec = Substitute.For<IQueryExecutor>();
+			exec.ToListAsync(Arg.Any<IQueryable<VwStaffing>>(), Arg.Any<CancellationToken>()).Returns(c => c.Arg<IQueryable<VwStaffing>>().ToList());
+			exec.ToListAsync(Arg.Any<IQueryable<PerformanceMetric>>(), Arg.Any<CancellationToken>()).Returns(c => c.Arg<IQueryable<PerformanceMetric>>().ToList());
+			exec.ToListAsync(Arg.Any<IQueryable<ScorecardAggregate>>(), Arg.Any<CancellationToken>()).Returns(c => c.Arg<IQueryable<ScorecardAggregate>>().ToList());
+			exec.ToListAsync(Arg.Any<IQueryable<ScoreSource>>(), Arg.Any<CancellationToken>()).Returns(c => c.Arg<IQueryable<ScoreSource>>().ToList());
+			exec.ToListAsync(Arg.Any<IQueryable<DepartmentScoreSourceMap>>(), Arg.Any<CancellationToken>()).Returns(c => c.Arg<IQueryable<DepartmentScoreSourceMap>>().ToList());
+			exec.FirstOrDefaultAsync(Arg.Any<IQueryable<int?>>(), Arg.Any<CancellationToken>()).Returns(c => c.Arg<IQueryable<int?>>().FirstOrDefault());
+			return new SummaryReportBuilder(uow, exec);
+		}
+
+		public Fixture InDepartment(int? departmentId)
+		{
+			Employees.Add(new VwOperationEmployee { EmployeeId = Emp, DepartmentId = departmentId });
+			return this;
+		}
+	}
+
+	[Fact]
+	public async Task BR_SCR_003_sfr3_cards_only_for_mapped_departments()
+	{
+		var f = new Fixture().InDepartment(30);
+		f.Maps.Add(new() { MapId = 1, DepartmentId = 30, ScoreSourceId = 1 });   // 30 maps the metrics card only
+
+		var report = await f.Build().BuildAsync(Emp, Start, End);
+
+		var score = Assert.Single(report.Scores);
+		Assert.Equal((1, 11), (score.ScoreSourceId, score.SourceRecordId));
+		Assert.Single(report.Attendance);
+
+		var other = new Fixture().InDepartment(31);   // another department, same setting
+		other.Maps.Add(new() { MapId = 1, DepartmentId = 30, ScoreSourceId = 1 });
+		var otherReport = await other.Build().BuildAsync(Emp, Start, End);
+		Assert.Empty(otherReport.Scores);
+		Assert.Single(otherReport.Attendance); // attendance is never gated
+	}
+
+	[Fact]
+	public async Task BR_SCR_003_unmapped_settings_default_to_department_19()
+	{
+		Assert.Equal(19, Sfr3Rules.DefaultSfr3DepartmentId);
+
+		var in19 = await new Fixture().InDepartment(19).Build().BuildAsync(Emp, Start, End);
+		Assert.Equal([1, 2], in19.Scores.Select(s => s.ScoreSourceId).Order());
+
+		Assert.Empty((await new Fixture().InDepartment(20).Build().BuildAsync(Emp, Start, End)).Scores);
+		Assert.Empty((await new Fixture().Build().BuildAsync(Emp, Start, End)).Scores); // no department in HRIS: no cards
+	}
+
+	[Fact]
+	public async Task BR_SCR_003_inactive_source_gets_no_card()
+	{
+		var f = new Fixture().InDepartment(19);
+		f.Sources[0].IsActive = false;
+
+		var report = await f.Build().BuildAsync(Emp, Start, End);
+
+		Assert.Equal([2], report.Scores.Select(s => s.ScoreSourceId)); // metrics source inactive: no card
+	}
+}
