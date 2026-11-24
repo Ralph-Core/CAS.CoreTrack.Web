@@ -79,16 +79,6 @@
       Improves: Turning SFR3-style metrics on for another campaign is data, not
                a code change. Also used by Performance Evaluation (pev).
 
-   4) scr.Scorecards.HasSfr3MetricsCard + HasSfr3AggregateCard   (frozen card flags)
-      Before : Which SFR3 cards a scorecard shows was worked out on every read from the
-               live DepartmentScoreSourceMap setting (and, before it, from `departmentId == 19`).
-      Use    : On submit the app stores which of the two SFR3 cards applied (same rule as the
-               map lookup above). Reads use the stored flags; a stored report never asks the
-               setting again. Not refreshed once the employee signs, like the snapshot tables.
-      Improves: Changing the setting later cannot add or remove a card on a signed scorecard
-               (BR-SCR-005, design 6.5); an empty card and "not applicable" are told apart.
-      If not needed yet: nothing to do. Existing databases: Manual/scr_align_1_Sfr3CardFlags.sql.
-
    Also new on scr.Scorecards: DepartmentId (drives the map above), SnapshotAt,
    CreatedBy and UpdatedBy (UpdateScorecardDto already sent UpdatedBy but the
    old table could not store it).
@@ -199,8 +189,6 @@ BEGIN
         -- Workflow
         Status               NVARCHAR(50)      NOT NULL CONSTRAINT DF_Scorecards_Status DEFAULT (N'Pending'),
         SnapshotAt           DATETIME          NULL,     -- NEW: when scores/attendance were last frozen
-        HasSfr3MetricsCard   BIT               NOT NULL,   -- NEW: SFR3 Performance Metrics card applies; frozen at submit (note 4), no default: the app sets it
-        HasSfr3AggregateCard BIT               NOT NULL,   -- NEW: SFR3 Scorecard Aggregate card applies; frozen at submit (note 4)
 
         -- Audit (IsDeleted replaces is_active, same as cch.Sessions)
         IsDeleted            BIT               NOT NULL CONSTRAINT DF_Scorecards_IsDeleted DEFAULT (0),
