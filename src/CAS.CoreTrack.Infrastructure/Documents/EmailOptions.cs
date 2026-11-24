@@ -25,6 +25,13 @@ public sealed class SmtpOptions
 	/// <summary>Upgrade with STARTTLS. Null (the committed empty value) means true. When false, port 465 uses implicit TLS and anything else is plain.</summary>
 	public bool? UseStartTls { get; set; }
 
+	/// <summary>
+	/// SEC L3: with no TLS (UseStartTls false, port not 465) to a host other than this machine, sending is
+	/// refused unless this is explicitly true. Null (the committed empty value) means false. Credentials are
+	/// never sent without TLS to another host, whatever this says.
+	/// </summary>
+	public bool? AllowPlaintext { get; set; }
+
 	public string? Username { get; set; }
 	public string? Password { get; set; }
 }

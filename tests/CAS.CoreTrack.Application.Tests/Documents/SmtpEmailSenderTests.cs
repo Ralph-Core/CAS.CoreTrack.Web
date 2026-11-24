@@ -135,6 +135,61 @@ public sealed class SmtpEmailSenderTests
 		Assert.Contains("clear text", ex.Message);
 	}
 
+	// ---- SEC L3: no plaintext to a remote server unless Email:Smtp:AllowPlaintext is true ----
+
+	private static SmtpOptions Plain(string host, bool? allowPlaintext = null, string? username = null) =>
+		new() { Host = host, Port = 25, UseStartTls = false, AllowPlaintext = allowPlaintext, Username = username, Password = "p" };
+
+	[Fact]
+	public async Task SEC_L3_no_tls_to_a_remote_host_is_refused_before_connecting()
+	{
+		var sender = new SmtpEmailSender(
+			Options.Create(new EmailOptions { From = "coretrack@corp.test", Smtp = Plain("smtp.invalid") }), new CapturingLogger());
+
+		var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => sender.SendAsync(Message()));
+		Assert.Contains("Email:Smtp:AllowPlaintext", ex.Message);
+	}
+
+	[Theory]
+	[InlineData(null)]
+	[InlineData(false)]
+	public void SEC_L3_plaintext_to_a_remote_host_needs_allow_plaintext_true(bool? allow) =>
+		Assert.Throws<InvalidOperationException>(() => SmtpEmailSender.ConnectionSecurity(Plain("mail.corp.test", allow)));
+
+	[Fact]
+	public void SEC_L3_plaintext_is_allowed_when_explicitly_configured_or_to_this_machine()
+	{
+		Assert.Equal(MailKit.Security.SecureSocketOptions.None, SmtpEmailSender.ConnectionSecurity(Plain("mail.corp.test", allowPlaintext: true)));
+		Assert.Equal(MailKit.Security.SecureSocketOptions.None, SmtpEmailSender.ConnectionSecurity(Plain("localhost")));
+		Assert.Equal(MailKit.Security.SecureSocketOptions.None, SmtpEmailSender.ConnectionSecurity(Plain("127.0.0.1")));
+	}
+
+	[Fact]
+	public void SEC_L3_tls_settings_are_unchanged()
+	{
+		Assert.Equal(MailKit.Security.SecureSocketOptions.StartTls, SmtpEmailSender.ConnectionSecurity(new SmtpOptions { Host = "mail.corp.test" }));
+		Assert.Equal(MailKit.Security.SecureSocketOptions.SslOnConnect,
+			SmtpEmailSender.ConnectionSecurity(new SmtpOptions { Host = "mail.corp.test", Port = 465, UseStartTls = false }));
+	}
+
+	[Fact]
+	public void SEC_L3_allow_plaintext_never_allows_credentials_in_clear_text()
+	{
+		var ex = Assert.Throws<InvalidOperationException>(() =>
+			SmtpEmailSender.ConnectionSecurity(Plain("mail.corp.test", allowPlaintext: true, username: "u")));
+		Assert.Contains("clear text", ex.Message);
+	}
+
+	[Fact]
+	public void SEC_L3_the_committed_appsettings_carry_an_empty_allow_plaintext()
+	{
+		var configuration = new ConfigurationBuilder()
+			.AddJsonFile(FindUp("src/CAS.CoreTrack.Web.Server/appsettings.json"), optional: false).Build();
+
+		Assert.Equal("", configuration["Email:Smtp:AllowPlaintext"]);
+		Assert.Null(configuration.GetSection(EmailOptions.SectionName).Get<EmailOptions>()!.Smtp.AllowPlaintext);
+	}
+
 	[Fact]
 	public async Task D9_the_committed_appsettings_bind_and_skip_the_send()
 	{

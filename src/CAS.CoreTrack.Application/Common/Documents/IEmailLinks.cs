@@ -6,8 +6,9 @@ namespace CAS.CoreTrack.Application.Common.Documents;
 public interface IEmailLinks
 {
 	/// <summary>
-	/// The public address of CoreTrack (an absolute http/https URL), or null when it is not configured or
-	/// not a valid absolute URL. A null link means the email leaves the link out rather than send a broken one.
+	/// The public address of CoreTrack (an absolute https URL; http only in Development), or null when it is
+	/// not configured or not such a URL. A null link means the email leaves the link out rather than send a
+	/// broken or insecure one.
 	/// </summary>
 	string? AppUrl { get; }
 }

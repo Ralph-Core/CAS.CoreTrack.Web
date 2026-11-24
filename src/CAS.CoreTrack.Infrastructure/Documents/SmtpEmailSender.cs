@@ -34,6 +34,30 @@ public sealed class SmtpEmailSender(IOptions<EmailOptions> options, ILogger<Smtp
 
 		var smtp = settings.Smtp;
 		var port = smtp.Port ?? DefaultPort;
+		var security = ConnectionSecurity(smtp);
+
+		using var client = new SmtpClient();
+		try
+		{
+			await client.ConnectAsync(smtp.Host, port, security, ct);
+			if (!string.IsNullOrEmpty(smtp.Username))
+				await client.AuthenticateAsync(smtp.Username, smtp.Password ?? string.Empty, ct);
+			await client.SendAsync(mime, ct);
+			await client.DisconnectAsync(true, ct);
+		}
+		catch (SmtpCommandException ex)
+		{
+			// SEC L6: the server's reply text can echo addresses; callers get the status code to log instead.
+			throw new EmailDeliveryException((int)ex.StatusCode, ex);
+		}
+
+		logger.LogInformation("Email sent to {RecipientCount} recipient(s).", message.To.Count);
+	}
+
+	/// <summary>The TLS mode for the configured server; throws, before any connection, for an unsafe one.</summary>
+	internal static SecureSocketOptions ConnectionSecurity(SmtpOptions smtp)
+	{
+		var port = smtp.Port ?? DefaultPort;
 		var security = (smtp.UseStartTls ?? true)
 			? SecureSocketOptions.StartTls
 			: port == 465 ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.None;
@@ -43,14 +67,14 @@ public sealed class SmtpEmailSender(IOptions<EmailOptions> options, ILogger<Smtp
 			throw new InvalidOperationException(
 				"Email:Smtp has a Username but no TLS (UseStartTls is false and the port is not 465); refusing to send credentials in clear text.");
 
-		using var client = new SmtpClient();
-		await client.ConnectAsync(smtp.Host, port, security, ct);
-		if (!string.IsNullOrEmpty(smtp.Username))
-			await client.AuthenticateAsync(smtp.Username, smtp.Password ?? string.Empty, ct);
-		await client.SendAsync(mime, ct);
-		await client.DisconnectAsync(true, ct);
+		// SEC L3: no TLS to another machine exposes every message (names, scores, the signed PDF) on the wire;
+		// it must be chosen explicitly.
+		if (security == SecureSocketOptions.None && smtp.AllowPlaintext != true && !IsLoopback(smtp.Host!))
+			throw new InvalidOperationException(
+				"Email:Smtp has no TLS (UseStartTls is false and the port is not 465) to a remote host; refusing to send " +
+				"in plain text unless Email:Smtp:AllowPlaintext is true.");
 
-		logger.LogInformation("Email sent to {RecipientCount} recipient(s).", message.To.Count);
+		return security;
 	}
 
 	/// <summary>
