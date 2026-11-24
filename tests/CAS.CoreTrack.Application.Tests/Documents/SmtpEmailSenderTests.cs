@@ -1,5 +1,7 @@
 using CAS.CoreTrack.Application.Common.Documents;
 using CAS.CoreTrack.Infrastructure.Documents;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -67,6 +69,8 @@ public sealed class SmtpEmailSenderTests
 
 	[Theory]
 	[InlineData("not-an-address")]
+	[InlineData("a@x.test,b@y.test")]
+	[InlineData("a@x.test; b@y.test")]
 	[InlineData("")]
 	[InlineData("ana@corp.test\r\nBcc: boss@evil.test")]
 	[InlineData("\"Ana\r\nBcc: x@y.test\" <ana@corp.test>")]
@@ -115,5 +119,46 @@ public sealed class SmtpEmailSenderTests
 		Assert.Equal("Scorecard", mime.Subject);
 		Assert.Equal("<p>Hi</p>", mime.HtmlBody);
 		Assert.Single(mime.Attachments);
+	}
+
+	[Fact]
+	public async Task Credentials_without_tls_to_a_remote_host_are_refused_before_connecting()
+	{
+		var options = Options.Create(new EmailOptions
+		{
+			From = "coretrack@corp.test",
+			Smtp = new SmtpOptions { Host = "smtp.invalid", Port = 25, UseStartTls = false, Username = "u", Password = "p" },
+		});
+		var sender = new SmtpEmailSender(options, new CapturingLogger());
+
+		var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => sender.SendAsync(Message()));
+		Assert.Contains("clear text", ex.Message);
+	}
+
+	[Fact]
+	public async Task D9_the_committed_appsettings_bind_and_skip_the_send()
+	{
+		// The real committed file: Port and UseStartTls ship as "" and must not break binding.
+		var path = FindUp("src/CAS.CoreTrack.Web.Server/appsettings.json");
+		var configuration = new ConfigurationBuilder().AddJsonFile(path, optional: false).Build();
+		var services = new ServiceCollection();
+		services.Configure<EmailOptions>(configuration.GetSection(EmailOptions.SectionName));
+		using var provider = services.BuildServiceProvider();
+		var log = new CapturingLogger();
+		var sender = new SmtpEmailSender(provider.GetRequiredService<IOptions<EmailOptions>>(), log);
+
+		await sender.SendAsync(Message());
+
+		Assert.Contains(log.Entries, e => e.Level == LogLevel.Warning);
+	}
+
+	private static string FindUp(string relative)
+	{
+		for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+		{
+			var candidate = Path.Combine(dir.FullName, relative);
+			if (File.Exists(candidate)) return candidate;
+		}
+		throw new FileNotFoundException($"{relative} not found above {AppContext.BaseDirectory}.");
 	}
 }

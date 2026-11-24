@@ -20,12 +20,6 @@ public sealed class QuestPdfRenderer : IPdfRenderer
 			[ScorecardDocumentService.PdfTemplate] = (typeof(ScorecardDetailDto), model => new ScorecardDocument((ScorecardDetailDto)model)),
 		};
 
-	static QuestPdfRenderer()
-	{
-		// D3: QuestPDF Community licence, confirmed for CoreTrack by Ralph on 2026-11-24. Set once, before any render.
-		QuestPDF.Settings.License = LicenseType.Community;
-	}
-
 	public Task<byte[]> RenderAsync<TModel>(string templateName, TModel model, CancellationToken ct = default)
 	{
 		if (!Templates.TryGetValue(templateName, out var template))
@@ -37,6 +31,15 @@ public sealed class QuestPdfRenderer : IPdfRenderer
 
 		ct.ThrowIfCancellationRequested();
 		// QuestPDF layout is synchronous and CPU-bound; one document is small.
-		return Task.FromResult(template.Create(model).GeneratePdf());
+		var document = template.Create(model);
+		try
+		{
+			return Task.FromResult(document.GeneratePdf());
+		}
+		finally
+		{
+			// The document owns the signature images it decoded while composing.
+			(document as IDisposable)?.Dispose();
+		}
 	}
 }

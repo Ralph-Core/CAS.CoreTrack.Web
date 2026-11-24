@@ -15,6 +15,8 @@ namespace CAS.CoreTrack.Infrastructure.Documents;
 /// </summary>
 public sealed class SmtpEmailSender(IOptions<EmailOptions> options, ILogger<SmtpEmailSender> logger) : IEmailSender
 {
+	private const int DefaultPort = 587;
+
 	public async Task SendAsync(EmailMessage message, CancellationToken ct = default)
 	{
 		var settings = options.Value;
@@ -31,12 +33,18 @@ public sealed class SmtpEmailSender(IOptions<EmailOptions> options, ILogger<Smtp
 		var mime = BuildMessage(message);
 
 		var smtp = settings.Smtp;
-		using var client = new SmtpClient();
-		var security = smtp.UseStartTls
+		var port = smtp.Port ?? DefaultPort;
+		var security = (smtp.UseStartTls ?? true)
 			? SecureSocketOptions.StartTls
-			: smtp.Port == 465 ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.None;
+			: port == 465 ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.None;
 
-		await client.ConnectAsync(smtp.Host, smtp.Port, security, ct);
+		// Never send credentials in clear text: with no TLS, authentication is only allowed to this machine.
+		if (security == SecureSocketOptions.None && !string.IsNullOrEmpty(smtp.Username) && !IsLoopback(smtp.Host!))
+			throw new InvalidOperationException(
+				"Email:Smtp has a Username but no TLS (UseStartTls is false and the port is not 465); refusing to send credentials in clear text.");
+
+		using var client = new SmtpClient();
+		await client.ConnectAsync(smtp.Host, port, security, ct);
 		if (!string.IsNullOrEmpty(smtp.Username))
 			await client.AuthenticateAsync(smtp.Username, smtp.Password ?? string.Empty, ct);
 		await client.SendAsync(mime, ct);
@@ -91,6 +99,10 @@ public sealed class SmtpEmailSender(IOptions<EmailOptions> options, ILogger<Smtp
 
 	// A bare "name" with no @domain would be accepted by default and relayed as a local user; require a domain.
 	private static readonly ParserOptions Strict = new() { AllowAddressesWithoutDomain = false };
+
+	private static bool IsLoopback(string host) =>
+		string.Equals(host.Trim(), "localhost", StringComparison.OrdinalIgnoreCase)
+		|| (System.Net.IPAddress.TryParse(host.Trim(), out var ip) && System.Net.IPAddress.IsLoopback(ip));
 
 	private static bool HasLineBreak(string value) => value.AsSpan().IndexOfAny('\r', '\n') >= 0;
 }

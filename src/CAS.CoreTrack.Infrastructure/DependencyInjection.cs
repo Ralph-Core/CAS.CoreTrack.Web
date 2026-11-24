@@ -87,6 +87,8 @@ public static class DependencyInjection
 
 		// Documents (Plan 02): the shared email layout, the QuestPDF renderer (D3) and the MailKit SMTP sender (D9:
 		// an unconfigured Email section skips the send). Settings come from the Email section; no credentials committed.
+		// D3: QuestPDF Community licence, confirmed for CoreTrack by Ralph on 2026-11-24. Set once at startup.
+		QuestPDF.Settings.License = QuestPDF.Infrastructure.LicenseType.Community;
 		services.Configure<EmailOptions>(configuration.GetSection(EmailOptions.SectionName));
 		services.AddSingleton<IEmailTemplate, HtmlEmailTemplate>();
 		services.AddSingleton<IEmailLinks, ConfigurationEmailLinks>();

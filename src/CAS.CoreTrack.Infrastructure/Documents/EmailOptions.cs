@@ -19,10 +19,11 @@ public sealed class SmtpOptions
 	/// <summary>Empty means email is not configured and sends are skipped (D9).</summary>
 	public string? Host { get; set; }
 
-	public int Port { get; set; } = 587;
+	/// <summary>Null (the committed empty value) means the default, 587.</summary>
+	public int? Port { get; set; }
 
-	/// <summary>Upgrade the connection with STARTTLS. When false, port 465 uses implicit TLS and anything else is plain.</summary>
-	public bool UseStartTls { get; set; } = true;
+	/// <summary>Upgrade with STARTTLS. Null (the committed empty value) means true. When false, port 465 uses implicit TLS and anything else is plain.</summary>
+	public bool? UseStartTls { get; set; }
 
 	public string? Username { get; set; }
 	public string? Password { get; set; }

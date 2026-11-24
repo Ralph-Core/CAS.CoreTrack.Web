@@ -12,6 +12,10 @@ public sealed class QuestPdfRendererTests
 	public const string Png =
 		"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 
+	static QuestPdfRendererTests() =>
+		// The licence is set at startup by AddInfrastructure; tests build the renderer directly.
+		QuestPDF.Settings.License = QuestPDF.Infrastructure.LicenseType.Community;
+
 	private static readonly QuestPdfRenderer Renderer = new();
 
 	public static ScorecardDetailDto Detail(

@@ -1,6 +1,7 @@
 using CAS.CoreTrack.Application.Common.Documents;
 using CAS.CoreTrack.Application.Common.Interfaces;
 using System.Globalization;
+using System.Text.RegularExpressions;
 
 namespace CAS.CoreTrack.Infrastructure.Documents;
 
@@ -9,19 +10,25 @@ namespace CAS.CoreTrack.Infrastructure.Documents;
 /// embedded in this assembly, so no file path or content root is involved. Placeholders as the old
 /// <c>ScorecardDocumentHelper</c> fills them: [EmailTo], [Subject], [EmailBody].
 /// </summary>
-public sealed class HtmlEmailTemplate(IDateTimeProvider clock) : IEmailTemplate
+public sealed partial class HtmlEmailTemplate(IDateTimeProvider clock) : IEmailTemplate
 {
 	public const string ResourceName = "CAS.CoreTrack.Infrastructure.Documents.Templates.EmailTemplate.html";
 
 	private static readonly Lazy<string> Layout = new(Load);
 
+	// One pass over the layout only: text a caller supplies (a body that mentions "[Year]", say) is never re-scanned.
 	public string Render(string preheader, string heading, string bodyHtml) =>
-		Layout.Value
-			.Replace("[EmailTo]", preheader, StringComparison.Ordinal)
-			.Replace("[Subject]", heading, StringComparison.Ordinal)
-			.Replace("[EmailBody]", bodyHtml, StringComparison.Ordinal)
+		TokenRegex().Replace(Layout.Value, m => m.Groups[1].Value switch
+		{
+			"EmailTo" => preheader,
+			"Subject" => heading,
+			"EmailBody" => bodyHtml,
 			// The old layout filled the year with a script, which email clients strip; fill it here instead.
-			.Replace("[Year]", clock.Now.Year.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+			_ => clock.Now.Year.ToString(CultureInfo.InvariantCulture),
+		});
+
+	[GeneratedRegex(@"\[(EmailTo|Subject|EmailBody|Year)\]")]
+	private static partial Regex TokenRegex();
 
 	private static string Load()
 	{

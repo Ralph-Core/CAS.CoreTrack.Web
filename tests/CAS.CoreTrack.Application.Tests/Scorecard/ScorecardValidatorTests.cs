@@ -93,4 +93,14 @@ public class ScorecardValidatorTests
 		clock.Now.Returns(new DateTime(2026, 12, 3, 10, 0, 0));
 		return clock;
 	}
+
+	[Fact]
+	public void The_template_fills_its_tokens_in_one_pass_and_never_rescans_supplied_text()
+	{
+		var html = new HtmlEmailTemplate(Clock()).Render("[Year]", "[EmailBody]", "<p>[Year] and [EmailBody] and [Subject]</p>");
+
+		Assert.Contains("<p>[Year] and [EmailBody] and [Subject]</p>", html);
+		Assert.Contains("[EmailBody]", html);
+		Assert.Contains("2026 ©", html);
+	}
 }

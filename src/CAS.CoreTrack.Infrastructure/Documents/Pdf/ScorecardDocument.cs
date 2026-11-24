@@ -12,11 +12,19 @@ namespace CAS.CoreTrack.Infrastructure.Documents.Pdf;
 /// table columns, date formats), filled from the STORED record (BR-SCR-005). The SFR3 cards appear only
 /// as the record's frozen flags say (BR-SCR-003); this class never decides which cards apply.
 /// </summary>
-public sealed partial class ScorecardDocument(ScorecardDetailDto scorecard) : IDocument
+public sealed partial class ScorecardDocument(ScorecardDetailDto scorecard) : IDocument, IDisposable
 {
 	private const float FontSize = 10;
 	private static readonly CultureInfo Culture = CultureInfo.InvariantCulture;
 	private static readonly string Header = "#F0F0F0";
+
+	private readonly List<Image> _images = [];
+
+	public void Dispose()
+	{
+		foreach (var image in _images) image.Dispose();
+		_images.Clear();
+	}
 
 	public DocumentMetadata GetMetadata() => new() { Title = "Scorecard Report" };
 
@@ -253,12 +261,13 @@ public sealed partial class ScorecardDocument(ScorecardDetailDto scorecard) : ID
 	private ScorecardSignatureDto? SignatureOf(string role) =>
 		scorecard.Signatures.FirstOrDefault(s => string.Equals(s.Role, role, StringComparison.OrdinalIgnoreCase));
 
-	private static void SignatureBlock(IContainer container, string label, ScorecardSignatureDto? signature, string name) =>
+	private void SignatureBlock(IContainer container, string label, ScorecardSignatureDto? signature, string name) =>
 		container.Column(column =>
 		{
 			column.Item().Text(label).Bold();
 			// A missing, empty or undecodable image is a blank line (never an error).
 			var image = SignatureImage.Decode(signature?.Signature);
+			if (image is not null) _images.Add(image);
 			column.Item().Height(50).Width(150).AlignBottom().Element(c =>
 			{
 				if (image is not null) c.Image(image).FitArea();
