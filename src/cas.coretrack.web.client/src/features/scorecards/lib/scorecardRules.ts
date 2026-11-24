@@ -31,20 +31,23 @@ export function isRecordAdmin(accessTypes: readonly string[]): boolean {
 }
 
 /**
- * BR-SIG-002, as the dashboard can tell it: record admins may delete any row, even Completed; the
+ * BR-SIG-002, as the dashboard can tell it: nobody deletes a scorecard about themselves (the server
+ * answers 409, admins included); record admins may delete any other row, even Completed; the
  * others only their own (the evaluator is the creator) and only while Pending. `scorecard.delete`
  * is checked separately by the menu.
  *
  * @example
- * canOfferDelete({ status: "Completed", evaluatorId: 7 }, { accessTypes: ["ADMIN"], me: 9 })     // → true
- * canOfferDelete({ status: "Completed", evaluatorId: 9 }, { accessTypes: ["TEAM_LEAD"], me: 9 }) // → false
- * canOfferDelete({ status: "Pending", evaluatorId: 9 }, { accessTypes: ["TEAM_LEAD"], me: 9 })   // → true
- * canOfferDelete({ status: "Pending", evaluatorId: 7 }, { accessTypes: ["TEAM_LEAD"], me: 9 })   // → false
+ * canOfferDelete({ status: "Completed", evaluatorId: 7, employeeId: 5 }, { accessTypes: ["ADMIN"], me: 9 })     // → true
+ * canOfferDelete({ status: "Pending", evaluatorId: 7, employeeId: 9 }, { accessTypes: ["ADMIN"], me: 9 })       // → false
+ * canOfferDelete({ status: "Completed", evaluatorId: 9, employeeId: 5 }, { accessTypes: ["TEAM_LEAD"], me: 9 }) // → false
+ * canOfferDelete({ status: "Pending", evaluatorId: 9, employeeId: 5 }, { accessTypes: ["TEAM_LEAD"], me: 9 })   // → true
+ * canOfferDelete({ status: "Pending", evaluatorId: 7, employeeId: 5 }, { accessTypes: ["TEAM_LEAD"], me: 9 })   // → false
  */
 export function canOfferDelete(
-  row: { status: string; evaluatorId: number },
+  row: { status: string; evaluatorId: number; employeeId: number },
   caller: { accessTypes: readonly string[]; me: number | null | undefined },
 ): boolean {
+  if (caller.me != null && row.employeeId === caller.me) return false;
   if (isRecordAdmin(caller.accessTypes)) return true;
   return row.status === "Pending" && caller.me != null && row.evaluatorId === caller.me;
 }
