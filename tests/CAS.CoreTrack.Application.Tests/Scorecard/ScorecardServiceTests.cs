@@ -618,6 +618,24 @@ public sealed class ScorecardServiceTests : IDisposable
 	}
 
 	[Fact]
+	public async Task BR_SCR_004_email_on_a_migrated_pending_row_the_employee_signed_resends_the_signed_pdf()
+	{
+		var id = await CreateAsync(TlA, Agent10);
+		// FR Minor 6: a migrated row, still Pending, that the employee has already signed.
+		_db.Exec($"INSERT INTO scr.Signatures (ScorecardId, Role, SignedByEmployeeId, Signature, SignedAt) " +
+			$"VALUES ({id}, 'Employee', {Agent10}, '{Png}', '2025-01-01 00:00:00')");
+
+		var result = await Docs(TlA, d => d.SendEmailAsync(id));
+
+		Assert.Equal("The signed scorecard was emailed.", result.Message);
+		var message = Assert.Single(_db.Email.Sent);
+		Assert.Equal(["e2@corp.test"], message.To);   // the evaluator, not "please acknowledge" to the employee
+		Assert.Equal(["e10@corp.test"], message.Cc!);
+		Assert.Single(message.Attachments!);
+		Assert.Equal("Pending", _db.Text($"SELECT Status FROM scr.Scorecards WHERE ScorecardId = {id}"));
+	}
+
+	[Fact]
 	public async Task BR_SCR_004_email_recipients_resolved_server_side_from_hris()
 	{
 		var id = await CreateAsync(TlA, Agent10);

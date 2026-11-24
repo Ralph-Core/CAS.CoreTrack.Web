@@ -2,7 +2,6 @@ using CAS.CoreTrack.Application.Common.Access;
 using CAS.CoreTrack.Application.Common.Documents;
 using CAS.CoreTrack.Application.Common.Interfaces;
 using CAS.CoreTrack.Application.Common.Models;
-using CAS.CoreTrack.Application.Common.Records;
 
 namespace CAS.CoreTrack.Application.Features.Scorecards;
 
@@ -41,9 +40,11 @@ public sealed class ScorecardDocumentService(
 		// Ruling 2: scope first; out of scope is 404, as for every other action.
 		var detail = await ScopedDetailAsync(id, ct);
 
-		if (detail.Status == RecordStatus.Completed)
+		// FR Minor 6: "signed by the employee" (Completed, or a live employee signature), not Status alone: a
+		// migrated Pending row the employee already signed must re-send the signed PDF, not ask them to sign.
+		if (detail.IsSignedByEmployee)
 		{
-			// Ruling 2: a Completed scorecard re-sends the signed email; failures surface to the caller.
+			// Ruling 2: a signed scorecard re-sends the signed email; failures surface to the caller.
 			await _mail.SendSignedAsync(detail, ct);
 			return ApiResponses.Ok("The signed scorecard was emailed.");
 		}

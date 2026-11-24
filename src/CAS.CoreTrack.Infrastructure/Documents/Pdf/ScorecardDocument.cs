@@ -28,6 +28,12 @@ public sealed partial class ScorecardDocument(ScorecardDetailDto scorecard) : ID
 
 	public DocumentMetadata GetMetadata() => new() { Title = "Scorecard Report" };
 
+	/// <summary>
+	/// FR Minor 4: the SFR3 METRICS REPORT section exists only when a frozen card flag says so; with neither
+	/// card it is left out entirely, as in the old template (SFR3 departments only).
+	/// </summary>
+	internal bool HasSfr3Section => scorecard.SummaryReport.ShowSfr3Metrics || scorecard.SummaryReport.ShowSfr3Aggregates;
+
 	public void Compose(IDocumentContainer container) =>
 		container.Page(page =>
 		{
@@ -40,7 +46,7 @@ public sealed partial class ScorecardDocument(ScorecardDetailDto scorecard) : ID
 				column.Item().AlignCenter().Text("SCORECARD REPORT").Bold().FontSize(16);
 				column.Item().Element(EmployeeInformation);
 				column.Item().Element(EvaluationSummary);
-				column.Item().Element(Sfr3Report);
+				if (HasSfr3Section) column.Item().Element(Sfr3Report);
 				column.Item().Element(Comments);
 				column.Item().Element(Signatures);
 			});
@@ -131,13 +137,6 @@ public sealed partial class ScorecardDocument(ScorecardDetailDto scorecard) : ID
 			column.Spacing(4);
 			column.Item().Text("SFR3 METRICS REPORT").Bold().FontSize(12);
 			var summary = scorecard.SummaryReport;
-
-			if (!summary.ShowSfr3Metrics && !summary.ShowSfr3Aggregates)
-			{
-				column.Item().Text("Not applicable — this section applies only to employees in the SFR3 department.")
-					.Italic().FontColor(Colors.Grey.Medium);
-				return;
-			}
 
 			if (summary.ShowSfr3Metrics)
 			{
@@ -294,8 +293,9 @@ public sealed partial class ScorecardDocument(ScorecardDetailDto scorecard) : ID
 		return match.Success ? match.Groups[1].Value : "-";
 	}
 
-	// Row tint from "Tier: Green" style notes (old GetTierColorFromNotes); null = no tint.
-	private static string? TierColor(string notes) =>
+	// Row tint from "Tier: Green" style notes (old GetTierColorFromNotes); null = no tint. FR Minor 2: the
+	// "tier" prefix is required, as in the client (sfr3.ts metricTone), so "entered" is not red.
+	internal static string? TierColor(string notes) =>
 		TierRegex().Match(notes) is { Success: true } m ? Tint(m.Groups[1].Value) : null;
 
 	private static string? AggregateColor(string? color) =>
@@ -318,5 +318,5 @@ public sealed partial class ScorecardDocument(ScorecardDetailDto scorecard) : ID
 	[GeneratedRegex(@"Total Win Rate\s*=\s*([0-9.]+%?)", RegexOptions.IgnoreCase)] private static partial Regex TotalWinValueRegex();
 	[GeneratedRegex(@"Fair Sign Rate\s*=\s*([0-9.]+%?)", RegexOptions.IgnoreCase)] private static partial Regex FairSignValueRegex();
 	[GeneratedRegex(@"Move In Success\s*=\s*([0-9.]+%?)", RegexOptions.IgnoreCase)] private static partial Regex MoveInRegex();
-	[GeneratedRegex(@"(?:tier[:\-\s]*\s*)?(red|green|yellow)", RegexOptions.IgnoreCase)] private static partial Regex TierRegex();
+	[GeneratedRegex(@"tier[:\-\s]*\s*(red|green|yellow)", RegexOptions.IgnoreCase)] private static partial Regex TierRegex();
 }
