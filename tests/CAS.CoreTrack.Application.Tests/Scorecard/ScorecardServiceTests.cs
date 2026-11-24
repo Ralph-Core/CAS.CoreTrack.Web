@@ -377,6 +377,61 @@ public sealed class ScorecardServiceTests : IDisposable
 		Assert.Equal(0, _db.Scalar("SELECT COUNT(*) FROM scr.ScoreRecords"));
 	}
 
+	// ---- FR I4: one department per record, for the stored value and the card decision alike ---
+
+	/// <summary>
+	/// The view repeats Agent10: an INACTIVE row in department 7 first, then the active row in 19 (SFR3).
+	/// An unordered lookup reads the first row; the ordered one (active first) reads 19.
+	/// </summary>
+	private void Agent10HasAnInactiveRowInDepartment7First() =>
+		_db.Exec($"""
+			DELETE FROM app.OperationEmployeeView WHERE EmployeeId = {Agent10};
+			INSERT INTO app.OperationEmployeeView VALUES (0, {Agent10}, 'First10', 'Last10', 'Old position', NULL,
+				{OtherDepartment}, {BravoTeam}, 2, 'Department{OtherDepartment}', 'Team{BravoTeam}', 'e10@corp.test', 2);
+			INSERT INTO app.OperationEmployeeView VALUES (1, {Agent10}, 'First10', 'Last10', 'Position10', NULL,
+				{Sfr3Department}, {AlphaTeam}, 2, 'Department{Sfr3Department}', 'Team{AlphaTeam}', 'e10@corp.test', 2);
+			""");
+
+	[Fact]
+	public async Task BR_SCR_003_create_decides_the_cards_from_the_department_it_stores()
+	{
+		Agent10HasAnInactiveRowInDepartment7First();
+		_db.Metric(1, Agent10, "2026-11-02", 91.5m);
+
+		var created = (await As(TlA, s => s.CreateAsync(NewScorecard(Agent10)))).Data!;
+
+		Assert.Equal((Sfr3Department, "Position10"), (created.DepartmentId, created.EmployeePosition));
+		Assert.True(created.SummaryReport.ShowSfr3Metrics);   // department 19's cards, not department 7's none
+		Assert.Equal([91.5m], created.SummaryReport.Sfr3Metrics.Select(m => m.PerformanceScore));
+		Assert.Equal(1, _db.Scalar($"SELECT HasSfr3MetricsCard FROM scr.Scorecards WHERE ScorecardId = {created.Id}"));
+	}
+
+	[Fact]
+	public async Task BR_SCR_003_summary_report_preview_uses_the_same_ordered_department_as_create()
+	{
+		Agent10HasAnInactiveRowInDepartment7First();
+
+		var preview = (await As(TlA, s => s.GetSummaryReportAsync(
+			new ScorecardSummaryReportRequest { EmployeeId = Agent10, PeriodStartDate = Start, PeriodEndDate = End }))).Data!;
+
+		Assert.True(preview.ShowSfr3Metrics);
+		Assert.True(preview.ShowSfr3Aggregates);
+	}
+
+	[Fact]
+	public async Task BR_SCR_003_edit_decides_the_cards_from_the_stored_department()
+	{
+		var id = await CreateAsync(TlA, Agent10); // stored department 19, both cards
+		// Later HRIS moves Agent10 to department 7 (no SFR3 cards there).
+		_db.Exec($"UPDATE app.OperationEmployeeView SET DepartmentId = {OtherDepartment} WHERE EmployeeId = {Agent10}");
+
+		var edited = (await As(TlA, s => s.UpdateAsync(id, Edit()))).Data!;
+
+		Assert.Equal(Sfr3Department, edited.DepartmentId);
+		Assert.True(edited.SummaryReport.ShowSfr3Metrics);    // the cards follow the stored department
+		Assert.True(edited.SummaryReport.ShowSfr3Aggregates);
+	}
+
 	[Fact]
 	public async Task BR_ACC_001_hr_cannot_create()
 	{

@@ -40,7 +40,7 @@ public sealed class ScorecardRelationalTests : IDisposable
 		_db.Aggregate(3, Agent10, "2026-12-01", 82m);           // after: out
 
 		await using var request = _db.Request(TlA);
-		var report = await request.ServiceProvider.GetRequiredService<ISummaryReportBuilder>().BuildAsync(Agent10, Start, End);
+		var report = await request.ServiceProvider.GetRequiredService<ISummaryReportBuilder>().BuildAsync(Agent10, Sfr3Department, Start, End);
 
 		Assert.Equal(
 			[(new DateOnly(2026, 11, 1), "ABSENT"), (new DateOnly(2026, 11, 17), "LATE"), (new DateOnly(2026, 11, 30), "UNDERTIME")],

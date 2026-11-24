@@ -32,6 +32,14 @@ internal sealed record ScorecardHeader : IScopedRecord
 	public bool IsSignedByEmployee { get; init; }
 }
 
+/// <summary>An employee's HRIS position and department, as a new scorecard copies them (BR-SIG-008).</summary>
+internal sealed record ScorecardPlacement
+{
+	public string? Position { get; init; }
+	public int? DepartmentId { get; init; }
+	public string? DepartmentName { get; init; }
+}
+
 /// <summary>An HRIS employee as the scorecard shows and emails them (app.OperationEmployeeView, as the old portal).</summary>
 internal sealed record ScorecardPerson(int EmployeeId, string FirstName, string LastName, string? CompanyEmail, string? TeamName)
 {
@@ -53,6 +61,23 @@ internal sealed class ScorecardReader(IUnitOfWork unitOfWork, IQueryExecutor exe
 	public IQueryable<Scorecard> Available() => unitOfWork.Repository<Scorecard>().Query().Where(s => !s.IsDeleted);
 
 	public IQueryable<VwOperationEmployee> Employees() => unitOfWork.Repository<VwOperationEmployee>().Query();
+
+	/// <summary>
+	/// FR I4: the ONE lookup of an employee's department, for create (stored on the record) and for the
+	/// Summary Report preview alike, so both decide the same SFR3 cards. The view may repeat an employee:
+	/// an active row first, then the lowest department id, so the answer never depends on row order.
+	/// Null when HRIS has no row.
+	/// </summary>
+	public Task<ScorecardPlacement?> PlacementAsync(int employeeId, CancellationToken ct) =>
+		executor.FirstOrDefaultAsync(
+			Employees().Where(e => e.EmployeeId == employeeId)
+				.OrderByDescending(e => e.IsActive).ThenBy(e => e.DepartmentId)
+				.Select(e => new ScorecardPlacement
+				{
+					Position = e.Position,
+					DepartmentId = e.DepartmentId,
+					DepartmentName = e.DepartmentName
+				}), ct);
 
 	/// <summary>The header with its scope fields, or null when missing or deleted (pass it straight to the scope).</summary>
 	public Task<ScorecardHeader?> HeaderAsync(int id, CancellationToken ct) =>

@@ -72,7 +72,7 @@ public class SummaryReportBuilderTests
 		var f = new Fixture();
 		f.Staffings.Add(Row("PRESENT", new DateTime(2026, 10, 6), id: 2));
 
-		var report = await f.Build().BuildAsync(Emp, Start, End);
+		var report = await f.Build().BuildAsync(Emp, f.DepartmentId, Start, End);
 
 		Assert.Single(report.Attendance); // the PRESENT row is filtered out in the query
 	}
@@ -105,7 +105,9 @@ public class SummaryReportBuilderTests
 		public List<VwStaffing> Staffings { get; } = [new() { Id = 1, EmployeeId = Emp, ShiftDate = new DateTime(2026, 10, 5), Tag = "ABSENT" }];
 		public List<PerformanceMetric> Metrics { get; } = [Metric(11, new DateOnly(2026, 10, 6))];
 		public List<ScorecardAggregate> Aggregates { get; } = [Aggregate(21, Start)];
-		public List<VwOperationEmployee> Employees { get; } = [];
+		/// <summary>The department the caller passes to BuildAsync (FR I4: the builder never looks it up).</summary>
+		public int? DepartmentId { get; private set; }
+		public IUnitOfWork UnitOfWork { get; } = Substitute.For<IUnitOfWork>();
 		public List<ScoreSource> Sources { get; } =
 		[
 			new() { ScoreSourceId = 1, SourceCode = ScoreSourceCodes.Sfr3PerformanceMetric, SourceName = "m", IsActive = true },
@@ -115,11 +117,10 @@ public class SummaryReportBuilderTests
 
 		public SummaryReportBuilder Build()
 		{
-			var uow = Substitute.For<IUnitOfWork>();
+			var uow = UnitOfWork;
 			uow.Repository<VwStaffing>().Query().Returns(_ => Staffings.AsQueryable());
 			uow.Repository<PerformanceMetric>().Query().Returns(_ => Metrics.AsQueryable());
 			uow.Repository<ScorecardAggregate>().Query().Returns(_ => Aggregates.AsQueryable());
-			uow.Repository<VwOperationEmployee>().Query().Returns(_ => Employees.AsQueryable());
 			uow.Repository<ScoreSource>().Query().Returns(_ => Sources.AsQueryable());
 			uow.Repository<DepartmentScoreSourceMap>().Query().Returns(_ => Maps.AsQueryable());
 			var exec = Substitute.For<IQueryExecutor>();
@@ -128,15 +129,26 @@ public class SummaryReportBuilderTests
 			exec.ToListAsync(Arg.Any<IQueryable<ScorecardAggregate>>(), Arg.Any<CancellationToken>()).Returns(c => c.Arg<IQueryable<ScorecardAggregate>>().ToList());
 			exec.ToListAsync(Arg.Any<IQueryable<ScoreSource>>(), Arg.Any<CancellationToken>()).Returns(c => c.Arg<IQueryable<ScoreSource>>().ToList());
 			exec.ToListAsync(Arg.Any<IQueryable<DepartmentScoreSourceMap>>(), Arg.Any<CancellationToken>()).Returns(c => c.Arg<IQueryable<DepartmentScoreSourceMap>>().ToList());
-			exec.FirstOrDefaultAsync(Arg.Any<IQueryable<int?>>(), Arg.Any<CancellationToken>()).Returns(c => c.Arg<IQueryable<int?>>().FirstOrDefault());
+			uow.ClearReceivedCalls();
 			return new SummaryReportBuilder(uow, exec);
 		}
 
 		public Fixture InDepartment(int? departmentId)
 		{
-			Employees.Add(new VwOperationEmployee { EmployeeId = Emp, DepartmentId = departmentId });
+			DepartmentId = departmentId;
 			return this;
 		}
+	}
+
+	[Fact]
+	public async Task BR_SCR_003_the_cards_follow_the_department_passed_in_and_hris_is_never_read()
+	{
+		var f = new Fixture();
+
+		var report = await f.Build().BuildAsync(Emp, 19, Start, End);
+
+		Assert.Equal(new Sfr3Cards(1, 2), report.Cards);
+		f.UnitOfWork.DidNotReceive().Repository<VwOperationEmployee>(); // FR I4: no lookup of its own
 	}
 
 	[Fact]
@@ -145,7 +157,7 @@ public class SummaryReportBuilderTests
 		var f = new Fixture().InDepartment(30);
 		f.Maps.Add(new() { MapId = 1, DepartmentId = 30, ScoreSourceId = 1 });   // 30 maps the metrics card only
 
-		var report = await f.Build().BuildAsync(Emp, Start, End);
+		var report = await f.Build().BuildAsync(Emp, f.DepartmentId, Start, End);
 
 		var score = Assert.Single(report.Scores);
 		Assert.Equal((1, 11), (score.ScoreSourceId, score.SourceRecordId));
@@ -153,7 +165,7 @@ public class SummaryReportBuilderTests
 
 		var other = new Fixture().InDepartment(31);   // another department, same setting
 		other.Maps.Add(new() { MapId = 1, DepartmentId = 30, ScoreSourceId = 1 });
-		var otherReport = await other.Build().BuildAsync(Emp, Start, End);
+		var otherReport = await other.Build().BuildAsync(Emp, other.DepartmentId, Start, End);
 		Assert.Empty(otherReport.Scores);
 		Assert.Single(otherReport.Attendance); // attendance is never gated
 	}
@@ -163,11 +175,11 @@ public class SummaryReportBuilderTests
 	{
 		Assert.Equal(19, Sfr3Rules.DefaultSfr3DepartmentId);
 
-		var in19 = await new Fixture().InDepartment(19).Build().BuildAsync(Emp, Start, End);
+		var in19 = await new Fixture().Build().BuildAsync(Emp, 19, Start, End);
 		Assert.Equal([1, 2], in19.Scores.Select(s => s.ScoreSourceId).Order());
 
-		Assert.Empty((await new Fixture().InDepartment(20).Build().BuildAsync(Emp, Start, End)).Scores);
-		Assert.Empty((await new Fixture().Build().BuildAsync(Emp, Start, End)).Scores); // no department in HRIS: no cards
+		Assert.Empty((await new Fixture().Build().BuildAsync(Emp, 20, Start, End)).Scores);
+		Assert.Empty((await new Fixture().Build().BuildAsync(Emp, null, Start, End)).Scores); // no department: no cards
 	}
 
 	[Fact]
@@ -176,7 +188,7 @@ public class SummaryReportBuilderTests
 		var f = new Fixture().InDepartment(19);
 		f.Sources[0].IsActive = false;
 
-		var report = await f.Build().BuildAsync(Emp, Start, End);
+		var report = await f.Build().BuildAsync(Emp, f.DepartmentId, Start, End);
 
 		Assert.Equal([2], report.Scores.Select(s => s.ScoreSourceId)); // metrics source inactive: no card
 	}

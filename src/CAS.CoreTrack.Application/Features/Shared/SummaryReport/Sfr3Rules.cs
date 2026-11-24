@@ -15,10 +15,10 @@ public static class Sfr3Rules
 	public static bool IsMapped(int? departmentId, IReadOnlyCollection<int> mappedDepartmentIds) =>
 		departmentId is { } id && (mappedDepartmentIds.Count == 0 ? id == DefaultSfr3DepartmentId : mappedDepartmentIds.Contains(id));
 
+	/// <summary>
 	/// Current metric rows of the employee with <c>StartOfPeriod</c> from the period start up to, but NOT
 	/// including, the period end: the old portal rule (<c>EmployeeSummaryReportRepository.cs:54</c>), kept for
 	/// parity; open question (p). Aggregates are inclusive at both ends.
-	/// for both cards, open question (p).)
 	/// </summary>
 	public static List<PerformanceMetric> Metrics(IEnumerable<PerformanceMetric> rows, int employeeId, DateOnly periodStart, DateOnly periodEnd) =>
 		rows.Where(r => r.IsCurrent && r.EmployeeId == employeeId && r.StartOfPeriod >= periodStart && r.StartOfPeriod < periodEnd)

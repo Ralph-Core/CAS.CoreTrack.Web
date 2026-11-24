@@ -100,8 +100,10 @@ public sealed class ScorecardService(
 		// The preview is for a scorecard the caller could create (BR-ACC-004, BR-ACC-005).
 		await scope.EnsureCanCreateAboutAsync(Policy, request.EmployeeId, ct);
 
+		// FR I4: the department create would store, so the preview shows the cards the record will get.
+		var placement = await _reader.PlacementAsync(request.EmployeeId, ct);
 		var report = await summaryReport.BuildAsync(
-			request.EmployeeId, request.PeriodStartDate!.Value, request.PeriodEndDate!.Value, ct);
+			request.EmployeeId, placement?.DepartmentId, request.PeriodStartDate!.Value, request.PeriodEndDate!.Value, ct);
 
 		return ApiResponses.Ok(ScorecardReader.FromBuilt(report));
 	}
@@ -116,18 +118,16 @@ public sealed class ScorecardService(
 			?? throw new ConflictException("Only an employee can submit a scorecard; this login is not linked to an employee.");
 
 		// BR-SIG-008: position and department are copied from HRIS at submit (old ScorecardRecordRepository.cs:17-34).
-		// The request's DepartmentId only drove the picker; the stored one is the employee's own.
-		var employee = await executor.FirstOrDefaultAsync(
-			_reader.Employees().Where(e => e.EmployeeId == request.EmployeeId)
-				.OrderByDescending(e => e.IsActive)
-				.Select(e => new { e.Position, e.DepartmentId, e.DepartmentName }), ct);
+		// The request's DepartmentId only drove the picker; the stored one is the employee's own. FR I4: resolved
+		// once; the snapshot below decides the SFR3 cards from this same stored value.
+		var placement = await _reader.PlacementAsync(request.EmployeeId, ct);
 
 		var scorecard = new Scorecard
 		{
 			EmployeeId = request.EmployeeId,
-			EmployeePosition = employee?.Position,
-			DepartmentId = employee?.DepartmentId,
-			DepartmentName = employee?.DepartmentName,
+			EmployeePosition = placement?.Position,
+			DepartmentId = placement?.DepartmentId,
+			DepartmentName = placement?.DepartmentName,
 			EvaluatorId = evaluatorId,
 			EvaluationDate = request.EvaluationDate!.Value,
 			PeriodStartDate = request.PeriodStartDate!.Value,
@@ -231,10 +231,15 @@ public sealed class ScorecardService(
 		params System.Linq.Expressions.Expression<Func<Scorecard, object>>[] includes) =>
 		Repository.GetTrackedAsync(s => s.ScorecardId == id && !s.IsDeleted, ct, includes);
 
-	/// <summary>BR-SCR-005: builds the Summary Report and adds its rows to the (tracked or new) scorecard.</summary>
+	/// <summary>
+	/// BR-SCR-005: builds the Summary Report and adds its rows to the (tracked or new) scorecard. FR I4: the
+	/// SFR3 cards follow the record's STORED department (set at create, never changed by an edit), so the
+	/// cards and the department on the record never disagree.
+	/// </summary>
 	private async Task WriteSnapshotAsync(Scorecard scorecard, CancellationToken ct)
 	{
-		var report = await summaryReport.BuildAsync(scorecard.EmployeeId, scorecard.PeriodStartDate, scorecard.PeriodEndDate, ct);
+		var report = await summaryReport.BuildAsync(
+			scorecard.EmployeeId, scorecard.DepartmentId, scorecard.PeriodStartDate, scorecard.PeriodEndDate, ct);
 		var now = clock.Now; // D6: never the column default
 
 		foreach (var row in report.Attendance)

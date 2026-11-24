@@ -10,8 +10,12 @@ public interface ISummaryReportBuilder
 	/// <summary>
 	/// Builds the Summary Report for the employee over the period (both dates included). Reads the live
 	/// views and current SFR3 rows; the caller freezes the result onto the record (BR-SCR-005).
+	/// <para><paramref name="departmentId"/> decides the SFR3 cards (BR-SCR-003). The caller resolves it once
+	/// and stores that same value on the record (a new record: its ordered HRIS lookup; an existing record:
+	/// its STORED department), so the cards and the stored department never disagree (FR I4). Null = no cards.</para>
 	/// </summary>
-	Task<SummaryReportDto> BuildAsync(int employeeId, DateOnly periodStart, DateOnly periodEnd, CancellationToken ct = default);
+	Task<SummaryReportDto> BuildAsync(int employeeId, int? departmentId, DateOnly periodStart, DateOnly periodEnd,
+		CancellationToken ct = default);
 
 	/// <summary>
 	/// BR-SCR-003: which SFR3 cards apply to a department under the current SFR3-metrics setting. The
@@ -27,7 +31,8 @@ public interface ISummaryReportBuilder
 /// </summary>
 public sealed class SummaryReportBuilder(IUnitOfWork unitOfWork, IQueryExecutor executor) : ISummaryReportBuilder
 {
-	public async Task<SummaryReportDto> BuildAsync(int employeeId, DateOnly periodStart, DateOnly periodEnd, CancellationToken ct = default)
+	public async Task<SummaryReportDto> BuildAsync(int employeeId, int? departmentId, DateOnly periodStart, DateOnly periodEnd,
+		CancellationToken ct = default)
 	{
 		// Wide fetch (date window only); the rules apply the exact selection.
 		var from = periodStart.ToDateTime(TimeOnly.MinValue);
@@ -38,10 +43,8 @@ public sealed class SummaryReportBuilder(IUnitOfWork unitOfWork, IQueryExecutor 
 						&& AttendanceRules.ListedTags.Contains(s.Tag!)), ct);
 		var attendance = AttendanceRules.Count(staffings, periodStart, periodEnd);
 
-		// An employee with no department in HRIS gets no SFR3 cards (old portal: null department never matched 19).
-		var departmentId = await executor.FirstOrDefaultAsync(
-			unitOfWork.Repository<VwOperationEmployee>().Query()
-				.Where(e => e.EmployeeId == employeeId).Select(e => e.DepartmentId), ct);
+		// FR I4: the caller's department, never a lookup of its own. No department = no SFR3 cards (old portal:
+		// a null department never matched 19).
 		var cards = await Sfr3CardsAsync(departmentId, ct);
 
 		var scores = await BuildScoresAsync(employeeId, periodStart, periodEnd, cards, ct);
