@@ -318,8 +318,9 @@ and 409 for a rule broken on a visible record.
   stamps `SignedAt` from `IDateTimeProvider`. `Complete(record, rule)` sets Completed only when every
   role in the `CompletionRule` has signed. Neither saves: call `AddSignatureAsync`, then `Complete`,
   then the ONE `SaveChanges`, so the signature and the status commit together.
-- Signature image format (D5): a PNG data URL, `data:image/png;base64,...`, at most 1,000,000
-  characters (`SignatureImage`). A bad image is a 400.
+- Signature image format (D5): a PNG data URL, `data:image/png;base64,...`, at most 500,000
+  characters and at most 2000 x 1000 px, read from the PNG header without decoding pixels
+  (`SignatureImage`; the client mirrors the caps in `signatureLimits.ts`). A bad image is a 400.
 - Saved signatures are served by `api/saved-signatures` (max 3 active per employee).
 
 **Files** (`Application/Common/Files/`):

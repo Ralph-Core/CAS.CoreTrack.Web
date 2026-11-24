@@ -46,21 +46,26 @@ New in CoreTrack:
   (BR-ACC-001, BR-ACC-003, BR-ACC-005): a record outside the caller's scope answers 404.
 - A refused action on a visible record answers 409 (old: 403, `ScorecardService.cs:236-237`; open
   question (r)).
-- One live signature per role, backed by a database index for Scorecard (BR-SIG-006).
+- One live signature per role (BR-SIG-006), enforced by `RecordLifecycle` (409). The database index on
+  `scr.Signatures` (ScorecardId, Role) is NOT in place yet; see Preconditions.
 
 ## Main entities
 
 Schema `scr` (`references/database/Sql/Scorecard_Schema.sql`, DESIGN NOTES at its top):
 
-- `scr.Scorecards`: the record, with Status (Pending / Completed, stored, BR-SIG-005),
-  `SnapshotAt`, supervisor comments and agent comments, soft delete (BR-SIG-007).
-- `scr.Signatures`: one row per role (supervisor, employee), BR-SIG-006.
+- `scr.Scorecards` (entity `Scorecard`): the record, with Status (Pending / Completed, stored,
+  BR-SIG-005; an EF concurrency token), `SnapshotAt`, the frozen `HasSfr3MetricsCard` and
+  `HasSfr3AggregateCard` flags, supervisor comments and agent comments, soft delete (BR-SIG-007). It
+  has no name columns.
+- `scr.Signatures` (`ScorecardSignature`): one row per role (supervisor, employee), BR-SIG-006. The
+  columns are `SignedByEmployeeId` and `Signature`, not the names `ISignature` expects, so an adapter
+  maps them to `ISignature` for `RecordLifecycle`.
 - `scr.AttendanceRecords`: the attendance snapshot, one row per ABSENT / LATE / UNDERTIME day.
 - `scr.ScoreRecords`: the SFR3 score snapshot, tagged by source.
 - `scr.ScoreSources` (SFR3_PERFORMANCE_METRIC, SFR3_SCORECARD_AGGREGATE) and
   `scr.DepartmentScoreSourceMap`: which departments get which source (BR-SCR-003).
 
-The Summary Report builder is shared with Performance Evaluation (BR-PEV-010).
+The Summary Report builder is shared with Performance Evaluation (BR-PEV-010, registered in Plan 03).
 
 ## Business rules
 
@@ -73,9 +78,10 @@ IDs are in `docs/BUSINESS-RULES.md`; all are `Proposed`.
 - BR-SCR-005: Summary Report frozen when the employee signs.
 - BR-SCR-006: no scored criteria.
 - Related: BR-ACC-001 to BR-ACC-005, BR-ACC-007 (Home awaiting count), BR-SIG-001 to BR-SIG-009.
-- Open questions: (e) email permission for DL/STL/TL, (g) "Last 3 months", (o) empty-duration LATE
-  row, (p) SFR3 cards on the acknowledgement page and the metrics window end, (q) email recipients,
-  (r) 409 vs 403.
+- Open questions: (d) HR-only access, (e) email permission for DL/STL/TL, (g) "Last 3 months",
+  (o) empty-duration LATE row, (p) SFR3 cards on the acknowledgement page and the metrics window end,
+  (q) email recipients, (r) 409 vs 403, (s) SFR3 cards hidden per page or per viewer, (t) BR-SIG-008
+  names read live, (u) default department 19 per source.
 
 ### Acceptance criteria
 
@@ -91,7 +97,7 @@ Test names use the rule ID, e.g. `BR_SCR_002_LateUnderOneMinute_IsDropped`.
   "Supervisor signature is required."
 - BR-SCR-001: Given today is 2026-12-03, when the user picks "Last month", then the period is
   2026-11-01 to 2026-11-30; when the user picks "This month", then 2026-12-01 to 2026-12-31.
-  ("Last 3 months" is open question (g).)
+  (Pending open question (g), as is "Last 3 months".)
 - BR-SCR-002: Given an employee with ABSENT on 2026-11-01 (period start) and UNDERTIME on 2026-11-30
   (period end) for the period 2026-11-01 to 2026-11-30, when the Summary Report is built, then both
   rows are listed.
@@ -142,19 +148,33 @@ BR-ACC-001; the table shows the action permissions only.
 | Admin, OM, BPM, DL, STL, TL | `scorecard.delete` | Delete (Admin/OM/BPM any, even signed; DL/STL/TL their own, unsigned only, BR-SIG-002) |
 | Admin, OM, BPM, DL, STL, TL | `scorecard.email` | Send the scorecard to the employee to sign (open question (e)) |
 | Every access type including Agent | `scorecard.acknowledge` | Open and sign scorecards about themselves (BR-ACC-002) |
-| HR Personnel | `scorecard.view` | View all, read only |
 | Agent | `scorecard.view` | Own scorecards only |
+
+HR Personnel holds no `scorecard.*` permission (decision D2), so it has no scorecard access. The HR
+My Records menu row exists but leads to Unauthorized. Whether to grant HR view access or drop the row
+is open question (d) and Ralph's decision.
 
 ## Endpoints
 
-Summary only; the Swagger/OpenAPI document is the full reference. Plan 02 fixes the routes; the
-old portal's routes are in `Controllers/ScorecardController.cs` (submit, dashboard, user_dashboard,
-details, summary_report, download_record, send_employee_scorecard, details_acknowledgement,
-submit_employee_acknowledgement, update, delete).
+Summary only; the Swagger/OpenAPI document is the full reference. Source:
+`Web.Server/Controllers/ScorecardsController.cs`, base route `api/scorecards`. A record outside the
+caller's scope answers 404, a refused action on a visible record 409, a missing permission 403.
 
-| Method | Route | Permission | Purpose |
-|--------|-------|------------|---------|
-| | | | To be listed when Plan 02 builds the API |
+| Method | Route | Permission | Behaviour |
+|--------|-------|------------|-----------|
+| POST | `/table` | `scorecard.view` | Server-side table of scorecards in scope. A read sent as POST, allowed during an Admin role preview. No-store. |
+| GET | `/mine` | `scorecard.view` | The caller's own scorecards (My Records). No-store. |
+| GET | `/{id}` | `scorecard.view` | Detail from the stored snapshot. No-store. |
+| GET | `/summary-report` | `scorecard.create` | Live Summary Report for the entry form (employee, department, period as query); nothing is saved. No-store. |
+| POST | `/` | `scorecard.create` | Submit: supervisor signature, Status Pending, snapshot saved. |
+| PUT | `/{id}` | `scorecard.edit` | Edit and refresh the snapshot; 409 once the employee has signed. |
+| DELETE | `/{id}` | `scorecard.delete` | Soft delete (BR-SIG-002). |
+| POST | `/{id}/acknowledge` | `scorecard.acknowledge` | Employee comments and signature; Completed; then a best-effort signed email. |
+| GET | `/{id}/pdf` | `scorecard.view` | Signed-or-current PDF built from the stored snapshot, `Content-Disposition: attachment`, `nosniff`. No-store. |
+| POST | `/{id}/email` | `scorecard.email` | Pending: to-sign email to the employee. Signed by the employee: re-send of the signed email. |
+| GET | `/dropdowns/departments` | `scorecard.view` | Department list for the entry form. |
+| GET | `/dropdowns/business-units` | `scorecard.view` | Business units of `departmentId`. |
+| GET | `/dropdowns/employees` | `scorecard.view` | Employees of `departmentId` (and optional `businessUnitId`), narrowed to the caller's scope minus themselves. |
 
 ### Email recipients in the old portal (Plan 02 Task 4 input)
 
@@ -197,24 +217,75 @@ Employee-to-sign email, sent by `scorecard.email` (`SendScorecardEmployee`, `Sco
 ## Dependencies on other modules
 
 - SFR3 Analytics (Plan 08): the SFR3 Performance Metrics and Scorecard Aggregate rows the Summary
-  Report reads, always `WHERE IsCurrent = 1` (BR-SFR3-005); employee matching by system name
-  (BR-SFR3-004). Until the SFR3 module is built, the cards are empty for the department.
+  Report reads, always `WHERE IsCurrent = 1` (BR-SFR3-005, registered in Plan 08); employee matching by
+  system name (BR-SFR3-004, registered in Plan 08). Until the SFR3 module is built, the cards are empty for the department.
 - Attendance: `app.StaffingLogsView` (entity `VwStaffing`, ADR 0008), the source of ABSENT / LATE /
   UNDERTIME rows (BR-SCR-002).
-- Performance Evaluation (Plan 03): shares the Summary Report builder (BR-PEV-010).
+- Performance Evaluation (Plan 03): shares the Summary Report builder (BR-PEV-010, registered in Plan 03).
 - Access (Plan 01): `IRecordScope` and the signature lifecycle (BR-ACC-001 to BR-ACC-005,
   BR-SIG-001 to BR-SIG-009).
 - Portal Home: the awaiting count and recent activity sources (BR-ACC-007, BR-ACC-008) and the My
   records page `/scorecards/my-records` (`docs/modules/dashboard.md`).
-- Open decisions: D3 (PDF library) and D9 (sender address) for Task 4.
+- Decided: D3 = QuestPDF Community, rendered locally, layout rebuilt in code from the old Word
+  template (Ralph, 2026-11-24). D9 (sender address): `Email:From` and `Email:Smtp:Host`, see gotchas.
+
+## Preconditions before merge or deploy
+
+All are Ralph's steps (the SQL under `references/database/` is his, ADR 0008 section 5):
+
+1. Run `Manual/scr_align_1_Sfr3CardFlags.sql` and `Manual/scr_align_2_SignatureRoleUnique.sql` on dev
+   (the second stops and lists case-insensitive duplicate signatures if there are any).
+2. Refresh `Current/scr_tables.sql`. The EF mapping of the `scr.Signatures` (ScorecardId, Role)
+   unique index is added only after that (ADR 0008 section 3); until then the Status and
+   `IsDeleted` concurrency tokens guard the double-acknowledge and edit-versus-acknowledge races.
+   The code already maps the two flag columns, so step 1 must precede running this branch.
+3. Add `HasSfr3MetricsCard` and `HasSfr3AggregateCard` to the INSERT in
+   `Migration/06_Scorecard_Migration.sql` (value `CASE WHEN CurrentDepartmentId = 19`) before the next
+   reset.
+4. Re-run `Sql/App_Menus_And_Grants.sql` for the My Records row.
+5. Fill `Email:*` per environment (`From`, `Smtp:*`, `AppUrl`); committed settings hold empty values.
+6. Run `npm run verify:templates` once the working tree is clean (it was skipped on a dirty tree).
 
 ## Known gotchas
 
-- The SFR3 metrics window end: the old metrics query excludes the period end date
+- The snapshot is frozen. `HasSfr3MetricsCard` and `HasSfr3AggregateCard` are stored columns written
+  with the snapshot; no read path (detail, PDF, email) recomputes cards or rows from the live setting
+  or views. Changing `scr.DepartmentScoreSourceMap` affects only scorecards submitted or edited
+  afterwards.
+- `ISummaryReportBuilder.BuildAsync` takes the department explicitly (BR-SCR-003). The caller resolves
+  it once; the builder does not look it up, so create, edit and the live preview must pass the same one.
+- SFR3 metrics window end: the old metrics query excludes the period end date
   (`EmployeeSummaryReportRepository.cs:54`), the aggregate query includes it (`:72-75`). CoreTrack keeps
-  both as they were (metrics exclusive, aggregates inclusive). Open question (p): Ralph can choose
-  otherwise.
-- The old attendance filter keeps a LATE row whose duration is empty (`:31-33`). Open question (o).
+  both as they were (metrics exclusive, aggregates inclusive). Open question (p).
+- A LATE row with an empty duration is kept; only a known duration under 1 minute is dropped (old
+  `:31-33`). Open question (o).
+- 409 after signing: edit or delete (non-admin) of an employee-signed scorecard answers 409, as does
+  any concurrency conflict (two acknowledges, edit versus acknowledge; `UnitOfWork.SaveChangesAsync`
+  maps `DbUpdateConcurrencyException` to 409 for every module).
+- The email after acknowledge is best-effort: a PDF or send failure is logged and never undoes the
+  signature. The failure text shown to callers is generic.
+- `POST /{id}/email` depends on status: if the employee has signed (Completed, or a live employee
+  signature on a migrated Pending row) it re-sends the signed email (To evaluator, Cc employee, PDF);
+  otherwise it sends the to-sign email to the employee, without attachment.
+- D9: when `Email:From` or `Email:Smtp:Host` is empty the send is skipped with a logged warning, with
+  no exception; callers cannot tell. A throttle and a "not configured" message wait for Plan 12.
+- `Email:AppUrl` (the login link in emails) counts only as an absolute https URL (http only in
+  Development); otherwise the link is left out. `Email:Smtp:AllowPlaintext` must be `true` to send
+  without TLS to a non-loopback host; credentials are never sent in clear text.
+- Signature caps: PNG data URL only, at most 2000 x 1000 px (read from the IHDR header, pixels never
+  decoded) and at most 500,000 characters (`Application/Common/Records/SignatureImage.cs`). The client
+  mirrors them in `shared/coretrack/lib/signatureLimits.ts` and scales the pad down; keep both in step.
+  The PDF renderer also shows a blank for a signature over the caps.
+- Comments are at most 4000 characters and the evaluation period at most 366 days (it bounds the
+  Summary Report queries).
+- PDF and record GETs are no-store (`[NoStore]`), including `/summary-report`; keep it on new GETs that
+  return personal data. Controllers never write on GET (preview read-only, SECURITY-NOTES).
+- Names and Business Unit on the detail and PDF are read live from HRIS, not frozen, because
+  `scr.Scorecards` has no name columns (open question (t)).
+- The SFR3 cards are hidden per page (acknowledgement page only), not per viewer: the employee can
+  still see them on the detail page and the PDF while Pending (open question (s)).
+- The default department 19 applies per source: an unmapped metrics source defaults to 19 even if the
+  aggregate source is mapped, and the reverse (open question (u)).
 - The old Edit and Download buttons regenerated everything live; any test that compares a signed PDF
   before and after a re-upload must expect no difference (BR-SCR-005).
 - "Signed" means the EMPLOYEE signed (glossary); a supervisor-signed scorecard is Pending and still

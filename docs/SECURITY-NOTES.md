@@ -210,12 +210,12 @@ access-control endpoints onto their own permission codes remains a possible late
   that resolves `IFileReader` from `IServiceProvider` by hand is still only caught in review.
 - **Rich text is not sanitised on the server yet.** `RichTextField` is client-only; the first module
   that stores rich text must add a shared server-side sanitiser.
-- **Signature images are checked by prefix and length, never decoded (audit L1, deferred).**
-  `SignatureImage.Validate` accepts any string that starts `data:image/png;base64,` and is at most
-  1,000,000 characters, so the value may be arbitrary text. React attribute binding is safe today.
-  Before Plan 02 renders signatures into a PDF or an HTML email: decode with
-  `Convert.TryFromBase64String`, require the PNG magic bytes, and attribute-encode the value in every
-  template.
+- ~~Signature images are checked by prefix and length, never decoded (audit L1, deferred)~~ —
+  **resolved in Plan 02 (2026-11-24).** `SignatureImage.Validate` now requires the PNG data-URL prefix,
+  at most 500,000 characters, valid base64, the PNG magic bytes and an IHDR header of at most
+  2000 x 1000 px (header only, pixels never decoded). The PDF renderer re-checks the size before the
+  decoder and draws a blank otherwise (a decompression bomb would have cost about 2 GB per render).
+  The client mirrors the caps.
 - **Saved signatures can grow without bound through create/delete churn (audit L2, accepted).** Each
   employee may hold 3 active saved signatures, but deleted rows are kept as history (BR-SIG-007) and
   there is no rate limit or total cap, so "create 3, delete 3" with ~1 MB values grows
@@ -227,6 +227,15 @@ access-control endpoints onto their own permission codes remains a possible late
   reviewers check it on every new GET. A persistence-level guard (refuse SaveChanges with changes
   during a preview) and a preview-aware `IEmailSender` are the defence in depth to add when the first
   such feature arrives.
+
+## Plan 02 residuals (security audit, 2026-11-24)
+
+- **L2: no throttle on `POST /api/scorecards/{id}/email`, and no "not configured" message.** A Team
+  Lead can re-send the to-sign email repeatedly, and a send skipped under D9 looks like success.
+  Ruling: deferred to Plan 12 (queue and send log; needs a result channel on `IEmailSender`).
+- **L7: dependency advisories.** A High advisory on SQLitePCLRaw (test projects only) and the
+  pre-existing npm advisories are not introduced by this branch and are not fixed on it; tracked
+  separately.
 
 ---
 
