@@ -57,6 +57,26 @@ public class SummaryReportBuilderTests
 		Assert.Equal([Start, End], result.Select(r => r.ShiftDate)); // ordered by shift date
 	}
 
+	[Fact]
+	public void BR_SCR_002_tags_match_ignoring_case_and_store_the_canonical_remark()
+	{
+		var result = AttendanceRules.Count(
+			[Row("absent", new DateTime(2026, 10, 3)), Row("Late", new DateTime(2026, 10, 4), TimeSpan.FromMinutes(5))], Start, End);
+
+		Assert.Equal(["ABSENT", "LATE"], result.Select(r => r.AttendanceRemarks));
+	}
+
+	[Fact]
+	public async Task BR_SCR_002_builder_fetches_only_listed_tags()
+	{
+		var f = new Fixture();
+		f.Staffings.Add(Row("PRESENT", new DateTime(2026, 10, 6), id: 2));
+
+		var report = await f.Build().BuildAsync(Emp, Start, End);
+
+		Assert.Single(report.Attendance); // the PRESENT row is filtered out in the query
+	}
+
 	// ---- BR-SCR-003 ----
 
 	private static PerformanceMetric Metric(int id, DateOnly start, bool current = true, int? emp = Emp) =>
@@ -66,16 +86,17 @@ public class SummaryReportBuilderTests
 		new() { AggregateId = id, EmployeeId = Emp, Month = month, IsCurrent = current, PerformanceScore = 80, Team = "T", SystemName = "x", ScorecardCadence = "Monthly" };
 
 	[Fact]
-	public void BR_SCR_003_sfr3_rows_are_current_and_inclusive_at_both_ends()
+	public void BR_SCR_003_metrics_end_is_exclusive_and_aggregates_end_is_inclusive()
 	{
 		var metrics = Sfr3Rules.Metrics(
-			[Metric(1, Start.AddDays(-1)), Metric(2, Start), Metric(3, End), Metric(4, End.AddDays(1)),
+			[Metric(1, Start.AddDays(-1)), Metric(2, Start), Metric(3, End.AddDays(-1)), Metric(4, End), Metric(7, End.AddDays(1)),
 			 Metric(5, Start.AddDays(3), current: false), Metric(6, Start.AddDays(3), emp: 99)], Emp, Start, End);
-		Assert.Equal([2, 3], metrics.Select(m => m.MetricId));
+		Assert.Equal([2, 3], metrics.Select(m => m.MetricId)); // StartOfPeriod == period end (4) is EXCLUDED, as in the old portal
 
 		var aggregates = Sfr3Rules.Aggregates(
 			[Aggregate(1, new DateOnly(2026, 9, 30)), Aggregate(2, Start), Aggregate(3, End), Aggregate(4, new DateOnly(2026, 11, 1)),
 			 Aggregate(5, Start, current: false)], Emp, Start, End);
+		// the aggregate in the end month (3) is INCLUDED
 		Assert.Equal([2, 3], aggregates.Select(a => a.AggregateId));
 	}
 

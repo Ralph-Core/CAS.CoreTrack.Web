@@ -210,9 +210,10 @@ Employee-to-sign email, sent by `scorecard.email` (`SendScorecardEmployee`, `Sco
 
 ## Known gotchas
 
-- Old and new disagree on the SFR3 metrics window end: the old metrics query excludes the period end
-  date (`EmployeeSummaryReportRepository.cs:54`), the aggregate query includes it (`:72-75`). Open
-  question (p).
+- The SFR3 metrics window end: the old metrics query excludes the period end date
+  (`EmployeeSummaryReportRepository.cs:54`), the aggregate query includes it (`:72-75`). CoreTrack keeps
+  both as they were (metrics exclusive, aggregates inclusive). Open question (p): Ralph can choose
+  otherwise.
 - The old attendance filter keeps a LATE row whose duration is empty (`:31-33`). Open question (o).
 - The old Edit and Download buttons regenerated everything live; any test that compares a signed PDF
   before and after a re-upload must expect no difference (BR-SCR-005).

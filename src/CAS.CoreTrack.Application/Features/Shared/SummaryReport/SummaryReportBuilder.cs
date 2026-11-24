@@ -28,7 +28,8 @@ public sealed class SummaryReportBuilder(IUnitOfWork unitOfWork, IQueryExecutor 
 		var until = periodEnd.AddDays(1).ToDateTime(TimeOnly.MinValue);
 		var staffings = await executor.ToListAsync(
 			unitOfWork.Repository<VwStaffing>().Query()
-				.Where(s => s.EmployeeId == employeeId && s.ShiftDate >= from && s.ShiftDate < until), ct);
+				.Where(s => s.EmployeeId == employeeId && s.ShiftDate >= from && s.ShiftDate < until
+						&& AttendanceRules.ListedTags.Contains(s.Tag!)), ct);
 		var attendance = AttendanceRules.Count(staffings, periodStart, periodEnd);
 
 		var scores = await BuildScoresAsync(employeeId, periodStart, periodEnd, ct);
@@ -64,7 +65,7 @@ public sealed class SummaryReportBuilder(IUnitOfWork unitOfWork, IQueryExecutor 
 		{
 			var rows = await executor.ToListAsync(
 				unitOfWork.Repository<PerformanceMetric>().Query()
-					.Where(r => r.IsCurrent && r.EmployeeId == employeeId && r.StartOfPeriod >= periodStart && r.StartOfPeriod <= periodEnd), ct);
+					.Where(r => r.IsCurrent && r.EmployeeId == employeeId && r.StartOfPeriod >= periodStart && r.StartOfPeriod < periodEnd), ct);
 			scores.AddRange(Sfr3Rules.Metrics(rows, employeeId, periodStart, periodEnd).Select(r =>
 				new SummaryScoreRow(metricSource.ScoreSourceId, r.MetricId, r.StartOfPeriod, r.Cadence, r.PerformanceScore, null, r.Notes)));
 		}
