@@ -35,6 +35,10 @@ public class Scorecard : IAuditableRecord
 	public string Status { get; set; } = null!;
 	/// <summary>When attendance and scores were last frozen into the snapshot tables.</summary>
 	public DateTime? SnapshotAt { get; set; }
+	/// <summary>SFR3 Performance Metrics card applies. Frozen at submit (BR-SCR-005); no DB default, the service sets it.</summary>
+	public bool HasSfr3MetricsCard { get; set; }
+	/// <summary>SFR3 Scorecard Aggregate card applies. Frozen at submit (BR-SCR-005); no DB default, the service sets it.</summary>
+	public bool HasSfr3AggregateCard { get; set; }
 
 	// Audit (IsDeleted = not available on the frontend, ADR 0002)
 	public bool IsDeleted { get; set; }

@@ -27,8 +27,14 @@ public class ScorecardConfiguration : IEntityTypeConfiguration<Scorecard>
 		builder.Property(e => e.SupervisorComments).HasColumnName("SupervisorComments").HasColumnType("nvarchar(max)");
 		builder.Property(e => e.AgentComments).HasColumnName("AgentComments").HasColumnType("nvarchar(max)");
 		builder.Property(e => e.Status).HasColumnName("Status").HasMaxLength(50).IsRequired()
-			.HasDefaultValue("Pending").ValueGeneratedNever();
+			.HasDefaultValue("Pending").ValueGeneratedNever()
+			// Race guard: UPDATE ... WHERE Status = <value read>. A second acknowledgement or an edit after
+			// signing loses with DbUpdateConcurrencyException (mapped to 409).
+			.IsConcurrencyToken();
 		builder.Property(e => e.SnapshotAt).HasColumnName("SnapshotAt").HasColumnType("datetime");
+		// Frozen SFR3 card flags: BIT NOT NULL with no default, the service always sets them (D6).
+		builder.Property(e => e.HasSfr3MetricsCard).HasColumnName("HasSfr3MetricsCard").ValueGeneratedNever();
+		builder.Property(e => e.HasSfr3AggregateCard).HasColumnName("HasSfr3AggregateCard").ValueGeneratedNever();
 		builder.Property(e => e.IsDeleted).HasColumnName("IsDeleted").HasDefaultValue(false).ValueGeneratedNever();
 		// INT NOT NULL: a save with no signed-in user is refused by AuditableEntityInterceptor.
 		builder.Property(e => e.CreatedBy).HasColumnName("CreatedBy").IsRequired();

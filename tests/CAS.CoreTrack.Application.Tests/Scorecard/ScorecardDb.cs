@@ -70,6 +70,7 @@ public sealed class ScorecardDb : IDisposable
 				PeriodStartDate TEXT NOT NULL, PeriodEndDate TEXT NOT NULL, EvaluationDate TEXT NOT NULL,
 				SupervisorComments TEXT, AgentComments TEXT,
 				Status TEXT NOT NULL CHECK (Status IN ('Pending', 'Completed')), SnapshotAt TEXT,
+				HasSfr3MetricsCard INTEGER NOT NULL, HasSfr3AggregateCard INTEGER NOT NULL,
 				IsDeleted INTEGER NOT NULL DEFAULT 0, CreatedBy INTEGER NOT NULL, CreatedAt TEXT NOT NULL,
 				UpdatedBy INTEGER, UpdatedAt TEXT);
 			CREATE TABLE scr.Signatures (ScorecardSignatureId INTEGER PRIMARY KEY AUTOINCREMENT,
