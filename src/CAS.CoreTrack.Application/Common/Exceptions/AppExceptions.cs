@@ -14,4 +14,10 @@ public class ValidationException(IDictionary<string, string[]> errors)
 
 public class ForbiddenException(string message) : Exception(message);
 
-public class ConflictException(string message) : Exception(message);
+public class ConflictException : Exception
+{
+	public ConflictException(string message) : base(message) { }
+
+	/// <summary>Keeps the underlying cause (e.g. a lost concurrency race) for the logs; the client sees only the message.</summary>
+	public ConflictException(string message, Exception innerException) : base(message, innerException) { }
+}

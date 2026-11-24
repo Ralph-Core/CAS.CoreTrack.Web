@@ -14,11 +14,4 @@ public interface IScorecardDocumentService
 	/// Scoped (404 out of scope); failures surface to the caller.
 	/// </summary>
 	Task<ApiResponse> SendEmailAsync(int id, CancellationToken ct = default);
-
-	/// <summary>
-	/// The signed-scorecard email sent after the employee signs. No scope check: the caller has just
-	/// signed the record. Throws on failure; <see cref="IScorecardService.AcknowledgeAsync"/> makes it
-	/// best-effort.
-	/// </summary>
-	Task SendSignedAsync(int id, CancellationToken ct = default);
 }

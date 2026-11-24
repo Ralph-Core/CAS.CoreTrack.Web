@@ -1,4 +1,5 @@
 using CAS.CoreTrack.Application.Common.Access;
+using CAS.CoreTrack.Application.Common.Documents;
 using CAS.CoreTrack.Application.Common.Exceptions;
 using CAS.CoreTrack.Application.Common.Interfaces;
 using CAS.CoreTrack.Application.Common.Models;
@@ -23,7 +24,10 @@ public sealed class ScorecardService(
 	IRecordLifecycle lifecycle,
 	IEmployeeDirectory directory,
 	ISummaryReportBuilder summaryReport,
-	IScorecardDocumentService documents,
+	IPdfRenderer pdfRenderer,
+	IEmailSender emailSender,
+	IEmailTemplate emailTemplate,
+	IEmailLinks emailLinks,
 	IDateTimeProvider clock,
 	ILogger<ScorecardService> logger) : IScorecardService
 {
@@ -42,7 +46,10 @@ public sealed class ScorecardService(
 		SearchableColumns = ["EmployeeName", "EvaluatorName", "DepartmentName", "Status"]
 	};
 
-	private readonly ScorecardReader _reader = new(unitOfWork, executor, summaryReport);
+	private readonly ScorecardReader _reader = new(unitOfWork, executor);
+
+	// The signed email after acknowledgement; internal, so it is reachable only from here and the document service.
+	private readonly ScorecardMail _mail = new(unitOfWork, executor, directory, pdfRenderer, emailSender, emailTemplate, emailLinks);
 
 	private IGenericRepository<Scorecard> Repository => unitOfWork.Repository<Scorecard>();
 
@@ -204,7 +211,10 @@ public sealed class ScorecardService(
 		// undoes or masks the saved signature (old ScorecardService.cs:208-218).
 		try
 		{
-			await documents.SendSignedAsync(id, ct);
+			// CancellationToken.None: the signature is committed; a client that disconnects now must not
+			// cancel the email the evaluator is owed. The record was just loaded through the scope.
+			var header = await _reader.HeaderAsync(id, CancellationToken.None);
+			await _mail.SendSignedAsync(await _reader.DetailAsync(header!, CancellationToken.None), CancellationToken.None);
 		}
 		catch (Exception ex)
 		{
@@ -241,6 +251,9 @@ public sealed class ScorecardService(
 			scorecard.ScoreRecords.Add(record);
 		}
 
+		// BR-SCR-003 / BR-SCR-005: the card decision is frozen with the rows; reads never consult the setting.
+		scorecard.HasSfr3MetricsCard = report.Cards.ShowMetrics;
+		scorecard.HasSfr3AggregateCard = report.Cards.ShowAggregates;
 		scorecard.SnapshotAt = now;
 	}
 

@@ -10,6 +10,7 @@ using CAS.CoreTrack.Infrastructure.Persistence.UnitOfWork;
 using CAS.CoreTrack.Infrastructure.Records;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
@@ -147,7 +148,7 @@ public sealed class ScorecardDb : IDisposable
 		services.AddScoped<AuditableEntityInterceptor>();
 		services.AddDbContext<CurrentApplicationDbContext>((sp, options) => options
 			.UseSqlite(_connection)
-			.AddInterceptors(sp.GetRequiredService<AuditableEntityInterceptor>()));
+			.AddInterceptors(sp.GetRequiredService<AuditableEntityInterceptor>(), _beforeSave));
 		services.AddLogging(logging => logging.SetMinimumLevel(LogLevel.Trace).AddProvider(Logs));
 		services.AddSingleton<IQueryExecutor>(Executor);
 		services.AddScoped<IDataTableBuilder, DataTableBuilder>();
@@ -157,6 +158,7 @@ public sealed class ScorecardDb : IDisposable
 		services.AddSingleton<IPdfRenderer>(Pdf);
 		services.AddSingleton<IEmailSender>(Email);
 		services.AddSingleton<IEmailTemplate, HtmlEmailTemplate>();
+		services.AddSingleton<IEmailLinks>(Links);
 		services.AddApplication();
 		_provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
 	}
@@ -165,6 +167,15 @@ public sealed class ScorecardDb : IDisposable
 	public FakePdfRenderer Pdf { get; } = new();
 	public RecordingEmailSender Email { get; } = new();
 	public RecordingQueryExecutor Executor { get; } = new();
+	public FakeEmailLinks Links { get; } = new();
+
+	private readonly BeforeSaveHook _beforeSave = new();
+
+	/// <summary>
+	/// Runs once, inside the NEXT save of any request, before that save sends its commands: the way to let a
+	/// second request commit between the first request's read and its write (a race, deterministically).
+	/// </summary>
+	public Func<Task>? BeforeNextSave { get => _beforeSave.Action; set => _beforeSave.Action = value; }
 
 	/// <summary>One HTTP request as the given person, with their access types (or the override).</summary>
 	public AsyncServiceScope Request(int employeeId, params string[] codes)
@@ -276,4 +287,29 @@ public sealed class RecordingQueryExecutor : IQueryExecutor
 
 	public Task<T?> FirstOrDefaultAsync<T>(IQueryable<T> query, CancellationToken ct = default) =>
 		_inner.FirstOrDefaultAsync(query, ct);
+}
+
+/// <summary>A configurable <see cref="IEmailLinks"/>; set <see cref="AppUrl"/> to null for "not configured".</summary>
+public sealed class FakeEmailLinks : IEmailLinks
+{
+	public string? AppUrl { get; set; } = "https://coretrack.example.test/cas/coretrack/";
+}
+
+/// <summary>Runs a one-shot action at the start of a save (see <see cref="ScorecardDb.BeforeNextSave"/>).</summary>
+internal sealed class BeforeSaveHook : SaveChangesInterceptor
+{
+	public Func<Task>? Action { get; set; }
+
+	public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+		DbContextEventData eventData, InterceptionResult<int> result, CancellationToken ct = default)
+	{
+		// One-shot, cleared first, so the other request's own save does not run it again.
+		if (Action is { } action)
+		{
+			Action = null;
+			await action();
+		}
+
+		return await base.SavingChangesAsync(eventData, result, ct);
+	}
 }

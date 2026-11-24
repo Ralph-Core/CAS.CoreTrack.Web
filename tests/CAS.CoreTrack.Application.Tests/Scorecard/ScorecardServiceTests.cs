@@ -203,6 +203,133 @@ public sealed class ScorecardServiceTests : IDisposable
 		Assert.Equal(2, _db.Scalar($"SELECT COUNT(*) FROM scr.Signatures WHERE ScorecardId = {id}"));
 	}
 
+	// ---- BR-SCR-005: the SFR3 card decision is frozen with the snapshot (fix round 1, I1) -----
+
+	/// <summary>Maps SFR3 department 7 to both cards, so 19 no longer qualifies by default (BR-SCR-003).</summary>
+	private void MapBothCardsToDepartment7() =>
+		_db.Exec($"INSERT INTO scr.DepartmentScoreSourceMap (MapId, DepartmentId, ScoreSourceId) VALUES " +
+			$"(1, {OtherDepartment}, 1), (2, {OtherDepartment}, 2)");
+
+	[Fact]
+	public async Task BR_SCR_005_signed_empty_card_survives_a_setting_change()
+	{
+		// Department 19, default setting: both cards apply, and the aggregate card has no rows.
+		_db.Metric(1, Agent10, "2026-11-02", 91.5m);
+		var id = await CreateAsync(TlA, Agent10);
+		await AcknowledgeAsync(Agent10, id);
+		Assert.Equal((1L, 1L), (_db.Scalar($"SELECT HasSfr3MetricsCard FROM scr.Scorecards WHERE ScorecardId = {id}"),
+			_db.Scalar($"SELECT HasSfr3AggregateCard FROM scr.Scorecards WHERE ScorecardId = {id}")));
+
+		// The setting moves the cards to department 7 only.
+		MapBothCardsToDepartment7();
+
+		var detail = await DetailAsync(TlA, id);
+		await Docs(TlA, d => d.GetPdfAsync(id));
+		var pdfModel = Assert.IsType<ScorecardDetailDto>(_db.Pdf.Rendered.Last().Model);
+
+		foreach (var report in new[] { detail.SummaryReport, pdfModel.SummaryReport })
+		{
+			Assert.True(report.ShowSfr3Aggregates);   // the empty card it was signed with ("No available report")
+			Assert.Empty(report.Sfr3Aggregates);
+			Assert.True(report.ShowSfr3Metrics);
+			Assert.Equal([91.5m], report.Sfr3Metrics.Select(m => m.PerformanceScore));
+		}
+	}
+
+	[Fact]
+	public async Task BR_SCR_005_signed_record_gains_no_card_from_a_later_mapping()
+	{
+		// Department 7, default setting: no card.
+		var id = await CreateAsync(TlB, Agent20);
+		await AcknowledgeAsync(Agent20, id);
+
+		// The setting now maps department 7.
+		MapBothCardsToDepartment7();
+
+		var detail = await DetailAsync(TlB, id);
+		await Docs(TlB, d => d.GetPdfAsync(id));
+		var pdfModel = Assert.IsType<ScorecardDetailDto>(_db.Pdf.Rendered.Last().Model);
+
+		foreach (var report in new[] { detail.SummaryReport, pdfModel.SummaryReport })
+		{
+			Assert.False(report.ShowSfr3Metrics);
+			Assert.False(report.ShowSfr3Aggregates);
+		}
+	}
+
+	[Fact]
+	public async Task BR_SCR_005_unsigned_edit_refreshes_the_card_decision()
+	{
+		var id = await CreateAsync(TlB, Agent20);
+		Assert.False((await DetailAsync(TlB, id)).SummaryReport.ShowSfr3Metrics);
+		MapBothCardsToDepartment7();
+
+		var edited = (await As(TlB, s => s.UpdateAsync(id, Edit()))).Data!;
+
+		Assert.True(edited.SummaryReport.ShowSfr3Metrics);
+		Assert.True(edited.SummaryReport.ShowSfr3Aggregates);
+		Assert.Equal(1, _db.Scalar($"SELECT HasSfr3MetricsCard FROM scr.Scorecards WHERE ScorecardId = {id}"));
+	}
+
+	[Fact]
+	public void BR_SCR_005_no_read_path_consults_the_live_setting()
+	{
+		// The reader builds detail, PDF model and email from the stored flags only: it has no builder to ask.
+		var reader = typeof(IScorecardService).Assembly.GetType("CAS.CoreTrack.Application.Features.Scorecards.ScorecardReader")!;
+		Assert.DoesNotContain(reader.GetConstructors().Single().GetParameters(),
+			p => p.ParameterType == typeof(Features.Shared.SummaryReport.ISummaryReportBuilder));
+	}
+
+	// ---- races (fix round 1, I3): two requests interleaved on the real database ----------------
+
+	[Fact]
+	public async Task BR_SIG_006_double_acknowledgement_race_stores_one_signature_and_sends_one_email()
+	{
+		var id = await CreateAsync(TlA, Agent10);
+		// Request B acknowledges between request A's read (Pending, unsigned) and A's write.
+		_db.BeforeNextSave = () => AcknowledgeAsync(Agent10, id, "From B");
+
+		var error = await Assert.ThrowsAsync<ConflictException>(() => AcknowledgeAsync(Agent10, id, "From A"));
+
+		Assert.Equal(Infrastructure.Persistence.UnitOfWork.UnitOfWork.ConcurrencyMessage, error.Message);
+		Assert.Equal(1, _db.Scalar($"SELECT COUNT(*) FROM scr.Signatures WHERE ScorecardId = {id} AND Role = 'employee'"));
+		Assert.Equal("From B", _db.Text($"SELECT AgentComments FROM scr.Scorecards WHERE ScorecardId = {id}"));
+		Assert.Equal("Completed", _db.Text($"SELECT Status FROM scr.Scorecards WHERE ScorecardId = {id}"));
+		Assert.Single(_db.Email.Sent);
+	}
+
+	[Fact]
+	public async Task BR_SIG_002_edit_loaded_before_signing_and_saved_after_is_refused()
+	{
+		_db.Staffing(Agent10, "2026-11-03", "ABSENT");
+		var id = await CreateAsync(TlA, Agent10);
+		// The edit would grow the snapshot to 3 rows if it were saved.
+		_db.Staffing(Agent10, "2026-11-04", "ABSENT");
+		_db.Staffing(Agent10, "2026-11-05", "ABSENT");
+		var snapshotAt = _db.Text($"SELECT SnapshotAt FROM scr.Scorecards WHERE ScorecardId = {id}");
+		// The employee signs between the supervisor's read and the supervisor's write.
+		_db.BeforeNextSave = () => AcknowledgeAsync(Agent10, id);
+
+		var error = await Assert.ThrowsAsync<ConflictException>(() => As(TlA, s => s.UpdateAsync(id, Edit("Too late."))));
+
+		Assert.Equal(Infrastructure.Persistence.UnitOfWork.UnitOfWork.ConcurrencyMessage, error.Message);
+		Assert.Equal("Keep it up.", _db.Text($"SELECT SupervisorComments FROM scr.Scorecards WHERE ScorecardId = {id}"));
+		Assert.Equal(1, _db.Scalar($"SELECT COUNT(*) FROM scr.AttendanceRecords WHERE ScorecardId = {id}"));
+		Assert.Equal(snapshotAt, _db.Text($"SELECT SnapshotAt FROM scr.Scorecards WHERE ScorecardId = {id}"));
+		Assert.Equal("Completed", _db.Text($"SELECT Status FROM scr.Scorecards WHERE ScorecardId = {id}"));
+	}
+
+	[Fact]
+	public void Signed_email_is_not_reachable_through_a_public_contract()
+	{
+		// Minor 1: the unscoped "send the signed email" lives only in the internal ScorecardMail.
+		var publicMethods = typeof(IScorecardService).Assembly.GetExportedTypes()
+			.Where(t => t.Namespace == typeof(IScorecardService).Namespace)
+			.SelectMany(t => t.GetMethods())
+			.Select(m => m.Name);
+		Assert.DoesNotContain("SendSignedAsync", publicMethods);
+	}
+
 	// ---- create, edit, acknowledge ----------------------------------------------------------
 
 	[Fact]
@@ -382,9 +509,27 @@ public sealed class ScorecardServiceTests : IDisposable
 		Assert.Equal(["e1@corp.test"], message.Cc!);  // the requesting user
 		Assert.Equal("Scorecard Acknowledgement | First10 Last10", message.Subject);
 		Assert.Contains("Hi First10,", message.HtmlBody);
-		Assert.Contains("Please review and acknowledge the scorecard", message.HtmlBody);
+		Assert.Contains("Please review and acknowledge the scorecard by logging in to CoreTrack using the link below", message.HtmlBody);
+		// The link is the configured Email:AppUrl, never a URL written in Application; the product is CoreTrack.
+		Assert.Contains("<a href=\"https://coretrack.example.test/cas/coretrack/\">", message.HtmlBody);
+		Assert.DoesNotContain("onecoredevit.com/cas/app", message.HtmlBody);
+		Assert.DoesNotContain("OPS Portal", message.HtmlBody);
 		Assert.Null(message.Attachments);
 		Assert.Empty(_db.Pdf.Rendered);
+	}
+
+	[Fact]
+	public async Task BR_SCR_004_email_pending_leaves_the_link_out_when_no_app_url_is_configured()
+	{
+		var id = await CreateAsync(TlA, Agent10);
+		_db.Links.AppUrl = null;
+
+		await Docs(TlA, d => d.SendEmailAsync(id));
+
+		var body = Assert.Single(_db.Email.Sent).HtmlBody;
+		Assert.Contains("Please review and acknowledge the scorecard by logging in to CoreTrack.", body);
+		Assert.DoesNotContain("<a href", body[body.IndexOf("Hi First10,", StringComparison.Ordinal)..]);
+		Assert.DoesNotContain("link below", body);
 	}
 
 	[Fact]

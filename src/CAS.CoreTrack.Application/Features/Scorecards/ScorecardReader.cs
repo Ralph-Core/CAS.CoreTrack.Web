@@ -25,6 +25,10 @@ internal sealed record ScorecardHeader : IScopedRecord
 	public string? AgentComments { get; init; }
 	public string Status { get; init; } = string.Empty;
 	public DateTime? SnapshotAt { get; init; }
+
+	/// <summary>BR-SCR-003 / BR-SCR-005: the SFR3 cards as frozen with the snapshot (scr.Scorecards.HasSfr3*Card).</summary>
+	public bool HasSfr3MetricsCard { get; init; }
+	public bool HasSfr3AggregateCard { get; init; }
 	public bool IsSignedByEmployee { get; init; }
 }
 
@@ -39,7 +43,7 @@ internal sealed record ScorecardPerson(int EmployeeId, string FirstName, string 
 /// (BR-SCR-005), names from HRIS. No scope check here: callers pass what they read to
 /// <see cref="IRecordScope"/> first.
 /// </summary>
-internal sealed class ScorecardReader(IUnitOfWork unitOfWork, IQueryExecutor executor, ISummaryReportBuilder summaryReport)
+internal sealed class ScorecardReader(IUnitOfWork unitOfWork, IQueryExecutor executor)
 {
 	public static readonly ScopePolicy Policy = ScopePolicies.EmployeeRecord;
 
@@ -70,6 +74,8 @@ internal sealed class ScorecardReader(IUnitOfWork unitOfWork, IQueryExecutor exe
 				AgentComments = s.AgentComments,
 				Status = s.Status,
 				SnapshotAt = s.SnapshotAt,
+				HasSfr3MetricsCard = s.HasSfr3MetricsCard,
+				HasSfr3AggregateCard = s.HasSfr3AggregateCard,
 				// Same rule as ScorecardSigning.IsSignedByEmployee, in SQL (ToLower: migrated roles vary in case).
 				IsSignedByEmployee = s.Status == RecordStatus.Completed
 					|| s.Signatures.Any(g => !g.IsDeleted && g.Role.ToLower() == ScorecardSigning.Employee)
@@ -153,7 +159,7 @@ internal sealed class ScorecardReader(IUnitOfWork unitOfWork, IQueryExecutor exe
 				Signature = g.Signature,
 				SignedAt = g.SignedAt
 			}).ToList(),
-			SummaryReport = await StoredSummaryAsync(header.ScorecardId, header.DepartmentId, ct)
+			SummaryReport = await StoredSummaryAsync(header, ct)
 		};
 	}
 
@@ -161,21 +167,21 @@ internal sealed class ScorecardReader(IUnitOfWork unitOfWork, IQueryExecutor exe
 
 	/// <summary>
 	/// BR-SCR-005: the rows stored on the record, never recomputed (signed or not: an unsigned record's
-	/// rows were refreshed at its last save). A card shows when the record's department qualifies, or
-	/// when it holds rows for it, so a signed record never loses a card it was signed with.
+	/// rows were refreshed at its last save). Which SFR3 cards show is the decision stored with the
+	/// snapshot (HasSfr3MetricsCard / HasSfr3AggregateCard), so a later change of the setting changes nothing.
 	/// </summary>
-	private async Task<ScorecardSummaryReportDto> StoredSummaryAsync(int scorecardId, int? departmentId, CancellationToken ct)
+	private async Task<ScorecardSummaryReportDto> StoredSummaryAsync(ScorecardHeader header, CancellationToken ct)
 	{
 		var attendance = await executor.ToListAsync(
 			unitOfWork.Repository<ScorecardAttendanceRecord>().Query()
-				.Where(a => a.ScorecardId == scorecardId)
+				.Where(a => a.ScorecardId == header.ScorecardId)
 				.OrderBy(a => a.ShiftDate).ThenBy(a => a.AttendanceRecordId)
 				.Select(a => new SummaryAttendanceRow(a.ShiftDate, a.ShiftStart, a.ShiftEnd, a.ClockIn, a.ClockOut,
 					a.AttendanceRemarks, a.Late, a.Undertime)), ct);
 
 		var scores = await executor.ToListAsync(
 			unitOfWork.Repository<ScorecardScoreRecord>().Query()
-				.Where(r => r.ScorecardId == scorecardId)
+				.Where(r => r.ScorecardId == header.ScorecardId)
 				.OrderBy(r => r.PeriodStartDate).ThenBy(r => r.ScoreRecordId)
 				.Select(r => new StoredScore(r.ScoreSource.SourceCode, new ScorecardScoreDto
 				{
@@ -187,11 +193,11 @@ internal sealed class ScorecardReader(IUnitOfWork unitOfWork, IQueryExecutor exe
 					Notes = r.Notes
 				})), ct);
 
-		var cards = await summaryReport.Sfr3CardsAsync(departmentId, ct);
 		var metrics = scores.Where(s => s.SourceCode == ScoreSourceCodes.Sfr3PerformanceMetric).Select(s => s.Score).ToList();
 		var aggregates = scores.Where(s => s.SourceCode == ScoreSourceCodes.Sfr3ScorecardAggregate).Select(s => s.Score).ToList();
 
-		return Compose(attendance, cards.ShowMetrics || metrics.Count > 0, metrics, cards.ShowAggregates || aggregates.Count > 0, aggregates);
+		// BR-SCR-005: the card flags frozen with the snapshot, never the live setting.
+		return Compose(attendance, header.HasSfr3MetricsCard, metrics, header.HasSfr3AggregateCard, aggregates);
 	}
 
 	/// <summary>A freshly built report (the entry form's preview), split into the two cards.</summary>

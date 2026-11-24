@@ -87,6 +87,7 @@ public static class DependencyInjection
 		// Documents (Plan 02): the shared email layout, and placeholders that fail clearly until Task 4b
 		// registers the QuestPDF renderer and the SMTP sender in their place.
 		services.AddSingleton<IEmailTemplate, HtmlEmailTemplate>();
+		services.AddSingleton<IEmailLinks, ConfigurationEmailLinks>();
 		services.AddScoped<IPdfRenderer, NotConfiguredPdfRenderer>();
 		services.AddScoped<IEmailSender, NotConfiguredEmailSender>();
 
