@@ -1,6 +1,7 @@
 using CAS.CoreTrack.Application.Common.Models;
 using CAS.CoreTrack.Application.Features.Scorecards;
 using CAS.CoreTrack.Web.Server.Authorization;
+using CAS.CoreTrack.Web.Server.Filters;
 using Microsoft.AspNetCore.Mvc;
 
 namespace CAS.CoreTrack.Web.Server.Controllers;
@@ -17,17 +18,20 @@ public class ScorecardsController(
 {
 	[HttpPost("table")]
 	[ReadDuringPreview] // a read sent as POST: allowed during an Admin role preview
+	[NoStore] // SEC L1: personal data, never cached
 	[HasPermission("scorecard.view")]
 	public async Task<ActionResult<ApiResponse<DataTableResponse<ScorecardListItemDto>>>> GetTable(
 		[FromBody] ScorecardTableRequest request, CancellationToken ct) =>
 		Ok(await service.GetTableAsync(request, ct));
 
 	[HttpGet("mine")]
+	[NoStore]
 	[HasPermission("scorecard.view")]
 	public async Task<ActionResult<ApiResponse<List<ScorecardListItemDto>>>> GetMine(CancellationToken ct) =>
 		Ok(await service.GetMineAsync(ct));
 
 	[HttpGet("{id:int}")]
+	[NoStore]
 	[HasPermission("scorecard.view")]
 	public async Task<ActionResult<ApiResponse<ScorecardDetailDto>>> GetById(int id, CancellationToken ct) =>
 		Ok(await service.GetByIdAsync(id, ct));
@@ -63,6 +67,7 @@ public class ScorecardsController(
 		Ok(await service.AcknowledgeAsync(id, request, ct));
 
 	[HttpGet("{id:int}/pdf")]
+	[NoStore]
 	[HasPermission("scorecard.view")]
 	public async Task<IActionResult> DownloadPdf(int id, CancellationToken ct)
 	{

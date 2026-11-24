@@ -178,7 +178,7 @@ public sealed class AppSchemaDb : IDisposable
 	}
 }
 
-public sealed record LogEntry(string Category, LogLevel Level, string Message);
+public sealed record LogEntry(string Category, LogLevel Level, string Message, Exception? Exception = null);
 
 /// <summary>Records every log entry (rendered message) so tests can assert on level and content.</summary>
 public sealed class CapturingLoggerProvider : ILoggerProvider
@@ -200,7 +200,7 @@ public sealed class CapturingLoggerProvider : ILoggerProvider
 		public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
 			Func<TState, Exception?, string> formatter)
 		{
-			lock (owner._entries) owner._entries.Add(new LogEntry(category, logLevel, formatter(state, exception)));
+			lock (owner._entries) owner._entries.Add(new LogEntry(category, logLevel, formatter(state, exception), exception));
 		}
 	}
 }

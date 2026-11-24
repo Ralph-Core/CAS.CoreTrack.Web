@@ -19,8 +19,11 @@ public interface IRecordLifecycle
 	/// Adds a signature after the scope check (<c>IRecordScope.EnsureCanSignAsync</c>, so it cannot be
 	/// forgotten): pass the lookup result straight in, null included. Out of scope or missing is 404;
 	/// the wrong signer is 409; a Completed record is locked (409, BR-SIG-001); a bad image is a
-	/// ValidationException (400); a second live signature by the same role is 409 (BR-SIG-006; the
-	/// module's unique index is the backstop).
+	/// ValidationException (400); a second live signature by the same role is 409 (BR-SIG-006). The
+	/// database backstop, a unique index on the module's signatures table, is pending Ralph's align script
+	/// (scr.Signatures: not deployed yet); meanwhile the guard against a concurrent second signature or a
+	/// concurrent delete is the record's concurrency tokens (scr.Scorecards: Status and IsDeleted), which
+	/// turn the losing save into a 409.
 	/// <para><paramref name="role"/> must be one of the module's declared <paramref name="roles"/>
 	/// (case-insensitive; a role outside them is an <see cref="ArgumentException"/>, i.e. a programmer
 	/// error) and never comes from a request body. <see cref="SignatureRoles.EmployeeRole"/> maps to

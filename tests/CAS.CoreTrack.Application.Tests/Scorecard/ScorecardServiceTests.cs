@@ -1,3 +1,4 @@
+using CAS.CoreTrack.Application.Common.Documents;
 using CAS.CoreTrack.Application.Common.Exceptions;
 using CAS.CoreTrack.Application.Common.Models;
 using CAS.CoreTrack.Application.Common.Records;
@@ -320,6 +321,23 @@ public sealed class ScorecardServiceTests : IDisposable
 	}
 
 	[Fact]
+	public async Task BR_SIG_007_acknowledgement_loaded_before_a_delete_and_saved_after_is_refused()
+	{
+		var id = await CreateAsync(TlA, Agent10);
+		// SEC L4: an Admin deletes between the employee's read (available, Pending) and the employee's write.
+		_db.BeforeNextSave = () => As(Admin, s => s.DeleteAsync(id));
+
+		var error = await Assert.ThrowsAsync<ConflictException>(() => AcknowledgeAsync(Agent10, id));
+
+		Assert.Equal(Infrastructure.Persistence.UnitOfWork.UnitOfWork.ConcurrencyMessage, error.Message);
+		Assert.Equal(1, _db.Scalar($"SELECT IsDeleted FROM scr.Scorecards WHERE ScorecardId = {id}"));
+		Assert.Equal("Pending", _db.Text($"SELECT Status FROM scr.Scorecards WHERE ScorecardId = {id}"));
+		Assert.Null(_db.Text($"SELECT AgentComments FROM scr.Scorecards WHERE ScorecardId = {id}"));
+		Assert.Equal(0, _db.Scalar($"SELECT COUNT(*) FROM scr.Signatures WHERE ScorecardId = {id} AND Role = 'employee'"));
+		Assert.Empty(_db.Email.Sent);
+	}
+
+	[Fact]
 	public void Signed_email_is_not_reachable_through_a_public_contract()
 	{
 		// Minor 1: the unscoped "send the signed email" lives only in the internal ScorecardMail.
@@ -548,6 +566,32 @@ public sealed class ScorecardServiceTests : IDisposable
 		_db.Email.Fail = new InvalidOperationException("smtp down");
 		Assert.True((await AcknowledgeAsync(Agent11, second)).IsSuccess);
 		Assert.Equal("Completed", _db.Text($"SELECT Status FROM scr.Scorecards WHERE ScorecardId = {second}"));
+	}
+
+	[Fact]
+	public async Task BR_SCR_004_a_failed_signed_email_logs_the_type_and_smtp_status_never_the_message()
+	{
+		var first = await CreateAsync(TlA, Agent10);
+		var second = await CreateAsync(TlA, Agent11);
+
+		// SEC L6: an SMTP error text can carry addresses.
+		_db.Email.Fail = new InvalidOperationException("5.1.1 <e2@corp.test>: Recipient address rejected");
+		Assert.True((await AcknowledgeAsync(Agent10, first)).IsSuccess);
+		_db.Email.Fail = new EmailDeliveryException(550, new InvalidOperationException("550 <e2@corp.test> unknown user"));
+		Assert.True((await AcknowledgeAsync(Agent11, second)).IsSuccess);
+
+		var errors = _db.Logs.Entries.Where(e => e.Level == LogLevel.Error).ToList();
+		Assert.Equal(2, errors.Count);
+		Assert.All(errors, e =>
+		{
+			Assert.Null(e.Exception);                               // no message or stack trace reaches the sink
+			Assert.DoesNotContain("@", e.Message);
+			Assert.DoesNotContain("rejected", e.Message);
+		});
+		Assert.Contains(nameof(InvalidOperationException), errors[0].Message);
+		Assert.Contains($"scorecard {first}", errors[0].Message);
+		Assert.Contains(nameof(EmailDeliveryException), errors[1].Message);
+		Assert.Contains("550", errors[1].Message);
 	}
 
 	// ---- POST /{id}/email (addendum ruling 2) -------------------------------------------------

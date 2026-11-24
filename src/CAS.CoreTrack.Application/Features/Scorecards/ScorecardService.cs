@@ -212,13 +212,18 @@ public sealed class ScorecardService(
 		try
 		{
 			// CancellationToken.None: the signature is committed; a client that disconnects now must not
-			// cancel the email the evaluator is owed. The record was just loaded through the scope.
-			var header = await _reader.HeaderAsync(id, CancellationToken.None);
-			await _mail.SendSignedAsync(await _reader.DetailAsync(header!, CancellationToken.None), CancellationToken.None);
+			// cancel the email the evaluator is owed. The record was just loaded through the scope; it is null
+			// only when a delete committed after this acknowledgement, and then there is nothing to send.
+			if (await _reader.HeaderAsync(id, CancellationToken.None) is { } header)
+				await _mail.SendSignedAsync(await _reader.DetailAsync(header, CancellationToken.None), CancellationToken.None);
 		}
 		catch (Exception ex)
 		{
-			logger.LogError(ex, "The signed-scorecard PDF or email failed for scorecard {ScorecardId}; the acknowledgement is saved.", id);
+			// SEC L6: the type and the SMTP status only. The exception itself is not logged: a mail server's
+			// text (and so the message and stack) can carry email addresses.
+			logger.LogError(
+				"The signed-scorecard PDF or email failed for scorecard {ScorecardId} ({ExceptionType}, SMTP status {SmtpStatusCode}); the acknowledgement is saved.",
+				id, ex.GetType().Name, (ex as EmailDeliveryException)?.SmtpStatusCode);
 		}
 
 		return ApiResponses.Ok("Scorecard acknowledged.");

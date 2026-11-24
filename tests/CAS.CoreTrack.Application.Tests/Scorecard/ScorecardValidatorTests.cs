@@ -72,6 +72,58 @@ public class ScorecardValidatorTests
 		Assert.True(validator.Validate(new AcknowledgeScorecardRequest { AgentComments = "I will improve.", Signature = Png }).IsValid);
 	}
 
+	// ---- SEC L5: bounded comments and period ----
+
+	[Fact]
+	public void BR_SCR_001_supervisor_comments_are_at_most_4000_characters_on_create_and_edit()
+	{
+		var max = new string('x', 4000);
+		var over = max + "x";
+		var edit = new UpdateScorecardRequest
+		{
+			EvaluationDate = Valid.EvaluationDate, PeriodStartDate = Valid.PeriodStartDate, PeriodEndDate = Valid.PeriodEndDate
+		};
+
+		Assert.Empty(Errors(Valid with { SupervisorComments = max }));
+		Assert.Equal([ScorecardMessages.SupervisorCommentsTooLong], Errors(Valid with { SupervisorComments = over }));
+		Assert.True(new UpdateScorecardRequestValidator().Validate(edit with { SupervisorComments = max }).IsValid);
+		Assert.Equal([ScorecardMessages.SupervisorCommentsTooLong],
+			new UpdateScorecardRequestValidator().Validate(edit with { SupervisorComments = over }).Errors.Select(e => e.ErrorMessage));
+		Assert.Equal("Supervisor comments must be 4,000 characters or fewer.", ScorecardMessages.SupervisorCommentsTooLong);
+	}
+
+	[Fact]
+	public void BR_SCR_004_agent_comments_are_at_most_4000_characters()
+	{
+		var validator = new AcknowledgeScorecardRequestValidator();
+
+		Assert.True(validator.Validate(new AcknowledgeScorecardRequest { AgentComments = new string('x', 4000), Signature = Png }).IsValid);
+		Assert.Equal([ScorecardMessages.AgentCommentsTooLong],
+			validator.Validate(new AcknowledgeScorecardRequest { AgentComments = new string('x', 4001), Signature = Png })
+				.Errors.Select(e => e.ErrorMessage));
+		Assert.Equal("Agent comments/commitments must be 4,000 characters or fewer.", ScorecardMessages.AgentCommentsTooLong);
+	}
+
+	[Fact]
+	public void BR_SCR_001_the_period_is_at_most_366_days_on_create_edit_and_preview()
+	{
+		var start = new DateOnly(2024, 1, 1);
+		var leapYear = new DateOnly(2024, 12, 31);   // 366 days, both ends included: allowed
+		var oneMore = new DateOnly(2025, 1, 1);      // 367 days: refused
+		var edit = new UpdateScorecardRequest { EvaluationDate = Valid.EvaluationDate, SupervisorComments = "Ok", PeriodStartDate = start };
+		var preview = new ScorecardSummaryReportRequest { EmployeeId = 10, PeriodStartDate = start };
+
+		Assert.Empty(Errors(Valid with { PeriodStartDate = start, PeriodEndDate = leapYear }));
+		Assert.Equal([ScorecardMessages.PeriodTooLong], Errors(Valid with { PeriodStartDate = start, PeriodEndDate = oneMore }));
+		Assert.True(new UpdateScorecardRequestValidator().Validate(edit with { PeriodEndDate = leapYear }).IsValid);
+		Assert.Equal([ScorecardMessages.PeriodTooLong],
+			new UpdateScorecardRequestValidator().Validate(edit with { PeriodEndDate = oneMore }).Errors.Select(e => e.ErrorMessage));
+		Assert.True(new ScorecardSummaryReportRequestValidator().Validate(preview with { PeriodEndDate = leapYear }).IsValid);
+		Assert.Equal([ScorecardMessages.PeriodTooLong],
+			new ScorecardSummaryReportRequestValidator().Validate(preview with { PeriodEndDate = oneMore }).Errors.Select(e => e.ErrorMessage));
+		Assert.Equal("Evaluation period must be 366 days or fewer.", ScorecardMessages.PeriodTooLong);
+	}
+
 	[Fact]
 	public void BR_SCR_004_email_layout_is_the_old_template_with_its_placeholders_filled()
 	{

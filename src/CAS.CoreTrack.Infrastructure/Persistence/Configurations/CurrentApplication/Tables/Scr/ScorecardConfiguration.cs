@@ -35,7 +35,10 @@ public class ScorecardConfiguration : IEntityTypeConfiguration<Scorecard>
 		// Frozen SFR3 card flags: BIT NOT NULL with no default, the service always sets them (D6).
 		builder.Property(e => e.HasSfr3MetricsCard).HasColumnName("HasSfr3MetricsCard").ValueGeneratedNever();
 		builder.Property(e => e.HasSfr3AggregateCard).HasColumnName("HasSfr3AggregateCard").ValueGeneratedNever();
-		builder.Property(e => e.IsDeleted).HasColumnName("IsDeleted").HasDefaultValue(false).ValueGeneratedNever();
+		builder.Property(e => e.IsDeleted).HasColumnName("IsDeleted").HasDefaultValue(false).ValueGeneratedNever()
+			// SEC L4 race guard (a mapping, no schema change): UPDATE ... WHERE IsDeleted = <value read>. An
+			// acknowledgement or edit loaded before a delete commits loses with DbUpdateConcurrencyException (409).
+			.IsConcurrencyToken();
 		// INT NOT NULL: a save with no signed-in user is refused by AuditableEntityInterceptor.
 		builder.Property(e => e.CreatedBy).HasColumnName("CreatedBy").IsRequired();
 		builder.Property(e => e.CreatedAt).HasColumnName("CreatedAt").HasColumnType("datetime")
