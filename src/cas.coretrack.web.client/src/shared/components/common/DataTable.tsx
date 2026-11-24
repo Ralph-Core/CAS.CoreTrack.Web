@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { flexRender, getCoreRowModel, useReactTable, type ColumnDef } from "@tanstack/react-table";
 import { IconArrowDown, IconArrowUp, IconSelector } from "@tabler/icons-react";
 import { Button } from "@shared/components/ui/button";
@@ -33,6 +34,10 @@ interface DataTableProps<TData> {
   /** Maps a column id to the server-side sortable column name. */
   sortKeyFor?: (columnId: string) => string | undefined;
   emptyMessage?: string;
+  /** Extra controls beside the search box (filters, refresh). Wraps on small screens. */
+  toolbar?: ReactNode;
+  /** Accessible name of the search box. Default "Search". */
+  searchLabel?: string;
 }
 
 /**
@@ -44,7 +49,7 @@ export function DataTable<TData>({
   columns, data, isLoading, total, page, pageSize,
   sortColumn, sortDirection = "asc", search, sortKeyFor,
   onSearchChange, onSort, onPageChange,
-  emptyMessage = "No records found.",
+  emptyMessage = "No records found.", toolbar, searchLabel = "Search",
 }: DataTableProps<TData>) {
   // A resource the server does not page supplies neither handler nor page size;
   // the pager is then meaningless and the row count stands on its own.
@@ -62,12 +67,16 @@ export function DataTable<TData>({
 
   return (
     <div className="space-y-3">
-      <Input
-        value={search}
-        onChange={(event) => onSearchChange(event.target.value)}
-        placeholder="Search…"
-        className="max-w-xs"
-      />
+      <div className="flex flex-wrap items-center gap-2">
+        <Input
+          value={search}
+          onChange={(event) => onSearchChange(event.target.value)}
+          placeholder="Search…"
+          aria-label={searchLabel}
+          className="max-w-xs"
+        />
+        {toolbar}
+      </div>
 
       <div className="rounded-md border">
         <Table>

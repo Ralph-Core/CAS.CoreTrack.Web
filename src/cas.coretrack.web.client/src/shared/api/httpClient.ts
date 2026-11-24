@@ -46,11 +46,21 @@ httpClient.interceptors.request.use((config) => {
   return config;
 });
 
+/** A failed `responseType: "blob"` call carries its JSON envelope as a Blob; read it back. */
+async function envelopeOf(data: unknown): Promise<ApiResponse | undefined> {
+  if (!(data instanceof Blob)) return data as ApiResponse | undefined;
+  try {
+    return JSON.parse(await data.text()) as ApiResponse;
+  } catch {
+    return undefined;
+  }
+}
+
 httpClient.interceptors.response.use(
   (response) => response,
-  (error: AxiosError<ApiResponse>) => {
+  async (error: AxiosError<ApiResponse | Blob>) => {
     if (error.response) {
-      const body = error.response.data;
+      const body = await envelopeOf(error.response.data);
       if (error.response.status === 401) {
         clearToken();
         // The next sign-in may be someone else; never carry a preview across it.
@@ -89,6 +99,45 @@ export async function request<T>(config: AxiosRequestConfig): Promise<T> {
 /** For endpoints that return ApiResponse with no payload (DELETE). */
 export async function requestVoid(config: AxiosRequestConfig): Promise<void> {
   await httpClient.request<ApiResponse>(config);
+}
+
+/** A file the server returned as bytes (no envelope), with the name it suggested. */
+export interface FileDownload {
+  blob: Blob;
+  /** From Content-Disposition, or null when the header is absent or unreadable. */
+  fileName: string | null;
+}
+
+/**
+ * Reads a `Content-Disposition` file name; `filename*` (RFC 5987) wins over `filename`.
+ *
+ * @example
+ * fileNameFromDisposition('attachment; filename="Cruz Juan - Scorecard.pdf"') // → "Cruz Juan - Scorecard.pdf"
+ * fileNameFromDisposition("attachment; filename*=UTF-8''Pe%C3%B1a%20Ana.pdf")  // → "Peña Ana.pdf"
+ * fileNameFromDisposition(undefined)                                          // → null
+ */
+export function fileNameFromDisposition(header: string | null | undefined): string | null {
+  if (!header) return null;
+  const encoded = /filename\*\s*=\s*(?:UTF-8|utf-8)''([^;]+)/.exec(header)?.[1];
+  if (encoded) {
+    try {
+      return decodeURIComponent(encoded.trim());
+    } catch {
+      // fall through to the plain name
+    }
+  }
+  return /filename\s*=\s*"?([^";]+)"?/i.exec(header)?.[1]?.trim() || null;
+}
+
+/**
+ * For endpoints that return a file instead of the envelope (e.g. a PDF). Goes through this client,
+ * so the token and the Admin preview header are sent and failures are the same `ApiError`; never
+ * build a download URL with a token in it.
+ */
+export async function requestBlob(config: AxiosRequestConfig): Promise<FileDownload> {
+  const response = await httpClient.request<Blob>({ ...config, responseType: "blob" });
+  const disposition = response.headers["content-disposition"] as string | undefined;
+  return { blob: response.data, fileName: fileNameFromDisposition(disposition) };
 }
 
 export default httpClient;

@@ -18,6 +18,8 @@ export interface PeriodPickerProps {
   /** Show From / To date inputs for a custom range. Default true. */
   showDates?: boolean;
   disabled?: boolean;
+  /** Marks the group required: a red asterisk after the label and aria-required on the dates. */
+  required?: boolean;
   /** Inline error, e.g. from yup or applyServerErrors. */
   error?: string;
   /** The instant presets are computed from (Manila calendar). Default: now. */
@@ -30,7 +32,7 @@ export interface PeriodPickerProps {
  * plus optional From / To dates. Presets use Manila dates whatever the browser's zone.
  */
 export function PeriodPicker({
-  label, value, onChange, presets = PERIOD_PRESETS, showDates = true, disabled = false, error, now,
+  label, value, onChange, presets = PERIOD_PRESETS, showDates = true, disabled = false, required = false, error, now,
   className,
 }: PeriodPickerProps) {
   const id = useId();
@@ -43,7 +45,10 @@ export function PeriodPicker({
       disabled={disabled}
       aria-describedby={error ? errorId : undefined}
     >
-      <legend className="text-sm font-medium">{label}</legend>
+      <legend className="text-sm font-medium">
+        {label}
+        {required ? <span aria-hidden className="text-destructive">*</span> : null}
+      </legend>
       <div role="group" aria-label={`${label} shortcuts`} className="flex flex-wrap gap-2">
         {presets.map((preset) => (
           <button
@@ -67,6 +72,7 @@ export function PeriodPicker({
               type="date"
               value={value?.start ?? ""}
               max={value?.end || undefined}
+              aria-required={required || undefined}
               aria-invalid={error ? true : undefined}
               onChange={(e) => onChange({ start: e.target.value, end: value?.end ?? "" })}
             />
@@ -78,6 +84,7 @@ export function PeriodPicker({
               type="date"
               value={value?.end ?? ""}
               min={value?.start || undefined}
+              aria-required={required || undefined}
               aria-invalid={error ? true : undefined}
               onChange={(e) => onChange({ start: value?.start ?? "", end: e.target.value })}
             />

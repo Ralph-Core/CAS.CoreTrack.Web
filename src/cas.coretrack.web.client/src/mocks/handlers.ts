@@ -8,6 +8,7 @@ import {
   mockUser,
 } from "./fixtures";
 import { savedSignatureHandlers } from "./savedSignatures";
+import { scorecardHandlers } from "./scorecards";
 
 function ok<T>(data: T, message = ""): ApiResponse<T> {
   return { isSuccess: true, message, data };
@@ -60,4 +61,5 @@ export const handlers = [
     HttpResponse.json(ok(honouredPreview(request) === "AGENT" ? { ...mockHome, tiles: [], recent: [] } : mockHome))),
 
   ...savedSignatureHandlers,
+  ...scorecardHandlers,
 ];

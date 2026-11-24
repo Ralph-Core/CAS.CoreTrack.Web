@@ -23,6 +23,7 @@ export const MOCK_ROLE_PERMISSIONS = {
     "global.view",
     "systemsettings.view", "systemsettings.create", "systemsettings.edit", "systemsettings.delete",
     "savedsignature.view", "savedsignature.create", "savedsignature.delete",
+    "scorecard.view", "scorecard.create", "scorecard.edit", "scorecard.delete", "scorecard.acknowledge", "scorecard.email",
   ],
   readonly: ["systemsettings.view"],
 } as const;
@@ -93,7 +94,14 @@ export const mockPreviewUser: Record<
   PreviewCode,
   { accessTypes: string[]; accessType: string; permissions: string[]; preview: PreviewCode }
 > = {
-  AGENT: { accessTypes: ["AGENT"], accessType: "Agent", permissions: ["global.view"], preview: "AGENT" },
+  // Scorecard grants per App_Menus_And_Grants.sql: Agent views and acknowledges. HR holds no
+  // scorecard.* code yet (decision D2), though the seed grants it the My Records menu row.
+  AGENT: {
+    accessTypes: ["AGENT"],
+    accessType: "Agent",
+    permissions: ["global.view", "scorecard.view", "scorecard.acknowledge"],
+    preview: "AGENT",
+  },
   HR_PERSONNEL: {
     accessTypes: ["HR_PERSONNEL"],
     accessType: "HR Personnel",
@@ -112,12 +120,13 @@ interface MockMenuRow {
   isSubParent: boolean;
 }
 
-/** The 26 rows of references/database/Sql/App_Menus_And_Grants.sql, in its order. */
+/** The 27 rows of references/database/Sql/App_Menus_And_Grants.sql, in its order. */
 const MENU_ROWS: MockMenuRow[] = [
   ["Overview", "#overview", null, null, true, false],
   ["Dashboard", "/", "#overview", null, false, false],
   ["Performance", "#performance", null, null, true, false],
   ["Scorecard", "/scorecards", "#performance", null, false, false],
+  ["My Records", "/scorecards/my-records", "#performance", null, false, false],
   ["Performance Evaluation", "/performance-evaluations", "#performance", null, false, false],
   ["Coaching", "/coaching", "#performance", null, false, false],
   ["PIP", "/pips", "#performance", null, false, false],
@@ -154,11 +163,11 @@ const MENU_ROWS: MockMenuRow[] = [
 const MENU_GRANTS: Record<"ADMIN" | PreviewCode, ReadonlySet<string>> = {
   ADMIN: new Set(MENU_ROWS.map((row) => row.path)),
   AGENT: new Set([
-    "#overview", "/", "#performance", "/scorecards", "/performance-evaluations", "/coaching", "/pips",
+    "#overview", "/", "#performance", "/scorecards", "/scorecards/my-records", "/performance-evaluations", "/coaching", "/pips",
     "#compliance", "/violation-reports", "/policies", "#analytics-training", "/trainee-attendance",
     "/trainee-attendance/my-evrs",
   ]),
-  HR_PERSONNEL: new Set(["#performance", "/performance-evaluations"]),
+  HR_PERSONNEL: new Set(["#performance", "/scorecards/my-records", "/performance-evaluations"]),
 };
 
 export interface MockMenu extends MockMenuRow {

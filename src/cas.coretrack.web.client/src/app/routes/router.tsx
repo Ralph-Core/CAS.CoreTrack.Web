@@ -8,6 +8,11 @@ import { AuthGuard } from "@app/routes/AuthGuard";
 import { PermissionGuard } from "@app/routes/PermissionGuard";
 import { ROUTES } from "@app/routes/routes.config";
 import SystemConfigurationPage from "@features/system-configuration/pages/SystemConfigurationPage";
+import MyScorecardsPage from "@features/scorecards/pages/MyScorecardsPage";
+import ScorecardAcknowledgePage from "@features/scorecards/pages/ScorecardAcknowledgePage";
+import ScorecardDashboardPage from "@features/scorecards/pages/ScorecardDashboardPage";
+import ScorecardDetailPage from "@features/scorecards/pages/ScorecardDetailPage";
+import ScorecardEntryPage from "@features/scorecards/pages/ScorecardEntryPage";
 
 export const router = createBrowserRouter(
   [
@@ -34,6 +39,23 @@ export const router = createBrowserRouter(
               children: [
                 { path: ROUTES.systemConfiguration, element: <SystemConfigurationPage /> },
               ],
+            },
+            // Scorecard (Plan 02). Guards spell the ScorecardsController [HasPermission] strings.
+            {
+              element: <PermissionGuard permission="scorecard.view" />,
+              children: [
+                { path: ROUTES.scorecards, element: <ScorecardDashboardPage /> },
+                { path: ROUTES.scorecardMyRecords, element: <MyScorecardsPage /> },
+                { path: ROUTES.scorecardDetail, element: <ScorecardDetailPage /> },
+              ],
+            },
+            {
+              element: <PermissionGuard permission="scorecard.create" />,
+              children: [{ path: ROUTES.scorecardNew, element: <ScorecardEntryPage /> }],
+            },
+            {
+              element: <PermissionGuard permission="scorecard.acknowledge" />,
+              children: [{ path: ROUTES.scorecardAcknowledge, element: <ScorecardAcknowledgePage /> }],
             },
             // Dev-only component showcase. `import.meta.env.DEV` is the literal `false` in a
             // production build, so this branch and its lazy import are dropped from the bundle.

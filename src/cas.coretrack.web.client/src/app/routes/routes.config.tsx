@@ -3,6 +3,12 @@ export const ROUTES = {
   systemConfiguration: "/system-configuration",
   /** Placeholder until Plan 13 (Executive view). */
   executive: "/executive",
+  /** Scorecard (Plan 02). `my-records` is fixed by DashboardModuleCatalog (Home's module row links to it). */
+  scorecards: "/scorecards",
+  scorecardNew: "/scorecards/new",
+  scorecardMyRecords: "/scorecards/my-records",
+  scorecardDetail: "/scorecards/:id",
+  scorecardAcknowledge: "/scorecards/:id/acknowledge",
   unauthorized: "/unauthorized",
 } as const;
 
@@ -16,4 +22,7 @@ export const ROUTE_TITLES: Record<string, string> = {
   "/": "Dashboard",
   "/system-configuration": "System Configuration",
   "/executive": "Executive view",
+  "/scorecards": "Scorecard",
+  "/scorecards/new": "Data Entry",
+  "/scorecards/my-records": "Scorecard Records",
 };
