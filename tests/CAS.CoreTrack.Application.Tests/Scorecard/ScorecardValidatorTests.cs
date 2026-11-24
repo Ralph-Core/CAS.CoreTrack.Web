@@ -1,5 +1,7 @@
 using CAS.CoreTrack.Application.Features.Scorecards;
 using CAS.CoreTrack.Infrastructure.Documents;
+using CAS.CoreTrack.Application.Common.Interfaces;
+using NSubstitute;
 
 namespace CAS.CoreTrack.Application.Tests.Scorecard;
 
@@ -73,7 +75,7 @@ public class ScorecardValidatorTests
 	[Fact]
 	public void BR_SCR_004_email_layout_is_the_old_template_with_its_placeholders_filled()
 	{
-		var html = new HtmlEmailTemplate().Render("Hi ", "SCORECARD ACKNOWLEDGEMENT", "<p>Body</p>");
+		var html = new HtmlEmailTemplate(Clock()).Render("Hi ", "SCORECARD ACKNOWLEDGEMENT", "<p>Body</p>");
 
 		Assert.Contains("SCORECARD ACKNOWLEDGEMENT", html);
 		Assert.Contains("<p>Body</p>", html);
@@ -81,5 +83,14 @@ public class ScorecardValidatorTests
 		Assert.DoesNotContain("[EmailBody]", html);
 		Assert.DoesNotContain("[Subject]", html);
 		Assert.DoesNotContain("[EmailTo]", html);
+		Assert.DoesNotContain("[Year]", html);
+		Assert.Contains("2026 ©", html);
+	}
+
+	private static IDateTimeProvider Clock()
+	{
+		var clock = Substitute.For<IDateTimeProvider>();
+		clock.Now.Returns(new DateTime(2026, 12, 3, 10, 0, 0));
+		return clock;
 	}
 }

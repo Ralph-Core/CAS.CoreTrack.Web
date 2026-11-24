@@ -1,4 +1,6 @@
 using CAS.CoreTrack.Application.Common.Documents;
+using CAS.CoreTrack.Application.Common.Interfaces;
+using System.Globalization;
 
 namespace CAS.CoreTrack.Infrastructure.Documents;
 
@@ -7,7 +9,7 @@ namespace CAS.CoreTrack.Infrastructure.Documents;
 /// embedded in this assembly, so no file path or content root is involved. Placeholders as the old
 /// <c>ScorecardDocumentHelper</c> fills them: [EmailTo], [Subject], [EmailBody].
 /// </summary>
-public sealed class HtmlEmailTemplate : IEmailTemplate
+public sealed class HtmlEmailTemplate(IDateTimeProvider clock) : IEmailTemplate
 {
 	public const string ResourceName = "CAS.CoreTrack.Infrastructure.Documents.Templates.EmailTemplate.html";
 
@@ -17,7 +19,9 @@ public sealed class HtmlEmailTemplate : IEmailTemplate
 		Layout.Value
 			.Replace("[EmailTo]", preheader, StringComparison.Ordinal)
 			.Replace("[Subject]", heading, StringComparison.Ordinal)
-			.Replace("[EmailBody]", bodyHtml, StringComparison.Ordinal);
+			.Replace("[EmailBody]", bodyHtml, StringComparison.Ordinal)
+			// The old layout filled the year with a script, which email clients strip; fill it here instead.
+			.Replace("[Year]", clock.Now.Year.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
 
 	private static string Load()
 	{
