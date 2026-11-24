@@ -38,6 +38,7 @@ public class ScorecardsController(
 
 	/// <summary>The entry form's live Summary Report (nothing is saved).</summary>
 	[HttpGet("summary-report")]
+	[NoStore] // SEC L1: attendance and SFR3 data about a person
 	[HasPermission("scorecard.create")]
 	public async Task<ActionResult<ApiResponse<ScorecardSummaryReportDto>>> GetSummaryReport(
 		[FromQuery] ScorecardSummaryReportRequest request, CancellationToken ct) =>

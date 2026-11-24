@@ -1,7 +1,9 @@
 using CAS.CoreTrack.Application.Common.Access;
 using CAS.CoreTrack.Application.Common.Documents;
+using CAS.CoreTrack.Application.Common.Exceptions;
 using CAS.CoreTrack.Application.Common.Interfaces;
 using CAS.CoreTrack.Application.Common.Models;
+using Microsoft.Extensions.Logging;
 
 namespace CAS.CoreTrack.Application.Features.Scorecards;
 
@@ -18,10 +20,14 @@ public sealed class ScorecardDocumentService(
 	IPdfRenderer pdfRenderer,
 	IEmailSender emailSender,
 	IEmailTemplate emailTemplate,
-	IEmailLinks emailLinks) : IScorecardDocumentService
+	IEmailLinks emailLinks,
+	ILogger<ScorecardDocumentService> logger) : IScorecardDocumentService
 {
 	/// <summary>The template name the <see cref="IPdfRenderer"/> knows; its model is <see cref="ScorecardDetailDto"/>.</summary>
 	public const string PdfTemplate = "scorecard";
+
+	/// <summary>What the caller sees when the PDF or the send fails (SEC L6): never the mail server's text.</summary>
+	public const string EmailFailedMessage = "The email could not be sent. Try again later or contact the administrator.";
 
 	private readonly ScorecardReader _reader = new(unitOfWork, executor);
 	private readonly ScorecardMail _mail = new(unitOfWork, executor, directory, pdfRenderer, emailSender, emailTemplate, emailLinks);
@@ -42,15 +48,27 @@ public sealed class ScorecardDocumentService(
 
 		// FR Minor 6: "signed by the employee" (Completed, or a live employee signature), not Status alone: a
 		// migrated Pending row the employee already signed must re-send the signed PDF, not ask them to sign.
-		if (detail.IsSignedByEmployee)
+		var signed = detail.IsSignedByEmployee;
+		try
 		{
 			// Ruling 2: a signed scorecard re-sends the signed email; failures surface to the caller.
-			await _mail.SendSignedAsync(detail, ct);
-			return ApiResponses.Ok("The signed scorecard was emailed.");
+			if (signed) await _mail.SendSignedAsync(detail, ct);
+			else await _mail.SendToSignAsync(detail, ct);
+		}
+		catch (Exception ex) when (ex is not ConflictException and not OperationCanceledException)
+		{
+			// SEC L6: a mail server's text can carry addresses. The caller gets a generic 409 (no inner exception,
+			// so the middleware's warning logs only this message); the log gets the type and the SMTP status.
+			// A ConflictException is our own refusal (no company email) and keeps its message.
+			logger.LogError(
+				"The scorecard email failed for scorecard {ScorecardId} ({ExceptionType}, SMTP status {SmtpStatusCode}).",
+				id, ex.GetType().Name, (ex as EmailDeliveryException)?.SmtpStatusCode);
+			throw new ConflictException(EmailFailedMessage);
 		}
 
-		await _mail.SendToSignAsync(detail, ct);
-		return ApiResponses.Ok("Scorecard sent to the employee for acknowledgement.");
+		return ApiResponses.Ok(signed
+			? "The signed scorecard was emailed."
+			: "Scorecard sent to the employee for acknowledgement.");
 	}
 
 	private async Task<ScorecardDetailDto> ScopedDetailAsync(int id, CancellationToken ct)

@@ -658,7 +658,53 @@ public sealed class ScorecardServiceTests : IDisposable
 		Assert.Single(message.Attachments!);
 
 		_db.Email.Fail = new InvalidOperationException("smtp down");
-		await Assert.ThrowsAsync<InvalidOperationException>(() => Docs(TlA, d => d.SendEmailAsync(id)));
+		var error = await Assert.ThrowsAsync<ConflictException>(() => Docs(TlA, d => d.SendEmailAsync(id)));
+		Assert.Equal(ScorecardDocumentService.EmailFailedMessage, error.Message); // failures surface, generically
+	}
+
+	[Fact]
+	public async Task BR_SCR_004_a_failed_explicit_email_shows_a_generic_message_and_logs_no_server_text()
+	{
+		var pending = await CreateAsync(TlA, Agent10);
+		var signed = await CreateAsync(TlA, Agent11);
+		await AcknowledgeAsync(Agent11, signed);
+		_db.Email.Sent.Clear();
+
+		// SEC L6 / L3 follow-up: the SMTP server's text can carry addresses; neither the caller nor the logs see it.
+		_db.Email.Fail = new EmailDeliveryException(550, new InvalidOperationException("550 5.1.1 <e10@corp.test>: unknown user"));
+		var toSign = await Assert.ThrowsAsync<ConflictException>(() => Docs(TlA, d => d.SendEmailAsync(pending)));
+		_db.Email.Fail = new InvalidOperationException("5.7.1 <e2@corp.test>: Relay access denied");
+		var resend = await Assert.ThrowsAsync<ConflictException>(() => Docs(TlA, d => d.SendEmailAsync(signed)));
+
+		Assert.Equal("The email could not be sent. Try again later or contact the administrator.", toSign.Message);
+		Assert.Equal(toSign.Message, resend.Message);
+		Assert.Null(toSign.InnerException);
+		Assert.Null(resend.InnerException);
+		var errors = _db.Logs.Entries.Where(e => e.Level == LogLevel.Error).ToList();
+		Assert.Equal(2, errors.Count);
+		Assert.All(errors, e =>
+		{
+			Assert.Null(e.Exception);
+			Assert.DoesNotContain("@", e.Message);
+			Assert.DoesNotContain("unknown user", e.Message);
+			Assert.DoesNotContain("Relay", e.Message);
+		});
+		Assert.Contains(nameof(EmailDeliveryException), errors[0].Message);
+		Assert.Contains("550", errors[0].Message);
+		Assert.Contains($"scorecard {pending}", errors[0].Message);
+		Assert.Contains(nameof(InvalidOperationException), errors[1].Message);
+	}
+
+	[Fact]
+	public async Task BR_SCR_004_the_no_company_email_refusal_keeps_its_own_message()
+	{
+		var id = await CreateAsync(TlA, Agent10);
+		_db.Exec($"UPDATE app.OperationEmployeeView SET CompanyEmail = NULL WHERE EmployeeId = {Agent10}");
+
+		var error = await Assert.ThrowsAsync<ConflictException>(() => Docs(TlA, d => d.SendEmailAsync(id)));
+
+		Assert.StartsWith("Cannot send scorecard acknowledgement", error.Message);
+		Assert.DoesNotContain(_db.Logs.Entries, e => e.Level == LogLevel.Error);
 	}
 
 	[Fact]

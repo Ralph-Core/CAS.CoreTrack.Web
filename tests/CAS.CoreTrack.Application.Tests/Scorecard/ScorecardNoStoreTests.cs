@@ -17,6 +17,7 @@ public sealed class ScorecardNoStoreTests
 	[InlineData(nameof(ScorecardsController.GetMine))]
 	[InlineData(nameof(ScorecardsController.GetTable))]
 	[InlineData(nameof(ScorecardsController.DownloadPdf))]
+	[InlineData(nameof(ScorecardsController.GetSummaryReport))] // attendance and SFR3 data about a person
 	public void SEC_L1_record_reads_and_the_pdf_are_no_store(string action) =>
 		Assert.NotNull(typeof(ScorecardsController).GetMethod(action)!.GetCustomAttribute<NoStoreAttribute>());
 

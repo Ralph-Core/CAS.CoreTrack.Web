@@ -9,8 +9,9 @@ import {
 
 export interface SignHerePadProps {
   /**
-   * Called after every stroke with the D5 PNG data URL (transparent background, under the
-   * 1,000,000-character cap), and with `null` when the pad is cleared or holds no ink.
+   * Called after every stroke with the D5 PNG data URL (transparent background, within the server's
+   * length and pixel-size caps, see signatureLimits.ts), and with `null` when the pad is cleared or
+   * holds no ink.
    */
   onChange: (dataUrl: string | null) => void;
   /** Visible label above the pad. Default "Sign Here". */

@@ -1,12 +1,17 @@
 import { isPngDataUrl } from "@shared/coretrack/lib/recordView";
+import {
+  SIGNATURE_MAX_HEIGHT, SIGNATURE_MAX_LENGTH, SIGNATURE_MAX_SCALE, SIGNATURE_MAX_WIDTH, canvasSize, fitScale,
+} from "@shared/coretrack/lib/signatureLimits";
+
+export { SIGNATURE_MAX_HEIGHT, SIGNATURE_MAX_LENGTH, SIGNATURE_MAX_WIDTH };
 
 /**
- * D5 signature images: a PNG data URL of at most 1,000,000 characters, the old portal's
- * format. MUST MATCH `src/CAS.CoreTrack.Application/Common/Records/SignatureImage.cs`
- * (prefix, `MaxLength`, messages). The server validates every signature again.
+ * D5 signature images: a PNG data URL, the old portal's format, at most SIGNATURE_MAX_LENGTH
+ * characters and SIGNATURE_MAX_WIDTH x SIGNATURE_MAX_HEIGHT pixels (SEC H1; the limits live in
+ * signatureLimits.ts). MUST MATCH `src/CAS.CoreTrack.Application/Common/Records/SignatureImage.cs`
+ * (prefix, limits, messages). The server validates every signature again.
  */
 export const PNG_DATA_URL_PREFIX = "data:image/png;base64,";
-export const SIGNATURE_MAX_LENGTH = 1_000_000;
 
 export const SIGNATURE_MESSAGES = {
   empty: "Draw your signature first.",
@@ -15,7 +20,9 @@ export const SIGNATURE_MESSAGES = {
 } as const;
 
 /**
- * Null when the image is acceptable, otherwise the server's message for it.
+ * Null when the data URL's shape and length are acceptable, otherwise the server's message for it.
+ * The PNG header and pixel size are checked by the server only; strokesToPngDataUrl always
+ * produces an image that passes them.
  *
  * @example
  * signatureProblem("")                           // → "Draw your signature first."
@@ -124,14 +131,18 @@ const EXPORT_INK = "#111111";
 const PADDING = 8;
 
 /**
- * The strokes as a TRANSPARENT-background PNG data URL, cropped to the ink plus a margin.
- * Starts at `scale` device pixels per CSS pixel (capped at 2) and steps down until the
- * result fits SIGNATURE_MAX_LENGTH. Null when there is no ink or it never fits.
+ * The strokes as a TRANSPARENT-background PNG data URL, cropped to the ink plus a margin, that the
+ * server always accepts (SEC H1). Strokes are in CSS pixels, so the screen's devicePixelRatio does
+ * not change the export. It starts at `scale` pixels per CSS pixel (at most 2), lowered so the
+ * image fits SIGNATURE_MAX_WIDTH x SIGNATURE_MAX_HEIGHT with its aspect ratio kept (wide ink, or a
+ * stroke that left the pad under pointer capture, just gets a smaller scale). It then steps down
+ * by 3/4 until the data URL fits SIGNATURE_MAX_LENGTH; a tiny image always fits, so ink is never
+ * refused. Null only when there is no ink or no 2D canvas.
  */
 export function strokesToPngDataUrl(
   strokes: readonly Stroke[],
   lineWidth: number,
-  scale = 2,
+  scale = SIGNATURE_MAX_SCALE,
 ): string | null {
   const points = strokes.flat();
   if (points.length === 0) return null;
@@ -142,10 +153,11 @@ export function strokesToPngDataUrl(
   const width = Math.max(...xs) - minX + PADDING;
   const height = Math.max(...ys) - minY + PADDING;
 
-  for (let s = Math.min(scale, 2); s >= 0.25; s *= 0.75) {
+  for (let s = fitScale(width, height, scale); ; s *= 0.75) {
+    const size = canvasSize(width, height, s);
     const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.ceil(width * s));
-    canvas.height = Math.max(1, Math.ceil(height * s));
+    canvas.width = size.width;
+    canvas.height = size.height;
     const ctx = canvas.getContext("2d");
     if (!ctx) return null;
     ctx.setTransform(s, 0, 0, s, -minX * s, -minY * s);
@@ -157,6 +169,7 @@ export function strokesToPngDataUrl(
     traceStrokes(ctx, strokes);
     const dataUrl = canvas.toDataURL("image/png");
     if (dataUrl.length <= SIGNATURE_MAX_LENGTH) return dataUrl;
+    // Unreachable in practice (a 1 x 1 PNG is ~100 characters); stops the loop if a browser misbehaves.
+    if (size.width === 1 && size.height === 1) return null;
   }
-  return null;
 }
