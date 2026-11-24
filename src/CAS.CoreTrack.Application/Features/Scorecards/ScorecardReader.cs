@@ -1,0 +1,231 @@
+using CAS.CoreTrack.Application.Common.Access;
+using CAS.CoreTrack.Application.Common.Interfaces;
+using CAS.CoreTrack.Application.Common.Records;
+using CAS.CoreTrack.Application.Features.Shared.SummaryReport;
+using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.Scr;
+using CAS.CoreTrack.Domain.Entities.CurrentApplication.Views.Hris;
+
+namespace CAS.CoreTrack.Application.Features.Scorecards;
+
+/// <summary>The scorecard header with its scope fields (<see cref="IScopedRecord"/>).</summary>
+internal sealed record ScorecardHeader : IScopedRecord
+{
+	public int ScorecardId { get; init; }
+	public int SubjectEmployeeId { get; init; }
+	public int EvaluatorId { get; init; }
+	public int? CreatedBy { get; init; }
+	public DateTime CreatedAt { get; init; }
+	public int? DepartmentId { get; init; }
+	public string? DepartmentName { get; init; }
+	public string? EmployeePosition { get; init; }
+	public DateOnly EvaluationDate { get; init; }
+	public DateOnly PeriodStartDate { get; init; }
+	public DateOnly PeriodEndDate { get; init; }
+	public string? SupervisorComments { get; init; }
+	public string? AgentComments { get; init; }
+	public string Status { get; init; } = string.Empty;
+	public DateTime? SnapshotAt { get; init; }
+	public bool IsSignedByEmployee { get; init; }
+}
+
+/// <summary>An HRIS employee as the scorecard shows and emails them (app.OperationEmployeeView, as the old portal).</summary>
+internal sealed record ScorecardPerson(int EmployeeId, string FirstName, string LastName, string? CompanyEmail, string? TeamName)
+{
+	public string FullName => $"{FirstName} {LastName}";
+}
+
+/// <summary>
+/// Reads for the scorecard services: available rows only (ADR 0002), the stored snapshot only
+/// (BR-SCR-005), names from HRIS. No scope check here: callers pass what they read to
+/// <see cref="IRecordScope"/> first.
+/// </summary>
+internal sealed class ScorecardReader(IUnitOfWork unitOfWork, IQueryExecutor executor, ISummaryReportBuilder summaryReport)
+{
+	public static readonly ScopePolicy Policy = ScopePolicies.EmployeeRecord;
+
+	public static RecordRef Ref(int id) => new(nameof(Scorecard), id);
+
+	/// <summary>ADR 0002: a deleted scorecard is the same 404 as a missing one.</summary>
+	public IQueryable<Scorecard> Available() => unitOfWork.Repository<Scorecard>().Query().Where(s => !s.IsDeleted);
+
+	public IQueryable<VwOperationEmployee> Employees() => unitOfWork.Repository<VwOperationEmployee>().Query();
+
+	/// <summary>The header with its scope fields, or null when missing or deleted (pass it straight to the scope).</summary>
+	public Task<ScorecardHeader?> HeaderAsync(int id, CancellationToken ct) =>
+		executor.FirstOrDefaultAsync(
+			Available().Where(s => s.ScorecardId == id).Select(s => new ScorecardHeader
+			{
+				ScorecardId = s.ScorecardId,
+				SubjectEmployeeId = s.EmployeeId,
+				EvaluatorId = s.EvaluatorId,
+				CreatedBy = s.CreatedBy,
+				CreatedAt = s.CreatedAt,
+				DepartmentId = s.DepartmentId,
+				DepartmentName = s.DepartmentName,
+				EmployeePosition = s.EmployeePosition,
+				EvaluationDate = s.EvaluationDate,
+				PeriodStartDate = s.PeriodStartDate,
+				PeriodEndDate = s.PeriodEndDate,
+				SupervisorComments = s.SupervisorComments,
+				AgentComments = s.AgentComments,
+				Status = s.Status,
+				SnapshotAt = s.SnapshotAt,
+				// Same rule as ScorecardSigning.IsSignedByEmployee, in SQL (ToLower: migrated roles vary in case).
+				IsSignedByEmployee = s.Status == RecordStatus.Completed
+					|| s.Signatures.Any(g => !g.IsDeleted && g.Role.ToLower() == ScorecardSigning.Employee)
+			}), ct);
+
+	/// <summary>The table / My records row, names by correlated subquery (the view may repeat an employee).</summary>
+	public IQueryable<ScorecardListItemDto> ListItems(IQueryable<Scorecard> scorecards)
+	{
+		var employees = Employees();
+		return scorecards.Select(s => new ScorecardListItemDto
+		{
+			Id = s.ScorecardId,
+			EmployeeId = s.EmployeeId,
+			EmployeeName = employees.Where(e => e.EmployeeId == s.EmployeeId)
+				.OrderByDescending(e => e.IsActive).Select(e => e.FirstName + " " + e.LastName).FirstOrDefault(),
+			EvaluatorId = s.EvaluatorId,
+			EvaluatorName = employees.Where(e => e.EmployeeId == s.EvaluatorId)
+				.OrderByDescending(e => e.IsActive).Select(e => e.FirstName + " " + e.LastName).FirstOrDefault(),
+			DepartmentName = s.DepartmentName,
+			EvaluationDate = s.EvaluationDate,
+			PeriodStartDate = s.PeriodStartDate,
+			PeriodEndDate = s.PeriodEndDate,
+			Status = s.Status,
+			CreatedAt = s.CreatedAt
+		});
+	}
+
+	/// <summary>HRIS people by id; one row each (an active row wins when the view repeats an employee).</summary>
+	public async Task<Dictionary<int, ScorecardPerson>> PeopleAsync(IEnumerable<int> ids, CancellationToken ct)
+	{
+		var wanted = ids.Distinct().ToList();
+		var rows = await executor.ToListAsync(
+			Employees().Where(e => wanted.Contains(e.EmployeeId))
+				.Select(e => new { e.EmployeeId, e.FirstName, e.LastName, e.CompanyEmail, e.TeamName, e.IsActive }), ct);
+
+		return rows.GroupBy(r => r.EmployeeId)
+			.Select(g => g.OrderByDescending(r => r.IsActive).First())
+			.ToDictionary(r => r.EmployeeId, r => new ScorecardPerson(r.EmployeeId, r.FirstName, r.LastName, r.CompanyEmail, r.TeamName));
+	}
+
+	/// <summary>The full detail of a header the caller has already scope-checked.</summary>
+	public async Task<ScorecardDetailDto> DetailAsync(ScorecardHeader header, CancellationToken ct)
+	{
+		var signatures = await executor.ToListAsync(
+			unitOfWork.Repository<ScorecardSignature>().Query()
+				.Where(g => g.ScorecardId == header.ScorecardId && !g.IsDeleted)
+				.OrderBy(g => g.SignedAt).ThenBy(g => g.ScorecardSignatureId), ct);
+
+		var people = await PeopleAsync(
+			[header.SubjectEmployeeId, header.EvaluatorId, .. signatures.Select(g => g.SignedByEmployeeId)], ct);
+		var employee = people.GetValueOrDefault(header.SubjectEmployeeId);
+
+		return new ScorecardDetailDto
+		{
+			Id = header.ScorecardId,
+			EmployeeId = header.SubjectEmployeeId,
+			EmployeeFirstName = employee?.FirstName,
+			EmployeeLastName = employee?.LastName,
+			EmployeeName = employee?.FullName,
+			EmployeePosition = header.EmployeePosition,
+			DepartmentId = header.DepartmentId,
+			DepartmentName = header.DepartmentName,
+			BusinessUnit = employee?.TeamName,
+			EvaluatorId = header.EvaluatorId,
+			EvaluatorName = people.GetValueOrDefault(header.EvaluatorId)?.FullName,
+			EvaluationDate = header.EvaluationDate,
+			PeriodStartDate = header.PeriodStartDate,
+			PeriodEndDate = header.PeriodEndDate,
+			SupervisorComments = header.SupervisorComments,
+			AgentComments = header.AgentComments,
+			Status = header.Status,
+			IsSignedByEmployee = header.IsSignedByEmployee,
+			SnapshotAt = header.SnapshotAt,
+			CreatedAt = header.CreatedAt,
+			CreatedBy = header.CreatedBy,
+			Signatures = signatures.Select(g => new ScorecardSignatureDto
+			{
+				Role = g.Role,
+				SignedByEmployeeId = g.SignedByEmployeeId,
+				SignerName = people.GetValueOrDefault(g.SignedByEmployeeId)?.FullName,
+				Signature = g.Signature,
+				SignedAt = g.SignedAt
+			}).ToList(),
+			SummaryReport = await StoredSummaryAsync(header.ScorecardId, header.DepartmentId, ct)
+		};
+	}
+
+	private sealed record StoredScore(string SourceCode, ScorecardScoreDto Score);
+
+	/// <summary>
+	/// BR-SCR-005: the rows stored on the record, never recomputed (signed or not: an unsigned record's
+	/// rows were refreshed at its last save). A card shows when the record's department qualifies, or
+	/// when it holds rows for it, so a signed record never loses a card it was signed with.
+	/// </summary>
+	private async Task<ScorecardSummaryReportDto> StoredSummaryAsync(int scorecardId, int? departmentId, CancellationToken ct)
+	{
+		var attendance = await executor.ToListAsync(
+			unitOfWork.Repository<ScorecardAttendanceRecord>().Query()
+				.Where(a => a.ScorecardId == scorecardId)
+				.OrderBy(a => a.ShiftDate).ThenBy(a => a.AttendanceRecordId)
+				.Select(a => new SummaryAttendanceRow(a.ShiftDate, a.ShiftStart, a.ShiftEnd, a.ClockIn, a.ClockOut,
+					a.AttendanceRemarks, a.Late, a.Undertime)), ct);
+
+		var scores = await executor.ToListAsync(
+			unitOfWork.Repository<ScorecardScoreRecord>().Query()
+				.Where(r => r.ScorecardId == scorecardId)
+				.OrderBy(r => r.PeriodStartDate).ThenBy(r => r.ScoreRecordId)
+				.Select(r => new StoredScore(r.ScoreSource.SourceCode, new ScorecardScoreDto
+				{
+					SourceRecordId = r.SourceRecordId,
+					PeriodStartDate = r.PeriodStartDate,
+					Cadence = r.Cadence,
+					PerformanceScore = r.PerformanceScore,
+					Color = r.Color,
+					Notes = r.Notes
+				})), ct);
+
+		var cards = await summaryReport.Sfr3CardsAsync(departmentId, ct);
+		var metrics = scores.Where(s => s.SourceCode == ScoreSourceCodes.Sfr3PerformanceMetric).Select(s => s.Score).ToList();
+		var aggregates = scores.Where(s => s.SourceCode == ScoreSourceCodes.Sfr3ScorecardAggregate).Select(s => s.Score).ToList();
+
+		return Compose(attendance, cards.ShowMetrics || metrics.Count > 0, metrics, cards.ShowAggregates || aggregates.Count > 0, aggregates);
+	}
+
+	/// <summary>A freshly built report (the entry form's preview), split into the two cards.</summary>
+	public static ScorecardSummaryReportDto FromBuilt(SummaryReportDto report)
+	{
+		static ScorecardScoreDto Score(SummaryScoreRow r) => new()
+		{
+			SourceRecordId = r.SourceRecordId,
+			PeriodStartDate = r.PeriodStartDate,
+			Cadence = r.Cadence,
+			PerformanceScore = r.PerformanceScore,
+			Color = r.Color,
+			Notes = r.Notes
+		};
+
+		var metrics = report.Scores.Where(s => s.ScoreSourceId == report.Cards.MetricsSourceId).Select(Score).ToList();
+		var aggregates = report.Scores.Where(s => s.ScoreSourceId == report.Cards.AggregatesSourceId).Select(Score).ToList();
+		return Compose(report.Attendance, report.Cards.ShowMetrics, metrics, report.Cards.ShowAggregates, aggregates);
+	}
+
+	private static ScorecardSummaryReportDto Compose(IReadOnlyList<SummaryAttendanceRow> attendance,
+		bool showMetrics, List<ScorecardScoreDto> metrics, bool showAggregates, List<ScorecardScoreDto> aggregates)
+	{
+		// Counts as the old PDF prints them (SummaryReportDto.AbsenceCount / LateCount).
+		var counts = new SummaryReportDto(attendance, []);
+		return new ScorecardSummaryReportDto
+		{
+			Attendance = attendance,
+			AbsenceCount = counts.AbsenceCount,
+			LateCount = counts.LateCount,
+			ShowSfr3Metrics = showMetrics,
+			Sfr3Metrics = metrics,
+			ShowSfr3Aggregates = showAggregates,
+			Sfr3Aggregates = aggregates
+		};
+	}
+}

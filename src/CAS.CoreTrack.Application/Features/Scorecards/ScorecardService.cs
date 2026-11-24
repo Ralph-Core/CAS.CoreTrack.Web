@@ -1,0 +1,249 @@
+using CAS.CoreTrack.Application.Common.Access;
+using CAS.CoreTrack.Application.Common.Exceptions;
+using CAS.CoreTrack.Application.Common.Interfaces;
+using CAS.CoreTrack.Application.Common.Models;
+using CAS.CoreTrack.Application.Common.Records;
+using CAS.CoreTrack.Application.Features.Shared.SummaryReport;
+using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.Scr;
+using Mapster;
+using Microsoft.Extensions.Logging;
+
+namespace CAS.CoreTrack.Application.Features.Scorecards;
+
+/// <summary>
+/// scr.Scorecards (Plan 02). Access is <see cref="IRecordScope"/> under <see cref="ScopePolicies.EmployeeRecord"/>
+/// on every call (ADR 0006); signatures go through <see cref="IRecordLifecycle"/>; the Summary Report is
+/// copied onto the record at submit and on each edit until the employee signs (BR-SCR-005).
+/// </summary>
+public sealed class ScorecardService(
+	IUnitOfWork unitOfWork,
+	IQueryExecutor executor,
+	IDataTableBuilder dataTable,
+	IRecordScope scope,
+	IRecordLifecycle lifecycle,
+	IEmployeeDirectory directory,
+	ISummaryReportBuilder summaryReport,
+	IScorecardDocumentService documents,
+	IDateTimeProvider clock,
+	ILogger<ScorecardService> logger) : IScorecardService
+{
+	private static readonly ScopePolicy Policy = ScorecardReader.Policy;
+
+	/// <summary>
+	/// Server-owned, named against <see cref="ScorecardListItemDto"/> (the table is built from the
+	/// projection). The two names are correlated subqueries; the relational tests prove they sort and
+	/// search in SQL.
+	/// </summary>
+	private static readonly DataTableOptions TableOptions = new()
+	{
+		DefaultSortColumn = "EvaluationDate",
+		SortableColumns = ["EvaluationDate", "PeriodStartDate", "PeriodEndDate", "EmployeeName", "EvaluatorName",
+			"DepartmentName", "Status", "CreatedAt"],
+		SearchableColumns = ["EmployeeName", "EvaluatorName", "DepartmentName", "Status"]
+	};
+
+	private readonly ScorecardReader _reader = new(unitOfWork, executor, summaryReport);
+
+	private IGenericRepository<Scorecard> Repository => unitOfWork.Repository<Scorecard>();
+
+	public async Task<ApiResponse<DataTableResponse<ScorecardListItemDto>>> GetTableAsync(
+		ScorecardTableRequest request, CancellationToken ct = default)
+	{
+		var scorecards = _reader.Available();
+
+		// The old dashboard's filters (ScorecardRecordRepository.cs:69-77): the employee's CURRENT
+		// department and team, from HRIS.
+		var employees = _reader.Employees();
+		if (request.DepartmentId is { } departmentId)
+			scorecards = scorecards.Where(s => employees.Any(e => e.EmployeeId == s.EmployeeId && e.DepartmentId == departmentId));
+		if (request.BusinessUnitId is { } teamId)
+			scorecards = scorecards.Where(s => employees.Any(e => e.EmployeeId == s.EmployeeId && e.TeamId == teamId));
+
+		// ADR 0006: scope before paging, so the counts never include hidden rows.
+		var scoped = await scope.ApplyAsync(scorecards, Policy, s => s.EmployeeId, ct);
+		var result = await dataTable.BuildProjectedAsync(_reader.ListItems(scoped), request, TableOptions, ct);
+
+		return ApiResponses.Ok(result);
+	}
+
+	public async Task<ApiResponse<List<ScorecardListItemDto>>> GetMineAsync(CancellationToken ct = default)
+	{
+		// BR-ACC-007 / My records: about me, every status. A login with no employee has none.
+		if (await directory.CurrentEmployeeIdAsync(ct) is not { } me)
+			return ApiResponses.Ok(new List<ScorecardListItemDto>());
+
+		var scoped = await scope.ApplyAsync(_reader.Available().Where(s => s.EmployeeId == me), Policy, s => s.EmployeeId, ct);
+		var data = await executor.ToListAsync(
+			_reader.ListItems(scoped.OrderByDescending(s => s.EvaluationDate).ThenByDescending(s => s.ScorecardId)), ct);
+
+		return ApiResponses.Ok(data);
+	}
+
+	public async Task<ApiResponse<ScorecardDetailDto>> GetByIdAsync(int id, CancellationToken ct = default)
+	{
+		var header = await _reader.HeaderAsync(id, ct);
+		await scope.EnsureCanViewAsync(Policy, ScorecardReader.Ref(id), header, ct);
+
+		return ApiResponses.Ok(await _reader.DetailAsync(header, ct));
+	}
+
+	public async Task<ApiResponse<ScorecardSummaryReportDto>> GetSummaryReportAsync(
+		ScorecardSummaryReportRequest request, CancellationToken ct = default)
+	{
+		// The preview is for a scorecard the caller could create (BR-ACC-004, BR-ACC-005).
+		await scope.EnsureCanCreateAboutAsync(Policy, request.EmployeeId, ct);
+
+		var report = await summaryReport.BuildAsync(
+			request.EmployeeId, request.PeriodStartDate!.Value, request.PeriodEndDate!.Value, ct);
+
+		return ApiResponses.Ok(ScorecardReader.FromBuilt(report));
+	}
+
+	public async Task<ApiResponse<ScorecardDetailDto>> CreateAsync(CreateScorecardRequest request, CancellationToken ct = default)
+	{
+		// BR-ACC-004 / BR-ACC-005: before any lookup of the employee, so a hidden id reveals nothing.
+		await scope.EnsureCanCreateAboutAsync(Policy, request.EmployeeId, ct);
+
+		// The evaluator is the signed-in employee (BR-SIG-001), never a request value.
+		var evaluatorId = await directory.CurrentEmployeeIdAsync(ct)
+			?? throw new ConflictException("Only an employee can submit a scorecard; this login is not linked to an employee.");
+
+		// BR-SIG-008: position and department are copied from HRIS at submit (old ScorecardRecordRepository.cs:17-34).
+		// The request's DepartmentId only drove the picker; the stored one is the employee's own.
+		var employee = await executor.FirstOrDefaultAsync(
+			_reader.Employees().Where(e => e.EmployeeId == request.EmployeeId)
+				.OrderByDescending(e => e.IsActive)
+				.Select(e => new { e.Position, e.DepartmentId, e.DepartmentName }), ct);
+
+		var scorecard = new Scorecard
+		{
+			EmployeeId = request.EmployeeId,
+			EmployeePosition = employee?.Position,
+			DepartmentId = employee?.DepartmentId,
+			DepartmentName = employee?.DepartmentName,
+			EvaluatorId = evaluatorId,
+			EvaluationDate = request.EvaluationDate!.Value,
+			PeriodStartDate = request.PeriodStartDate!.Value,
+			PeriodEndDate = request.PeriodEndDate!.Value,
+			SupervisorComments = request.SupervisorComments,
+			Status = RecordStatus.Pending,
+			IsDeleted = false
+		};
+
+		// BR-SIG-001: the supervisor signs at submit; the lifecycle checks who may sign and stamps SignedAt.
+		await lifecycle.AddSignatureAsync(Policy, ScorecardReader.Ref(0), ScorecardSignedRecord.Of(scorecard),
+			ScorecardSigning.Supervisor, ScorecardSigning.Roles, request.SupervisorSignature!, ct);
+
+		// BR-SCR-005: the Summary Report is copied onto the record at submit.
+		await WriteSnapshotAsync(scorecard, ct);
+
+		await Repository.AddAsync(scorecard, ct);
+		await unitOfWork.SaveChangesAsync(ct);
+
+		// The DTO carries HRIS names and the stored snapshot: re-read it.
+		return ApiResponses.Ok(await DetailAsync(scorecard.ScorecardId, ct), "Scorecard submitted successfully!");
+	}
+
+	public async Task<ApiResponse<ScorecardDetailDto>> UpdateAsync(int id, UpdateScorecardRequest request, CancellationToken ct = default)
+	{
+		var scorecard = await LoadTrackedAsync(id, ct, s => s.Signatures, s => s.AttendanceRecords, s => s.ScoreRecords);
+
+		// BR-SIG-002: Admin/OM/BPM any, DL/STL/TL their own, only until the employee signs (409 after).
+		await scope.EnsureCanEditAsync(Policy, ScorecardReader.Ref(id), ScorecardSignedRecord.Of(scorecard), ct);
+
+		// Not null past the scope check (a null record is its 404).
+		scorecard!.EvaluationDate = request.EvaluationDate!.Value;
+		scorecard.PeriodStartDate = request.PeriodStartDate!.Value;
+		scorecard.PeriodEndDate = request.PeriodEndDate!.Value;
+		scorecard.SupervisorComments = request.SupervisorComments;
+
+		// BR-SCR-005: refreshed on each edit while unsigned (the edit check above guarantees unsigned).
+		// The snapshot rows are derived data with no IsDeleted: they are replaced, not soft-deleted.
+		foreach (var row in scorecard.AttendanceRecords.ToList())
+			unitOfWork.Repository<ScorecardAttendanceRecord>().Remove(row);
+		foreach (var row in scorecard.ScoreRecords.ToList())
+			unitOfWork.Repository<ScorecardScoreRecord>().Remove(row);
+		await WriteSnapshotAsync(scorecard, ct);
+
+		await unitOfWork.SaveChangesAsync(ct);
+
+		return ApiResponses.Ok(await DetailAsync(id, ct), "Scorecard updated successfully.");
+	}
+
+	public async Task<ApiResponse> DeleteAsync(int id, CancellationToken ct = default)
+	{
+		var scorecard = await LoadTrackedAsync(id, ct, s => s.Signatures);
+
+		// BR-SIG-002: Admin/OM/BPM any, even signed; DL/STL/TL their own, unsigned only.
+		await scope.EnsureCanDeleteAsync(Policy, ScorecardReader.Ref(id), ScorecardSignedRecord.Of(scorecard), ct);
+
+		// BR-SIG-007 / ADR 0002: kept as history, no longer available.
+		scorecard!.IsDeleted = true; // not null past the scope check
+		await unitOfWork.SaveChangesAsync(ct);
+
+		return ApiResponses.Ok("Scorecard has been successfully deleted.");
+	}
+
+	public async Task<ApiResponse> AcknowledgeAsync(int id, AcknowledgeScorecardRequest request, CancellationToken ct = default)
+	{
+		var scorecard = await LoadTrackedAsync(id, ct, s => s.Signatures);
+		var record = ScorecardSignedRecord.Of(scorecard);
+
+		// BR-SCR-004 / BR-SIG-001: only the subject signs as the employee (scope: 404 hidden, 409 not the
+		// subject); a Completed record is locked and a second employee signature is refused (BR-SIG-006).
+		await lifecycle.AddSignatureAsync(Policy, ScorecardReader.Ref(id), record,
+			ScorecardSigning.Employee, ScorecardSigning.Roles, request.Signature!, ct);
+
+		scorecard!.AgentComments = request.AgentComments;
+		// BR-SIG-005: Completed in the same unit of work as the signature. BR-SCR-005: the snapshot rows
+		// are left as they are, frozen from here on (edit now answers 409).
+		lifecycle.Complete(record!, ScorecardSigning.Completion);
+		await unitOfWork.SaveChangesAsync(ct);
+
+		// BR-SCR-004: the signed PDF email is best-effort AFTER the commit; a failure is logged and never
+		// undoes or masks the saved signature (old ScorecardService.cs:208-218).
+		try
+		{
+			await documents.SendSignedAsync(id, ct);
+		}
+		catch (Exception ex)
+		{
+			logger.LogError(ex, "The signed-scorecard PDF or email failed for scorecard {ScorecardId}; the acknowledgement is saved.", id);
+		}
+
+		return ApiResponses.Ok("Scorecard acknowledged.");
+	}
+
+	// ---- helpers ------------------------------------------------------------------------------
+
+	/// <summary>Tracked with the given children; null when missing or deleted (ADR 0002), passed straight to the scope.</summary>
+	private Task<Scorecard?> LoadTrackedAsync(int id, CancellationToken ct,
+		params System.Linq.Expressions.Expression<Func<Scorecard, object>>[] includes) =>
+		Repository.GetTrackedAsync(s => s.ScorecardId == id && !s.IsDeleted, ct, includes);
+
+	/// <summary>BR-SCR-005: builds the Summary Report and adds its rows to the (tracked or new) scorecard.</summary>
+	private async Task WriteSnapshotAsync(Scorecard scorecard, CancellationToken ct)
+	{
+		var report = await summaryReport.BuildAsync(scorecard.EmployeeId, scorecard.PeriodStartDate, scorecard.PeriodEndDate, ct);
+		var now = clock.Now; // D6: never the column default
+
+		foreach (var row in report.Attendance)
+		{
+			var record = row.Adapt<ScorecardAttendanceRecord>();
+			record.CreatedAt = now;
+			scorecard.AttendanceRecords.Add(record);
+		}
+
+		foreach (var row in report.Scores)
+		{
+			var record = row.Adapt<ScorecardScoreRecord>();
+			record.CreatedAt = now;
+			scorecard.ScoreRecords.Add(record);
+		}
+
+		scorecard.SnapshotAt = now;
+	}
+
+	private async Task<ScorecardDetailDto> DetailAsync(int id, CancellationToken ct) =>
+		await _reader.DetailAsync((await _reader.HeaderAsync(id, ct))!, ct);
+}

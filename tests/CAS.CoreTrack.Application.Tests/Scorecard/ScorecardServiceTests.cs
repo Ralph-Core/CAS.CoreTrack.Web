@@ -1,0 +1,540 @@
+using CAS.CoreTrack.Application.Common.Exceptions;
+using CAS.CoreTrack.Application.Common.Models;
+using CAS.CoreTrack.Application.Common.Records;
+using CAS.CoreTrack.Application.Features.Scorecards;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using static CAS.CoreTrack.Application.Tests.Scorecard.ScorecardDb;
+
+namespace CAS.CoreTrack.Application.Tests.Scorecard;
+
+/// <summary>
+/// ScorecardService and ScorecardDocumentService on SQLite (see <see cref="ScorecardDb"/>): record scope
+/// (BR-ACC-*), the signature lifecycle (BR-SIG-*), the frozen Summary Report (BR-SCR-005) and the
+/// acknowledgement email (BR-SCR-004). Each call is its own request, so every read is from the database.
+/// </summary>
+public sealed class ScorecardServiceTests : IDisposable
+{
+	private const string Png = "data:image/png;base64,iVBORw0KGgo=";
+	private static readonly DateOnly Start = new(2026, 11, 1);
+	private static readonly DateOnly End = new(2026, 11, 30);
+
+	private readonly ScorecardDb _db = new();
+
+	public void Dispose() => _db.Dispose();
+
+	// ---- helpers: one request per call ------------------------------------------------------
+
+	private async Task<T> As<T>(int employeeId, Func<IScorecardService, Task<T>> call)
+	{
+		await using var request = _db.Request(employeeId);
+		return await call(request.ServiceProvider.GetRequiredService<IScorecardService>());
+	}
+
+	private async Task<T> Docs<T>(int employeeId, Func<IScorecardDocumentService, Task<T>> call)
+	{
+		await using var request = _db.Request(employeeId);
+		return await call(request.ServiceProvider.GetRequiredService<IScorecardDocumentService>());
+	}
+
+	private static CreateScorecardRequest NewScorecard(int employeeId) => new()
+	{
+		DepartmentId = Sfr3Department,
+		EmployeeId = employeeId,
+		EvaluationDate = new DateOnly(2026, 12, 3),
+		PeriodStartDate = Start,
+		PeriodEndDate = End,
+		SupervisorComments = "Keep it up.",
+		SupervisorSignature = Png
+	};
+
+	private async Task<int> CreateAsync(int creator, int employeeId) =>
+		(await As(creator, s => s.CreateAsync(NewScorecard(employeeId)))).Data!.Id;
+
+	private Task<ApiResponse> AcknowledgeAsync(int employeeId, int id, string comments = "I will arrive on time") =>
+		As(employeeId, s => s.AcknowledgeAsync(id, new AcknowledgeScorecardRequest { AgentComments = comments, Signature = Png }));
+
+	private Task<ScorecardDetailDto> DetailAsync(int caller, int id) =>
+		As(caller, async s => (await s.GetByIdAsync(id)).Data!);
+
+	private static UpdateScorecardRequest Edit(string comments = "Edited.") => new()
+	{
+		EvaluationDate = new DateOnly(2026, 12, 4),
+		PeriodStartDate = Start,
+		PeriodEndDate = End,
+		SupervisorComments = comments
+	};
+
+	// ---- the seven named tests (Task 4 brief) -----------------------------------------------
+
+	[Fact]
+	public async Task BR_SIG_002_edit_after_employee_signs_is_refused()
+	{
+		var id = await CreateAsync(TlA, Agent10);
+		await AcknowledgeAsync(Agent10, id);
+
+		// The creator and an Admin alike: edit stops when the employee signs (409, not 403; question (r)).
+		await Assert.ThrowsAsync<ConflictException>(() => As(TlA, s => s.UpdateAsync(id, Edit())));
+		await Assert.ThrowsAsync<ConflictException>(() => As(Admin, s => s.UpdateAsync(id, Edit())));
+
+		Assert.Equal("Keep it up.", _db.Text($"SELECT SupervisorComments FROM scr.Scorecards WHERE ScorecardId = {id}"));
+	}
+
+	[Fact]
+	public async Task BR_SIG_002_tl_cannot_delete_signed()
+	{
+		var id = await CreateAsync(TlA, Agent10);
+		await AcknowledgeAsync(Agent10, id);
+
+		await Assert.ThrowsAsync<ConflictException>(() => As(TlA, s => s.DeleteAsync(id)));
+
+		Assert.Equal(0, _db.Scalar($"SELECT IsDeleted FROM scr.Scorecards WHERE ScorecardId = {id}"));
+	}
+
+	[Fact]
+	public async Task BR_SIG_002_admin_can_delete_signed()
+	{
+		var id = await CreateAsync(TlA, Agent10);
+		await AcknowledgeAsync(Agent10, id);
+
+		await As(Admin, s => s.DeleteAsync(id));
+
+		// BR-SIG-007: kept as history; ADR 0002: then answered as missing.
+		Assert.Equal(1, _db.Scalar($"SELECT IsDeleted FROM scr.Scorecards WHERE ScorecardId = {id}"));
+		Assert.Equal(1, _db.Scalar("SELECT COUNT(*) FROM scr.Scorecards"));
+		await Assert.ThrowsAsync<NotFoundException>(() => DetailAsync(Admin, id));
+	}
+
+	[Fact]
+	public async Task BR_ACC_004_cannot_create_about_self()
+	{
+		await Assert.ThrowsAsync<ConflictException>(() => As(TlA, s => s.CreateAsync(NewScorecard(TlA))));
+		await Assert.ThrowsAsync<ConflictException>(() => As(Admin, s => s.CreateAsync(NewScorecard(Admin))));
+
+		Assert.Equal(0, _db.Scalar("SELECT COUNT(*) FROM scr.Scorecards"));
+		Assert.Equal(0, _db.Scalar("SELECT COUNT(*) FROM scr.Signatures"));
+	}
+
+	[Fact]
+	public async Task BR_ACC_005_other_team_returns_404()
+	{
+		var id = await CreateAsync(TlA, Agent10);
+		var missing = NotFoundException.For(nameof(Domain.Entities.CurrentApplication.Tables.Scr.Scorecard), id).Message;
+
+		// Review focus 2: another team's TL cannot open, edit, delete, download, email or sign it: each is 404
+		// with exactly the message of a missing id.
+		var thrown = new List<NotFoundException>
+		{
+			await Assert.ThrowsAsync<NotFoundException>(() => DetailAsync(TlB, id)),
+			await Assert.ThrowsAsync<NotFoundException>(() => As(TlB, s => s.UpdateAsync(id, Edit()))),
+			await Assert.ThrowsAsync<NotFoundException>(() => As(TlB, s => s.DeleteAsync(id))),
+			await Assert.ThrowsAsync<NotFoundException>(() => Docs(TlB, d => d.GetPdfAsync(id))),
+			await Assert.ThrowsAsync<NotFoundException>(() => Docs(TlB, d => d.SendEmailAsync(id))),
+			await Assert.ThrowsAsync<NotFoundException>(() => AcknowledgeAsync(TlB, id)),
+			await Assert.ThrowsAsync<NotFoundException>(() => DetailAsync(Agent20, id)),
+		};
+		Assert.All(thrown, e => Assert.Equal(missing, e.Message));
+
+		// Nor is it listed, and the counts never include it.
+		var table = await As(TlB, s => s.GetTableAsync(new ScorecardTableRequest { Length = 50 }));
+		Assert.Empty(table.Data!.Data);
+		Assert.Equal(0, table.Data.RecordsTotal);
+		Assert.Empty(_db.Pdf.Rendered);
+		Assert.Empty(_db.Email.Sent);
+		Assert.Equal(0, _db.Scalar("SELECT COUNT(*) FROM scr.Scorecards WHERE IsDeleted = 1 OR UpdatedAt IS NOT NULL"));
+	}
+
+	[Fact]
+	public async Task BR_SCR_005_snapshot_frozen_after_acknowledge()
+	{
+		_db.Staffing(Agent10, "2026-11-03", "ABSENT");
+		_db.Staffing(Agent10, "2026-11-04", "ABSENT");
+		_db.Metric(1, Agent10, "2026-11-02", 91.5m);
+		_db.Aggregate(1, Agent10, "2026-11-01", 88m);
+		var id = await CreateAsync(TlA, Agent10);
+		await AcknowledgeAsync(Agent10, id);
+		var signed = await DetailAsync(TlA, id);
+
+		// Later: more absences, and the SFR3 files re-uploaded (the current rows flipped, new rows inserted).
+		_db.Staffing(Agent10, "2026-11-05", "ABSENT");
+		_db.Staffing(Agent10, "2026-11-06", "ABSENT");
+		_db.Exec("UPDATE sfr3.PerformanceMetrics SET IsCurrent = 0; UPDATE sfr3.ScorecardAggregates SET IsCurrent = 0;");
+		_db.Metric(2, Agent10, "2026-11-02", 40m);
+		_db.Aggregate(2, Agent10, "2026-11-01", 41m);
+
+		// Review focus 1: opening and downloading show what the employee signed.
+		var reopened = await DetailAsync(TlA, id);
+		await Docs(TlA, d => d.GetPdfAsync(id));
+
+		Assert.Equal(2, signed.SummaryReport.AbsenceCount);
+		Assert.Equal([new DateOnly(2026, 11, 3), new DateOnly(2026, 11, 4)], reopened.SummaryReport.Attendance.Select(a => a.ShiftDate));
+		Assert.Equal(2, reopened.SummaryReport.AbsenceCount);
+		Assert.Equal([91.5m], reopened.SummaryReport.Sfr3Metrics.Select(m => m.PerformanceScore));
+		Assert.Equal([88m], reopened.SummaryReport.Sfr3Aggregates.Select(m => m.PerformanceScore));
+		Assert.True(reopened.SummaryReport.ShowSfr3Metrics);
+		var pdfModel = Assert.IsType<ScorecardDetailDto>(_db.Pdf.Rendered.Last().Model);
+		Assert.Equal(2, pdfModel.SummaryReport.Attendance.Count);
+		Assert.Equal([91.5m], pdfModel.SummaryReport.Sfr3Metrics.Select(m => m.PerformanceScore));
+		Assert.Equal(signed.SnapshotAt, reopened.SnapshotAt);
+	}
+
+	[Fact]
+	public async Task BR_SIG_006_second_employee_signature_refused()
+	{
+		var id = await CreateAsync(TlA, Agent10);
+		await AcknowledgeAsync(Agent10, id);
+
+		await Assert.ThrowsAsync<ConflictException>(() => AcknowledgeAsync(Agent10, id, "Again"));
+
+		Assert.Equal(1, _db.Scalar($"SELECT COUNT(*) FROM scr.Signatures WHERE ScorecardId = {id} AND Role = 'employee'"));
+		Assert.Equal("I will arrive on time", _db.Text($"SELECT AgentComments FROM scr.Scorecards WHERE ScorecardId = {id}"));
+	}
+
+	[Fact]
+	public async Task BR_SIG_006_migrated_employee_signature_on_a_pending_row_blocks_another()
+	{
+		var id = await CreateAsync(TlA, Agent10);
+		// A migrated row: Pending, yet already signed by the employee (role spelled differently).
+		_db.Exec($"INSERT INTO scr.Signatures (ScorecardId, Role, SignedByEmployeeId, Signature, SignedAt) " +
+			$"VALUES ({id}, 'Employee', {Agent10}, '{Png}', '2025-01-01 00:00:00')");
+
+		await Assert.ThrowsAsync<ConflictException>(() => AcknowledgeAsync(Agent10, id));
+
+		Assert.Equal(2, _db.Scalar($"SELECT COUNT(*) FROM scr.Signatures WHERE ScorecardId = {id}"));
+	}
+
+	// ---- create, edit, acknowledge ----------------------------------------------------------
+
+	[Fact]
+	public async Task BR_SIG_001_create_is_pending_with_supervisor_signature_and_snapshot()
+	{
+		_db.Staffing(Agent10, "2026-11-01", "ABSENT");     // period start: in
+		_db.Staffing(Agent10, "2026-11-30", "UNDERTIME");  // period end: in
+		_db.Staffing(Agent10, "2026-12-01", "ABSENT");     // after: out
+		_db.Staffing(Agent10, "2026-11-10", "LATE", "00:00:45"); // under 1 minute: dropped
+		_db.Metric(1, Agent10, "2026-11-02", 91.5m);
+
+		var created = (await As(TlA, s => s.CreateAsync(NewScorecard(Agent10)))).Data!;
+
+		Assert.Equal(RecordStatus.Pending, created.Status);
+		Assert.False(created.IsSignedByEmployee);
+		Assert.Equal(TlA, created.EvaluatorId);         // the caller, never a request value
+		Assert.Equal(TlA, created.CreatedBy);           // stamped by the interceptor (ADR 0010)
+		Assert.Equal(Now, created.CreatedAt);
+		Assert.Equal(Now, created.SnapshotAt);
+		Assert.Equal("Position10", created.EmployeePosition);  // copied at submit (BR-SIG-008)
+		Assert.Equal((Sfr3Department, "Department19"), (created.DepartmentId, created.DepartmentName));
+		Assert.Equal("First10 Last10", created.EmployeeName);
+		Assert.Equal("First2 Last2", created.EvaluatorName);
+		var signature = Assert.Single(created.Signatures);
+		Assert.Equal((ScorecardSigning.Supervisor, TlA, Now, Png), (signature.Role, signature.SignedByEmployeeId, signature.SignedAt, signature.Signature));
+		Assert.Equal([new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 30)], created.SummaryReport.Attendance.Select(a => a.ShiftDate));
+		Assert.Equal(2, _db.Scalar($"SELECT COUNT(*) FROM scr.AttendanceRecords WHERE ScorecardId = {created.Id} AND CreatedAt = '2026-12-03 10:00:00'"));
+		Assert.Equal(1, _db.Scalar($"SELECT COUNT(*) FROM scr.ScoreRecords WHERE ScorecardId = {created.Id} AND ScoreSourceId = 1"));
+		// BR-SCR-003: department 19 with an empty setting gets both cards, the aggregate one empty.
+		Assert.True(created.SummaryReport.ShowSfr3Metrics);
+		Assert.True(created.SummaryReport.ShowSfr3Aggregates);
+		Assert.Empty(created.SummaryReport.Sfr3Aggregates);
+	}
+
+	[Fact]
+	public async Task BR_SCR_003_no_sfr3_cards_outside_the_sfr3_departments()
+	{
+		_db.Metric(1, Agent20, "2026-11-02", 91.5m);
+
+		var created = (await As(TlB, s => s.CreateAsync(NewScorecard(Agent20) with { DepartmentId = OtherDepartment }))).Data!;
+
+		Assert.False(created.SummaryReport.ShowSfr3Metrics);
+		Assert.False(created.SummaryReport.ShowSfr3Aggregates);
+		Assert.Empty(created.SummaryReport.Sfr3Metrics);
+		Assert.Equal(0, _db.Scalar("SELECT COUNT(*) FROM scr.ScoreRecords"));
+	}
+
+	[Fact]
+	public async Task BR_ACC_001_hr_cannot_create()
+	{
+		await Assert.ThrowsAsync<ConflictException>(() => As(Hr, s => s.CreateAsync(NewScorecard(Agent10))));
+		Assert.Equal(0, _db.Scalar("SELECT COUNT(*) FROM scr.Scorecards"));
+	}
+
+	[Fact]
+	public async Task BR_SCR_005_edit_before_signing_refreshes_snapshot()
+	{
+		_db.Staffing(Agent10, "2026-11-03", "ABSENT");
+		_db.Staffing(Agent10, "2026-11-04", "ABSENT");
+		var id = await CreateAsync(TlA, Agent10);
+		_db.Staffing(Agent10, "2026-11-05", "ABSENT");
+		_db.Staffing(Agent10, "2026-11-06", "ABSENT");
+		_db.Staffing(Agent10, "2026-11-07", "ABSENT");
+
+		var edited = (await As(TlA, s => s.UpdateAsync(id, Edit()))).Data!;
+
+		Assert.Equal(5, edited.SummaryReport.AbsenceCount);
+		Assert.Equal(5, _db.Scalar($"SELECT COUNT(*) FROM scr.AttendanceRecords WHERE ScorecardId = {id}"));
+		Assert.Equal("Edited.", edited.SupervisorComments);
+		Assert.Equal(new DateOnly(2026, 12, 4), edited.EvaluationDate);
+		Assert.Equal(RecordStatus.Pending, edited.Status);
+		Assert.Equal(TlA, edited.CreatedBy); // kept on update
+	}
+
+	[Fact]
+	public async Task BR_SIG_002_tl_cannot_edit_or_delete_another_creators_record_admin_can_edit_unsigned()
+	{
+		var id = await CreateAsync(Admin, Agent10); // in TlA's team, created by Admin
+
+		await Assert.ThrowsAsync<ConflictException>(() => As(TlA, s => s.UpdateAsync(id, Edit())));
+		await Assert.ThrowsAsync<ConflictException>(() => As(TlA, s => s.DeleteAsync(id)));
+
+		var edited = (await As(Admin, s => s.UpdateAsync(id, Edit("By admin.")))).Data!;
+		Assert.Equal("By admin.", edited.SupervisorComments);
+	}
+
+	[Fact]
+	public async Task BR_SIG_002_tl_deletes_own_unsigned()
+	{
+		var id = await CreateAsync(TlA, Agent10);
+
+		await As(TlA, s => s.DeleteAsync(id));
+
+		Assert.Equal(1, _db.Scalar($"SELECT IsDeleted FROM scr.Scorecards WHERE ScorecardId = {id}"));
+	}
+
+	[Fact]
+	public async Task BR_SCR_004_acknowledge_completes_and_saves_comments()
+	{
+		var id = await CreateAsync(TlA, Agent10);
+
+		var result = await AcknowledgeAsync(Agent10, id);
+
+		Assert.True(result.IsSuccess);
+		var detail = await DetailAsync(Agent10, id);
+		Assert.Equal(RecordStatus.Completed, detail.Status);
+		Assert.True(detail.IsSignedByEmployee);
+		Assert.Equal("I will arrive on time", detail.AgentComments);
+		var employee = Assert.Single(detail.Signatures, s => s.Role == ScorecardSigning.Employee);
+		Assert.Equal((Agent10, Now), (employee.SignedByEmployeeId, employee.SignedAt));
+	}
+
+	[Fact]
+	public async Task BR_SCR_004_only_the_subject_acknowledges()
+	{
+		var id = await CreateAsync(TlA, Agent10);
+
+		// TlA sees the record but is not the employee: 409. Agent11 cannot see it: 404.
+		await Assert.ThrowsAsync<ConflictException>(() => AcknowledgeAsync(TlA, id));
+		await Assert.ThrowsAsync<NotFoundException>(() => AcknowledgeAsync(Agent11, id));
+		Assert.Equal("Pending", _db.Text($"SELECT Status FROM scr.Scorecards WHERE ScorecardId = {id}"));
+	}
+
+	[Fact]
+	public async Task BR_SCR_004_signed_email_goes_to_evaluator_cc_employee_with_pdf()
+	{
+		var id = await CreateAsync(TlA, Agent10);
+
+		await AcknowledgeAsync(Agent10, id);
+
+		var message = Assert.Single(_db.Email.Sent);
+		Assert.Equal(["e2@corp.test"], message.To);       // the evaluator
+		Assert.Equal(["e10@corp.test"], message.Cc!);     // the employee
+		Assert.Equal("Scorecard Acknowledgement | First10 Last10", message.Subject);
+		Assert.Contains("Hi First2,", message.HtmlBody);
+		Assert.Contains("First10 Last10 has completed the acknowledgement.", message.HtmlBody);
+		Assert.Contains("SCORECARD ACKNOWLEDGEMENT", message.HtmlBody); // the layout's heading
+		var attachment = Assert.Single(message.Attachments!);
+		Assert.Equal(("Last10 First10 - 12032026" + id + ".pdf", "application/pdf"), (attachment.FileName, attachment.ContentType));
+		Assert.Equal(FakePdfRenderer.Bytes, attachment.Content);
+		Assert.Equal(ScorecardDocumentService.PdfTemplate, _db.Pdf.Rendered.Single().Template);
+	}
+
+	[Fact]
+	public async Task BR_SCR_004_acknowledgement_email_is_best_effort()
+	{
+		var id = await CreateAsync(TlA, Agent10);
+		_db.Pdf.Fail = new InvalidOperationException("renderer down");
+
+		var result = await AcknowledgeAsync(Agent10, id);
+
+		Assert.True(result.IsSuccess);
+		Assert.Equal("Completed", _db.Text($"SELECT Status FROM scr.Scorecards WHERE ScorecardId = {id}"));
+		Assert.Equal(1, _db.Scalar($"SELECT COUNT(*) FROM scr.Signatures WHERE ScorecardId = {id} AND Role = 'employee'"));
+		Assert.Empty(_db.Email.Sent);
+		Assert.Contains(_db.Logs.Entries, e => e.Level == LogLevel.Error && e.Message.Contains($"scorecard {id}"));
+
+		// The sender failing is the same: the signature stays.
+		var second = await CreateAsync(TlA, Agent11);
+		_db.Pdf.Fail = null;
+		_db.Email.Fail = new InvalidOperationException("smtp down");
+		Assert.True((await AcknowledgeAsync(Agent11, second)).IsSuccess);
+		Assert.Equal("Completed", _db.Text($"SELECT Status FROM scr.Scorecards WHERE ScorecardId = {second}"));
+	}
+
+	// ---- POST /{id}/email (addendum ruling 2) -------------------------------------------------
+
+	[Fact]
+	public async Task BR_SCR_004_email_pending_sends_the_to_sign_email_to_employee_cc_sender()
+	{
+		var id = await CreateAsync(TlA, Agent10);
+
+		await Docs(Admin, d => d.SendEmailAsync(id));
+
+		var message = Assert.Single(_db.Email.Sent);
+		Assert.Equal(["e10@corp.test"], message.To);  // the employee
+		Assert.Equal(["e1@corp.test"], message.Cc!);  // the requesting user
+		Assert.Equal("Scorecard Acknowledgement | First10 Last10", message.Subject);
+		Assert.Contains("Hi First10,", message.HtmlBody);
+		Assert.Contains("Please review and acknowledge the scorecard", message.HtmlBody);
+		Assert.Null(message.Attachments);
+		Assert.Empty(_db.Pdf.Rendered);
+	}
+
+	[Fact]
+	public async Task BR_SCR_004_email_pending_without_employee_email_is_refused()
+	{
+		var id = await CreateAsync(TlA, Agent10);
+		_db.Exec($"UPDATE app.OperationEmployeeView SET CompanyEmail = NULL WHERE EmployeeId = {Agent10}");
+
+		var error = await Assert.ThrowsAsync<ConflictException>(() => Docs(TlA, d => d.SendEmailAsync(id)));
+
+		Assert.Equal($"Cannot send scorecard acknowledgement: employee (ID {Agent10}) has no company email on record.", error.Message);
+		Assert.Empty(_db.Email.Sent);
+	}
+
+	[Fact]
+	public async Task BR_SCR_004_email_completed_resends_the_signed_email_and_failures_surface()
+	{
+		var id = await CreateAsync(TlA, Agent10);
+		await AcknowledgeAsync(Agent10, id);
+		_db.Email.Sent.Clear();
+
+		await Docs(TlA, d => d.SendEmailAsync(id));
+
+		var message = Assert.Single(_db.Email.Sent);
+		Assert.Equal(["e2@corp.test"], message.To);
+		Assert.Equal(["e10@corp.test"], message.Cc!);
+		Assert.Single(message.Attachments!);
+
+		_db.Email.Fail = new InvalidOperationException("smtp down");
+		await Assert.ThrowsAsync<InvalidOperationException>(() => Docs(TlA, d => d.SendEmailAsync(id)));
+	}
+
+	[Fact]
+	public async Task BR_SCR_004_email_recipients_resolved_server_side_from_hris()
+	{
+		var id = await CreateAsync(TlA, Agent10);
+		// The addresses are read from HRIS when the email is sent, never taken from a request.
+		_db.Exec($"UPDATE app.OperationEmployeeView SET CompanyEmail = 'moved10@corp.test' WHERE EmployeeId = {Agent10}");
+		_db.Exec($"UPDATE app.OperationEmployeeView SET CompanyEmail = 'moved2@corp.test' WHERE EmployeeId = {TlA}");
+
+		await Docs(TlA, d => d.SendEmailAsync(id));
+		await AcknowledgeAsync(Agent10, id);
+
+		Assert.Equal(["moved10@corp.test"], _db.Email.Sent[0].To);
+		Assert.Equal(["moved2@corp.test"], _db.Email.Sent[0].Cc!);
+		Assert.Equal(["moved2@corp.test"], _db.Email.Sent[1].To);
+		Assert.Equal(["moved10@corp.test"], _db.Email.Sent[1].Cc!);
+		// The request types carry no recipient at all.
+		Assert.DoesNotContain(typeof(AcknowledgeScorecardRequest).GetProperties(), p => p.Name.Contains("mail", StringComparison.OrdinalIgnoreCase));
+	}
+
+	[Fact]
+	public async Task Pdf_is_named_after_the_employee()
+	{
+		var id = await CreateAsync(TlA, Agent10);
+
+		var pdf = await Docs(TlA, d => d.GetPdfAsync(id));
+
+		Assert.Equal("Last10 First10 - Scorecard.pdf", pdf.FileName);
+		Assert.Equal(FakePdfRenderer.Bytes, pdf.Content);
+	}
+
+	// ---- lists and dropdowns -----------------------------------------------------------------
+
+	[Fact]
+	public async Task BR_ACC_001_table_is_scoped_and_its_filters_run_in_sql()
+	{
+		var a = await CreateAsync(TlA, Agent10);
+		var b = await CreateAsync(TlA, Agent11);
+		var c = await CreateAsync(TlB, Agent20);
+		await As(Admin, s => s.DeleteAsync(b));
+
+		var mine = await As(TlA, s => s.GetTableAsync(new ScorecardTableRequest { Length = 50 }));
+		Assert.Equal([a], mine.Data!.Data.Select(r => r.Id));
+		Assert.Equal(1, mine.Data.RecordsTotal);
+
+		var all = await As(Admin, s => s.GetTableAsync(new ScorecardTableRequest { Length = 50, SortColumn = "EmployeeName", SortDirection = "desc" }));
+		Assert.Equal([c, a], all.Data!.Data.Select(r => r.Id));
+		Assert.Equal(("First10 Last10", "First2 Last2"), (all.Data.Data[1].EmployeeName, all.Data.Data[1].EvaluatorName));
+
+		var search = await As(Admin, s => s.GetTableAsync(new ScorecardTableRequest { Length = 50, Search = "First20" }));
+		Assert.Equal([c], search.Data!.Data.Select(r => r.Id));
+		Assert.Equal((2, 1), (search.Data.RecordsTotal, search.Data.RecordsFiltered));
+
+		var department = await As(Admin, s => s.GetTableAsync(new ScorecardTableRequest { Length = 50, DepartmentId = Sfr3Department }));
+		Assert.Equal([a], department.Data!.Data.Select(r => r.Id));
+
+		var team = await As(Admin, s => s.GetTableAsync(new ScorecardTableRequest { Length = 50, BusinessUnitId = BravoTeam }));
+		Assert.Equal([c], team.Data!.Data.Select(r => r.Id));
+	}
+
+	[Fact]
+	public async Task Mine_lists_only_records_about_me_in_every_status()
+	{
+		var a = await CreateAsync(TlA, Agent10);
+		var b = await CreateAsync(Admin, Agent10);
+		await CreateAsync(TlA, Agent11);
+		await AcknowledgeAsync(Agent10, a);
+
+		var mine = (await As(Agent10, s => s.GetMineAsync())).Data!;
+
+		Assert.Equal([a, b], mine.Select(r => r.Id).Order());
+		Assert.Contains(mine, r => r.Status == RecordStatus.Completed);
+		Assert.Empty((await As(TlA, s => s.GetMineAsync())).Data!);
+	}
+
+	[Fact]
+	public async Task GetSummaryReport_previews_without_saving_and_uses_the_create_scope()
+	{
+		_db.Staffing(Agent10, "2026-11-03", "ABSENT");
+
+		var preview = (await As(TlA, s => s.GetSummaryReportAsync(
+			new ScorecardSummaryReportRequest { EmployeeId = Agent10, PeriodStartDate = Start, PeriodEndDate = End }))).Data!;
+
+		Assert.Equal(1, preview.AbsenceCount);
+		Assert.True(preview.ShowSfr3Metrics);
+		Assert.Equal(0, _db.Scalar("SELECT COUNT(*) FROM scr.Scorecards"));
+		await Assert.ThrowsAsync<NotFoundException>(() => As(TlB, s => s.GetSummaryReportAsync(
+			new ScorecardSummaryReportRequest { EmployeeId = Agent10, PeriodStartDate = Start, PeriodEndDate = End })));
+		await Assert.ThrowsAsync<ConflictException>(() => As(TlA, s => s.GetSummaryReportAsync(
+			new ScorecardSummaryReportRequest { EmployeeId = TlA, PeriodStartDate = Start, PeriodEndDate = End })));
+	}
+
+	[Fact]
+	public async Task Dropdowns_offer_only_reachable_employees_never_the_caller()
+	{
+		await using var request = _db.Request(TlA);
+		var dropdowns = request.ServiceProvider.GetRequiredService<IScorecardDropdownService>();
+
+		var departments = (await dropdowns.GetDepartmentsAsync()).Data!;
+		var units = (await dropdowns.GetBusinessUnitsAsync(Sfr3Department)).Data!;
+		var employees = (await dropdowns.GetEmployeesAsync(Sfr3Department, AlphaTeam)).Data!;
+
+		Assert.Equal([new DropDownDto(Sfr3Department, "Department19")], departments);
+		Assert.Equal([new DropDownDto(AlphaTeam, "Team100")], units);
+		Assert.Equal([Agent10, Agent11], employees.Select(e => e.Id));   // TlA (same team, the caller) excluded
+		Assert.Equal("First10 Last10", employees[0].Name);
+		Assert.Empty((await dropdowns.GetEmployeesAsync(OtherDepartment, null)).Data!);
+	}
+
+	[Fact]
+	public async Task Dropdowns_for_admin_list_every_operations_department()
+	{
+		await using var request = _db.Request(Admin);
+		var dropdowns = request.ServiceProvider.GetRequiredService<IScorecardDropdownService>();
+
+		var departments = (await dropdowns.GetDepartmentsAsync()).Data!;
+		var employees = (await dropdowns.GetEmployeesAsync(OtherDepartment, null)).Data!;
+
+		Assert.Equal([Sfr3Department, OtherDepartment], departments.Select(d => d.Id)); // by name: "Department19" < "Department7"
+		Assert.Equal([Agent20, TlB, Hr], employees.Select(e => e.Id)); // by name; Admin (dept 7) excluded: never the caller
+	}
+}

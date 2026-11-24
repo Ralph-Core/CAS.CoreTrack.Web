@@ -19,6 +19,11 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The Ops Portal email layout (email_template/EmailTemplate.html), read by HtmlEmailTemplate. -->
+    <EmbeddedResource Include="Documents/Templates/EmailTemplate.html" LogicalName="CAS.CoreTrack.Infrastructure.Documents.Templates.EmailTemplate.html" />
+  </ItemGroup>
+
   <PropertyGroup>
     <TargetFramework>net9.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>

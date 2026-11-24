@@ -1,0 +1,278 @@
+using CAS.CoreTrack.Application.Common.Access;
+using CAS.CoreTrack.Application.Common.Documents;
+using CAS.CoreTrack.Application.Common.Interfaces;
+using CAS.CoreTrack.Application.Tests.Access;
+using CAS.CoreTrack.Infrastructure.Documents;
+using CAS.CoreTrack.Infrastructure.Persistence;
+using CAS.CoreTrack.Infrastructure.Persistence.DbContexts;
+using CAS.CoreTrack.Infrastructure.Persistence.Interceptors;
+using CAS.CoreTrack.Infrastructure.Persistence.UnitOfWork;
+using CAS.CoreTrack.Infrastructure.Records;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using NSubstitute;
+using static CAS.CoreTrack.Application.Common.Access.AccessTypeCodes;
+
+namespace CAS.CoreTrack.Application.Tests.Scorecard;
+
+/// <summary>
+/// The scr / sfr3 tables and the two HRIS views on SQLite (attached databases named after the
+/// schemas), with the real <see cref="CurrentApplicationDbContext"/> model, repositories, unit of work,
+/// audit interceptor, <see cref="RecordScope"/>, record lifecycle, Summary Report builder and the
+/// scorecard services. Only the caller (ICurrentUser), the org chart (IEmployeeDirectory), the PDF
+/// renderer and the email sender are fakes. Each <see cref="Request"/> is one DI scope (one HTTP request).
+/// </summary>
+public sealed class ScorecardDb : IDisposable
+{
+	public static readonly DateTime Now = new(2026, 12, 3, 10, 0, 0);
+
+	// The org chart. Departments: 19 (SFR3) and 7. Teams: TlA leads {Agent10, Agent11}; TlB leads {Agent20}.
+	public const int Admin = 1, TlA = 2, TlB = 3, Hr = 5, Agent10 = 10, Agent11 = 11, Agent20 = 20;
+	public const int Sfr3Department = 19, OtherDepartment = 7;
+	public const int AlphaTeam = 100, BravoTeam = 200;
+
+	private static readonly Dictionary<int, (string[] Codes, int Department, int Team)> People = new()
+	{
+		[Admin] = ([AccessTypeCodes.Admin], OtherDepartment, BravoTeam),
+		[TlA] = ([TeamLead], Sfr3Department, AlphaTeam),
+		[TlB] = ([TeamLead], OtherDepartment, BravoTeam),
+		[Hr] = ([HrPersonnel], OtherDepartment, BravoTeam),
+		[Agent10] = ([Agent], Sfr3Department, AlphaTeam),
+		[Agent11] = ([Agent], Sfr3Department, AlphaTeam),
+		[Agent20] = ([Agent], OtherDepartment, BravoTeam),
+	};
+
+	private static readonly Dictionary<int, HashSet<int>> Teams = new()
+	{
+		[TlA] = [Agent10, Agent11],
+		[TlB] = [Agent20],
+	};
+
+	private readonly SqliteConnection _connection = new("DataSource=:memory:");
+	private readonly ServiceProvider _provider;
+
+	public ScorecardDb()
+	{
+		_connection.Open();
+		Exec("""
+			ATTACH DATABASE ':memory:' AS app;
+			ATTACH DATABASE ':memory:' AS scr;
+			ATTACH DATABASE ':memory:' AS sfr3;
+			CREATE TABLE app.OperationEmployeeView (IsActive INTEGER, EmployeeId INTEGER, FirstName TEXT, LastName TEXT,
+				Position TEXT, ImmediateSuperior INTEGER, DepartmentId INTEGER, TeamId INTEGER, DepartmentGroupId INTEGER,
+				DepartmentName TEXT, TeamName TEXT, CompanyEmail TEXT, CoreServiceId INTEGER);
+			CREATE TABLE app.StaffingLogsView (Id INTEGER, EmployeeId INTEGER, ShiftDate TEXT, ShiftStart TEXT, ShiftEnd TEXT,
+				ClockIn TEXT, ClockOut TEXT, Late TEXT, Undertime TEXT, Tag TEXT);
+			CREATE TABLE scr.Scorecards (ScorecardId INTEGER PRIMARY KEY AUTOINCREMENT, EmployeeId INTEGER NOT NULL,
+				EmployeePosition TEXT, DepartmentId INTEGER, DepartmentName TEXT, EvaluatorId INTEGER NOT NULL,
+				PeriodStartDate TEXT NOT NULL, PeriodEndDate TEXT NOT NULL, EvaluationDate TEXT NOT NULL,
+				SupervisorComments TEXT, AgentComments TEXT,
+				Status TEXT NOT NULL CHECK (Status IN ('Pending', 'Completed')), SnapshotAt TEXT,
+				IsDeleted INTEGER NOT NULL DEFAULT 0, CreatedBy INTEGER NOT NULL, CreatedAt TEXT NOT NULL,
+				UpdatedBy INTEGER, UpdatedAt TEXT);
+			CREATE TABLE scr.Signatures (ScorecardSignatureId INTEGER PRIMARY KEY AUTOINCREMENT,
+				ScorecardId INTEGER NOT NULL REFERENCES Scorecards (ScorecardId), Role TEXT NOT NULL,
+				SignedByEmployeeId INTEGER NOT NULL, Signature TEXT NOT NULL, SignedAt TEXT NOT NULL,
+				IsDeleted INTEGER NOT NULL DEFAULT 0);
+			CREATE TABLE scr.AttendanceRecords (AttendanceRecordId INTEGER PRIMARY KEY AUTOINCREMENT,
+				ScorecardId INTEGER NOT NULL REFERENCES Scorecards (ScorecardId), ShiftDate TEXT NOT NULL,
+				ShiftStart TEXT, ShiftEnd TEXT, ClockIn TEXT, ClockOut TEXT,
+				AttendanceRemarks TEXT NOT NULL CHECK (AttendanceRemarks IN ('ABSENT', 'LATE', 'UNDERTIME')),
+				Late TEXT, Undertime TEXT, CreatedAt TEXT NOT NULL);
+			CREATE TABLE scr.ScoreSources (ScoreSourceId INTEGER PRIMARY KEY, SourceCode TEXT NOT NULL UNIQUE,
+				SourceName TEXT NOT NULL, Description TEXT, DisplayOrder INTEGER, IsActive INTEGER NOT NULL DEFAULT 1,
+				CreatedBy INTEGER, CreatedAt TEXT NOT NULL DEFAULT '2026-01-01 00:00:00', UpdatedBy INTEGER, UpdatedAt TEXT);
+			CREATE TABLE scr.ScoreRecords (ScoreRecordId INTEGER PRIMARY KEY AUTOINCREMENT,
+				ScorecardId INTEGER NOT NULL REFERENCES Scorecards (ScorecardId),
+				ScoreSourceId INTEGER NOT NULL REFERENCES ScoreSources (ScoreSourceId), SourceRecordId INTEGER,
+				PeriodStartDate TEXT NOT NULL, Cadence TEXT, PerformanceScore TEXT, Color TEXT, Notes TEXT,
+				CreatedAt TEXT NOT NULL);
+			CREATE TABLE scr.DepartmentScoreSourceMap (MapId INTEGER PRIMARY KEY, DepartmentId INTEGER NOT NULL,
+				ScoreSourceId INTEGER NOT NULL);
+			CREATE TABLE sfr3.PerformanceMetrics (MetricId INTEGER PRIMARY KEY, ImportBatchId INTEGER, SystemName TEXT NOT NULL,
+				EmployeeId INTEGER, Team TEXT NOT NULL, SubTeam TEXT, StartOfPeriod TEXT NOT NULL, Cadence TEXT NOT NULL,
+				PerformanceScore TEXT, Notes TEXT, IsCurrent INTEGER NOT NULL DEFAULT 1, CreatedBy INTEGER,
+				CreatedAt TEXT NOT NULL DEFAULT '2026-01-01 00:00:00', UpdatedBy INTEGER, UpdatedAt TEXT);
+			CREATE TABLE sfr3.ScorecardAggregates (AggregateId INTEGER PRIMARY KEY, ImportBatchId INTEGER, SystemName TEXT NOT NULL,
+				EmployeeId INTEGER, Team TEXT NOT NULL, SubTeam TEXT, Month TEXT NOT NULL, ScorecardCadence TEXT NOT NULL,
+				PerformanceScore TEXT, Color TEXT, IsCurrent INTEGER NOT NULL DEFAULT 1, CreatedBy INTEGER,
+				CreatedAt TEXT NOT NULL DEFAULT '2026-01-01 00:00:00', UpdatedBy INTEGER, UpdatedAt TEXT);
+			INSERT INTO scr.ScoreSources (ScoreSourceId, SourceCode, SourceName) VALUES
+				(1, 'SFR3_PERFORMANCE_METRIC', 'SFR3 Performance Metrics'),
+				(2, 'SFR3_SCORECARD_AGGREGATE', 'SFR3 Scorecard Aggregate');
+			""");
+
+		foreach (var (id, person) in People)
+			Exec($"INSERT INTO app.OperationEmployeeView VALUES (1, {id}, 'First{id}', 'Last{id}', 'Position{id}', NULL, " +
+				$"{person.Department}, {person.Team}, 2, 'Department{person.Department}', 'Team{person.Team}', " +
+				$"'e{id}@corp.test', 2)");
+
+		var clock = Substitute.For<IDateTimeProvider>();
+		clock.Now.Returns(Now);
+
+		var services = new ServiceCollection();
+		services.AddSingleton(clock);
+		services.AddScoped<Session>();
+		services.AddScoped(sp =>
+		{
+			var session = sp.GetRequiredService<Session>();
+			var user = Substitute.For<ICurrentUser>();
+			user.UserId.Returns(_ => session.EmployeeId + 1000);
+			user.IsAuthenticated.Returns(true);
+			user.GetEmployeeIdAsync(Arg.Any<CancellationToken>()).Returns(_ => ValueTask.FromResult<int?>(session.EmployeeId));
+			user.GetAccessTypeCodesAsync(Arg.Any<CancellationToken>())
+				.Returns(_ => ValueTask.FromResult<IReadOnlyCollection<string>>(session.Codes));
+			return user;
+		});
+		services.AddScoped(sp =>
+		{
+			var session = sp.GetRequiredService<Session>();
+			var directory = Substitute.For<IEmployeeDirectory>();
+			directory.CurrentEmployeeIdAsync(Arg.Any<CancellationToken>()).Returns(_ => (int?)session.EmployeeId);
+			directory.GetAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(c =>
+				People.TryGetValue(c.Arg<int>(), out var p)
+					? new EmployeeInfo(c.Arg<int>(), "F", "L", null, p.Department, $"Department{p.Department}", null, true, p.Codes)
+					: null);
+			directory.TeamMemberIdsAsync(Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+				.Returns(c => (IReadOnlySet<int>)(Teams.TryGetValue(c.Arg<int>(), out var team) ? team : []));
+			directory.DepartmentEmployeeIdsAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
+				.Returns(c => (IReadOnlySet<int>)People.Where(p => p.Value.Department == c.Arg<int>()).Select(p => p.Key).ToHashSet());
+			directory.SeniorStaffCodesAsync(Arg.Any<CancellationToken>())
+				.Returns(new Dictionary<int, IReadOnlyList<string>>());
+			return directory;
+		});
+		services.AddScoped<AuditableEntityInterceptor>();
+		services.AddDbContext<CurrentApplicationDbContext>((sp, options) => options
+			.UseSqlite(_connection)
+			.AddInterceptors(sp.GetRequiredService<AuditableEntityInterceptor>()));
+		services.AddLogging(logging => logging.SetMinimumLevel(LogLevel.Trace).AddProvider(Logs));
+		services.AddSingleton<IQueryExecutor>(Executor);
+		services.AddScoped<IDataTableBuilder, DataTableBuilder>();
+		services.AddScoped(_ => Substitute.For<IUserAccessRepository>());
+		services.AddScoped<IUnitOfWork, UnitOfWork>();
+		services.AddScoped<IRecordScope, RecordScope>();
+		services.AddSingleton<IPdfRenderer>(Pdf);
+		services.AddSingleton<IEmailSender>(Email);
+		services.AddSingleton<IEmailTemplate, HtmlEmailTemplate>();
+		services.AddApplication();
+		_provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+	}
+
+	public CapturingLoggerProvider Logs { get; } = new();
+	public FakePdfRenderer Pdf { get; } = new();
+	public RecordingEmailSender Email { get; } = new();
+	public RecordingQueryExecutor Executor { get; } = new();
+
+	/// <summary>One HTTP request as the given person, with their access types (or the override).</summary>
+	public AsyncServiceScope Request(int employeeId, params string[] codes)
+	{
+		var scope = _provider.CreateAsyncScope();
+		var session = scope.ServiceProvider.GetRequiredService<Session>();
+		session.EmployeeId = employeeId;
+		session.Codes = codes.Length > 0 ? codes : People[employeeId].Codes;
+		return scope;
+	}
+
+	public void Exec(string sql)
+	{
+		using var cmd = _connection.CreateCommand();
+		cmd.CommandText = sql;
+		cmd.ExecuteNonQuery();
+	}
+
+	public long Scalar(string sql)
+	{
+		using var cmd = _connection.CreateCommand();
+		cmd.CommandText = sql;
+		return Convert.ToInt64(cmd.ExecuteScalar());
+	}
+
+	public string? Text(string sql)
+	{
+		using var cmd = _connection.CreateCommand();
+		cmd.CommandText = sql;
+		return cmd.ExecuteScalar() as string;
+	}
+
+	/// <summary>A row of app.StaffingLogsView. Date "yyyy-MM-dd"; late "hh:mm:ss".</summary>
+	public void Staffing(int employeeId, string date, string tag, string? late = null) =>
+		Exec($"INSERT INTO app.StaffingLogsView (Id, EmployeeId, ShiftDate, ShiftStart, ShiftEnd, Late, Tag) VALUES " +
+			$"({Scalar("SELECT COUNT(*) FROM app.StaffingLogsView") + 1}, {employeeId}, '{date} 00:00:00', " +
+			$"'{date} 08:00:00', '{date} 17:00:00', {(late is null ? "NULL" : $"'{late}'")}, '{tag}')");
+
+	/// <summary>A row of sfr3.PerformanceMetrics.</summary>
+	public void Metric(int metricId, int employeeId, string startOfPeriod, decimal score, bool current = true) =>
+		Exec($"INSERT INTO sfr3.PerformanceMetrics (MetricId, SystemName, EmployeeId, Team, StartOfPeriod, Cadence, " +
+			$"PerformanceScore, Notes, IsCurrent) VALUES ({metricId}, 'sys{employeeId}', {employeeId}, 'T', '{startOfPeriod}', " +
+			$"'Weekly', '{score}', 'PPH: 1.5', {(current ? 1 : 0)})");
+
+	/// <summary>A row of sfr3.ScorecardAggregates.</summary>
+	public void Aggregate(int aggregateId, int employeeId, string month, decimal score, bool current = true) =>
+		Exec($"INSERT INTO sfr3.ScorecardAggregates (AggregateId, SystemName, EmployeeId, Team, Month, ScorecardCadence, " +
+			$"PerformanceScore, Color, IsCurrent) VALUES ({aggregateId}, 'sys{employeeId}', {employeeId}, 'T', '{month}', " +
+			$"'Monthly', '{score}', 'green', {(current ? 1 : 0)})");
+
+	public void Dispose()
+	{
+		_provider.Dispose();
+		_connection.Dispose();
+	}
+
+	private sealed class Session
+	{
+		public int EmployeeId { get; set; }
+		public IReadOnlyCollection<string> Codes { get; set; } = [];
+	}
+}
+
+/// <summary>Records each render; fails on demand.</summary>
+public sealed class FakePdfRenderer : IPdfRenderer
+{
+	public static readonly byte[] Bytes = "%PDF-1.7 fake"u8.ToArray();
+
+	public List<(string Template, object? Model)> Rendered { get; } = [];
+	public Exception? Fail { get; set; }
+
+	public Task<byte[]> RenderAsync<TModel>(string templateName, TModel model, CancellationToken ct = default)
+	{
+		if (Fail is not null) throw Fail;
+		Rendered.Add((templateName, model));
+		return Task.FromResult(Bytes);
+	}
+}
+
+/// <summary>Records each message; fails on demand.</summary>
+public sealed class RecordingEmailSender : IEmailSender
+{
+	public List<EmailMessage> Sent { get; } = [];
+	public Exception? Fail { get; set; }
+
+	public Task SendAsync(EmailMessage message, CancellationToken ct = default)
+	{
+		if (Fail is not null) throw Fail;
+		Sent.Add(message);
+		return Task.CompletedTask;
+	}
+}
+
+/// <summary>The real executor; keeps the SQL of every list query so a test can check what ran in the database.</summary>
+public sealed class RecordingQueryExecutor : IQueryExecutor
+{
+	private readonly QueryExecutor _inner = new();
+	private readonly List<string> _sql = [];
+
+	public IReadOnlyList<string> Sql { get { lock (_sql) return [.. _sql]; } }
+
+	public Task<List<T>> ToListAsync<T>(IQueryable<T> query, CancellationToken ct = default)
+	{
+		lock (_sql) _sql.Add(query.ToQueryString());
+		return _inner.ToListAsync(query, ct);
+	}
+
+	public Task<int> CountAsync<T>(IQueryable<T> query, CancellationToken ct = default) => _inner.CountAsync(query, ct);
+
+	public Task<T?> FirstOrDefaultAsync<T>(IQueryable<T> query, CancellationToken ct = default) =>
+		_inner.FirstOrDefaultAsync(query, ct);
+}

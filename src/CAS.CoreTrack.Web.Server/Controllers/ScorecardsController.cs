@@ -1,0 +1,96 @@
+using CAS.CoreTrack.Application.Common.Models;
+using CAS.CoreTrack.Application.Features.Scorecards;
+using CAS.CoreTrack.Web.Server.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace CAS.CoreTrack.Web.Server.Controllers;
+
+/// <summary>
+/// Scorecard (Plan 02). Record scope is applied in the services (ADR 0006): out of scope is 404, a
+/// rule broken on a visible record is 409, a missing permission 403.
+/// </summary>
+[Route("api/scorecards")]
+public class ScorecardsController(
+	IScorecardService service,
+	IScorecardDocumentService documents,
+	IScorecardDropdownService dropdowns) : ApiControllerBase
+{
+	[HttpPost("table")]
+	[ReadDuringPreview] // a read sent as POST: allowed during an Admin role preview
+	[HasPermission("scorecard.view")]
+	public async Task<ActionResult<ApiResponse<DataTableResponse<ScorecardListItemDto>>>> GetTable(
+		[FromBody] ScorecardTableRequest request, CancellationToken ct) =>
+		Ok(await service.GetTableAsync(request, ct));
+
+	[HttpGet("mine")]
+	[HasPermission("scorecard.view")]
+	public async Task<ActionResult<ApiResponse<List<ScorecardListItemDto>>>> GetMine(CancellationToken ct) =>
+		Ok(await service.GetMineAsync(ct));
+
+	[HttpGet("{id:int}")]
+	[HasPermission("scorecard.view")]
+	public async Task<ActionResult<ApiResponse<ScorecardDetailDto>>> GetById(int id, CancellationToken ct) =>
+		Ok(await service.GetByIdAsync(id, ct));
+
+	/// <summary>The entry form's live Summary Report (nothing is saved).</summary>
+	[HttpGet("summary-report")]
+	[HasPermission("scorecard.create")]
+	public async Task<ActionResult<ApiResponse<ScorecardSummaryReportDto>>> GetSummaryReport(
+		[FromQuery] ScorecardSummaryReportRequest request, CancellationToken ct) =>
+		Ok(await service.GetSummaryReportAsync(request, ct));
+
+	[HttpPost]
+	[HasPermission("scorecard.create")]
+	public async Task<ActionResult<ApiResponse<ScorecardDetailDto>>> Create(
+		[FromBody] CreateScorecardRequest request, CancellationToken ct) =>
+		Ok(await service.CreateAsync(request, ct));
+
+	[HttpPut("{id:int}")]
+	[HasPermission("scorecard.edit")]
+	public async Task<ActionResult<ApiResponse<ScorecardDetailDto>>> Update(
+		int id, [FromBody] UpdateScorecardRequest request, CancellationToken ct) =>
+		Ok(await service.UpdateAsync(id, request, ct));
+
+	[HttpDelete("{id:int}")]
+	[HasPermission("scorecard.delete")]
+	public async Task<ActionResult<ApiResponse>> Delete(int id, CancellationToken ct) =>
+		Ok(await service.DeleteAsync(id, ct));
+
+	[HttpPost("{id:int}/acknowledge")]
+	[HasPermission("scorecard.acknowledge")]
+	public async Task<ActionResult<ApiResponse>> Acknowledge(
+		int id, [FromBody] AcknowledgeScorecardRequest request, CancellationToken ct) =>
+		Ok(await service.AcknowledgeAsync(id, request, ct));
+
+	[HttpGet("{id:int}/pdf")]
+	[HasPermission("scorecard.view")]
+	public async Task<IActionResult> DownloadPdf(int id, CancellationToken ct)
+	{
+		var pdf = await documents.GetPdfAsync(id, ct);
+		Response.Headers.XContentTypeOptions = "nosniff";
+		// fileDownloadName makes it Content-Disposition: attachment.
+		return File(pdf.Content, ScorecardPdfFile.ContentType, pdf.FileName);
+	}
+
+	[HttpPost("{id:int}/email")]
+	[HasPermission("scorecard.email")]
+	public async Task<ActionResult<ApiResponse>> Email(int id, CancellationToken ct) =>
+		Ok(await documents.SendEmailAsync(id, ct));
+
+	[HttpGet("dropdowns/departments")]
+	[HasPermission("scorecard.view")]
+	public async Task<ActionResult<ApiResponse<List<DropDownDto>>>> GetDepartments(CancellationToken ct) =>
+		Ok(await dropdowns.GetDepartmentsAsync(ct));
+
+	[HttpGet("dropdowns/business-units")]
+	[HasPermission("scorecard.view")]
+	public async Task<ActionResult<ApiResponse<List<DropDownDto>>>> GetBusinessUnits(
+		[FromQuery] int departmentId, CancellationToken ct) =>
+		Ok(await dropdowns.GetBusinessUnitsAsync(departmentId, ct));
+
+	[HttpGet("dropdowns/employees")]
+	[HasPermission("scorecard.view")]
+	public async Task<ActionResult<ApiResponse<List<DropDownDto>>>> GetEmployees(
+		[FromQuery] int departmentId, [FromQuery] int? businessUnitId, CancellationToken ct) =>
+		Ok(await dropdowns.GetEmployeesAsync(departmentId, businessUnitId, ct));
+}

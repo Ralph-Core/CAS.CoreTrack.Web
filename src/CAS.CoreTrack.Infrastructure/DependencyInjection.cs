@@ -1,7 +1,9 @@
 using CAS.CoreTrack.Application.Common.Access;
+using CAS.CoreTrack.Application.Common.Documents;
 using CAS.CoreTrack.Application.Common.Files;
 using CAS.CoreTrack.Application.Common.Interfaces;
 using CAS.CoreTrack.Application.Features.Dashboard;
+using CAS.CoreTrack.Infrastructure.Documents;
 using CAS.CoreTrack.Infrastructure.Files;
 using CAS.CoreTrack.Infrastructure.Identity;
 using CAS.CoreTrack.Infrastructure.Persistence;
@@ -81,6 +83,12 @@ public static class DependencyInjection
 		services.AddScoped<IFileStore, LocalFileStore>();
 		// Reading is a separate seam: only RecordFileReader (Application) may take it (reflection test).
 		services.AddScoped<IFileReader, LocalFileReader>();
+
+		// Documents (Plan 02): the shared email layout, and placeholders that fail clearly until Task 4b
+		// registers the QuestPDF renderer and the SMTP sender in their place.
+		services.AddSingleton<IEmailTemplate, HtmlEmailTemplate>();
+		services.AddScoped<IPdfRenderer, NotConfiguredPdfRenderer>();
+		services.AddScoped<IEmailSender, NotConfiguredEmailSender>();
 
 		return services;
 	}
