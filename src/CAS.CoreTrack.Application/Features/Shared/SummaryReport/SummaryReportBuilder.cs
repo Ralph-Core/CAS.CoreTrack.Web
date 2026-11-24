@@ -12,6 +12,12 @@ public interface ISummaryReportBuilder
 	/// views and current SFR3 rows; the caller freezes the result onto the record (BR-SCR-005).
 	/// </summary>
 	Task<SummaryReportDto> BuildAsync(int employeeId, DateOnly periodStart, DateOnly periodEnd, CancellationToken ct = default);
+
+	/// <summary>
+	/// BR-SCR-003: which SFR3 cards apply to a department under the current SFR3-metrics setting. The
+	/// one place the setting is read, for a new report and for a stored one alike.
+	/// </summary>
+	Task<Sfr3Cards> Sfr3CardsAsync(int? departmentId, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -32,51 +38,62 @@ public sealed class SummaryReportBuilder(IUnitOfWork unitOfWork, IQueryExecutor 
 						&& AttendanceRules.ListedTags.Contains(s.Tag!)), ct);
 		var attendance = AttendanceRules.Count(staffings, periodStart, periodEnd);
 
-		var scores = await BuildScoresAsync(employeeId, periodStart, periodEnd, ct);
-		return new SummaryReportDto(attendance, scores);
-	}
-
-	private async Task<List<SummaryScoreRow>> BuildScoresAsync(int employeeId, DateOnly periodStart, DateOnly periodEnd, CancellationToken ct)
-	{
-		var scores = new List<SummaryScoreRow>();
-
 		// An employee with no department in HRIS gets no SFR3 cards (old portal: null department never matched 19).
 		var departmentId = await executor.FirstOrDefaultAsync(
 			unitOfWork.Repository<VwOperationEmployee>().Query()
 				.Where(e => e.EmployeeId == employeeId).Select(e => e.DepartmentId), ct);
-		if (departmentId is null) return scores;
+		var cards = await Sfr3CardsAsync(departmentId, ct);
+
+		var scores = await BuildScoresAsync(employeeId, periodStart, periodEnd, cards, ct);
+		return new SummaryReportDto(attendance, scores) { Cards = cards };
+	}
+
+	public async Task<Sfr3Cards> Sfr3CardsAsync(int? departmentId, CancellationToken ct = default)
+	{
+		if (departmentId is null) return Sfr3Cards.None;
 
 		var codes = new[] { ScoreSourceCodes.Sfr3PerformanceMetric, ScoreSourceCodes.Sfr3ScorecardAggregate };
 		var sources = await executor.ToListAsync(
 			unitOfWork.Repository<ScoreSource>().Query().Where(s => s.IsActive && codes.Contains(s.SourceCode)), ct);
-		var metricSource = sources.FirstOrDefault(s => s.SourceCode == ScoreSourceCodes.Sfr3PerformanceMetric);
-		var aggregateSource = sources.FirstOrDefault(s => s.SourceCode == ScoreSourceCodes.Sfr3ScorecardAggregate);
-		if (sources.Count == 0) return scores;
+		if (sources.Count == 0) return Sfr3Cards.None;
 
 		var sourceIds = sources.Select(s => s.ScoreSourceId).ToList();
 		var maps = await executor.ToListAsync(
 			unitOfWork.Repository<DepartmentScoreSourceMap>().Query().Where(m => sourceIds.Contains(m.ScoreSourceId)), ct);
 
 		// BR-SCR-003: each card only for departments mapped to its source; none mapped = department 19.
-		IReadOnlyCollection<int> MappedFor(ScoreSource source) =>
-			maps.Where(m => m.ScoreSourceId == source.ScoreSourceId).Select(m => m.DepartmentId).ToList();
+		int? Applying(string code)
+		{
+			var source = sources.FirstOrDefault(s => s.SourceCode == code);
+			if (source is null) return null;
+			var mapped = maps.Where(m => m.ScoreSourceId == source.ScoreSourceId).Select(m => m.DepartmentId).ToList();
+			return Sfr3Rules.IsMapped(departmentId, mapped) ? source.ScoreSourceId : null;
+		}
 
-		if (metricSource is not null && Sfr3Rules.IsMapped(departmentId, MappedFor(metricSource)))
+		return new Sfr3Cards(Applying(ScoreSourceCodes.Sfr3PerformanceMetric), Applying(ScoreSourceCodes.Sfr3ScorecardAggregate));
+	}
+
+	private async Task<List<SummaryScoreRow>> BuildScoresAsync(int employeeId, DateOnly periodStart, DateOnly periodEnd,
+		Sfr3Cards cards, CancellationToken ct)
+	{
+		var scores = new List<SummaryScoreRow>();
+
+		if (cards.MetricsSourceId is { } metricSourceId)
 		{
 			var rows = await executor.ToListAsync(
 				unitOfWork.Repository<PerformanceMetric>().Query()
 					.Where(r => r.IsCurrent && r.EmployeeId == employeeId && r.StartOfPeriod >= periodStart && r.StartOfPeriod < periodEnd), ct);
 			scores.AddRange(Sfr3Rules.Metrics(rows, employeeId, periodStart, periodEnd).Select(r =>
-				new SummaryScoreRow(metricSource.ScoreSourceId, r.MetricId, r.StartOfPeriod, r.Cadence, r.PerformanceScore, null, r.Notes)));
+				new SummaryScoreRow(metricSourceId, r.MetricId, r.StartOfPeriod, r.Cadence, r.PerformanceScore, null, r.Notes)));
 		}
 
-		if (aggregateSource is not null && Sfr3Rules.IsMapped(departmentId, MappedFor(aggregateSource)))
+		if (cards.AggregatesSourceId is { } aggregateSourceId)
 		{
 			var rows = await executor.ToListAsync(
 				unitOfWork.Repository<ScorecardAggregate>().Query()
 					.Where(r => r.IsCurrent && r.EmployeeId == employeeId && r.Month >= periodStart && r.Month <= periodEnd), ct);
 			scores.AddRange(Sfr3Rules.Aggregates(rows, employeeId, periodStart, periodEnd).Select(r =>
-				new SummaryScoreRow(aggregateSource.ScoreSourceId, r.AggregateId, r.Month, r.ScorecardCadence, r.PerformanceScore, r.Color, null)));
+				new SummaryScoreRow(aggregateSourceId, r.AggregateId, r.Month, r.ScorecardCadence, r.PerformanceScore, r.Color, null)));
 		}
 
 		return scores;

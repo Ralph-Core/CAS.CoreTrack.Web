@@ -13,6 +13,9 @@ public sealed record SummaryReportDto(
 {
 	public static readonly SummaryReportDto Empty = new([], []);
 
+	/// <summary>BR-SCR-003: which SFR3 cards apply to the employee's department (shown even with no rows).</summary>
+	public Sfr3Cards Cards { get; init; } = Sfr3Cards.None;
+
 	/// <summary>
 	/// Absence count shown on the PDF: the ABSENT rows of the list. Same definition as the old portal
 	/// (<c>Sfr3EvaluationSummaryReportDto.cs:10</c>, shown at <c>ScorecardDocumentHelper.cs:158</c>).
@@ -43,3 +46,16 @@ public sealed record SummaryScoreRow(
 	decimal? PerformanceScore,
 	string? Color,
 	string? Notes);
+
+/// <summary>
+/// BR-SCR-003: the SFR3 cards that apply to a department, as the id of the <c>scr.ScoreSources</c> row
+/// each card is stored under (null = the card does not apply). An applying card is shown even with no
+/// rows (the old PDF's "No available report").
+/// </summary>
+public sealed record Sfr3Cards(int? MetricsSourceId, int? AggregatesSourceId)
+{
+	public static readonly Sfr3Cards None = new(null, null);
+
+	public bool ShowMetrics => MetricsSourceId is not null;
+	public bool ShowAggregates => AggregatesSourceId is not null;
+}
