@@ -9,8 +9,8 @@
                 prototype-reference.md section 1 (sidebar) + build design sections 8, 11 (D2), 12.
 
    What this script writes (and only this):
-     app.SystemMenus             26 rows: 5 section rows, the module rows, the 8 Trainee Attendance pages
-     app.UserAccessTypeMenus     124 grants (access type x menu)
+     app.SystemMenus             27 rows: 5 section rows, the module rows, the 8 Trainee Attendance pages, Scorecard My Records
+     app.UserAccessTypeMenus     132 grants (access type x menu)
      app.UserAccessTypePermissions   287 grants (access type x permission code)
    It never creates tables, never touches app.Permissions or app.UserAccessTypes, and never
    deletes. Run App_Schema.sql first (and, if the migration is used, 01_App_Migration.sql -
@@ -44,6 +44,7 @@
    Routes (menu -> client route; the module plans adopt these)
    /                                         Dashboard
    /scorecards                               Scorecard
+   /scorecards/my-records                    My Records (every access type, HR included)
    /performance-evaluations                  Performance Evaluation
    /coaching                                 Coaching
    /pips                                     PIP
@@ -168,6 +169,9 @@ VALUES
     (N'/', N'#overview', N'Dashboard', NULL, 0, 0, 1),
     (N'#performance', NULL, N'Performance', NULL, 1, 0, 2),
     (N'/scorecards', N'#performance', N'Scorecard', NULL, 0, 0, 1),
+    -- Home's module row links here (docs/ADDING-A-MODULE.md, My records page). Parented on the section, not on
+    -- /scorecards: HR has no /scorecards grant and a child needs its parent granted (check in section 4).
+    (N'/scorecards/my-records', N'#performance', N'My Records', NULL, 0, 0, 5),
     (N'/performance-evaluations', N'#performance', N'Performance Evaluation', NULL, 0, 0, 2),
     (N'/coaching', N'#performance', N'Coaching', NULL, 0, 0, 3),
     (N'/pips', N'#performance', N'PIP', NULL, 0, 0, 4),
@@ -211,6 +215,7 @@ VALUES
     (N'ADMIN', N'/'),   -- Dashboard
     (N'ADMIN', N'#performance'),   -- Performance
     (N'ADMIN', N'/scorecards'),   -- Scorecard
+    (N'ADMIN', N'/scorecards/my-records'),   -- My Records
     (N'ADMIN', N'/performance-evaluations'),   -- Performance Evaluation
     (N'ADMIN', N'/coaching'),   -- Coaching
     (N'ADMIN', N'/pips'),   -- PIP
@@ -238,6 +243,7 @@ VALUES
     (N'OPERATIONS_MANAGER', N'/'),   -- Dashboard
     (N'OPERATIONS_MANAGER', N'#performance'),   -- Performance
     (N'OPERATIONS_MANAGER', N'/scorecards'),   -- Scorecard
+    (N'OPERATIONS_MANAGER', N'/scorecards/my-records'),   -- My Records
     (N'OPERATIONS_MANAGER', N'/performance-evaluations'),   -- Performance Evaluation
     (N'OPERATIONS_MANAGER', N'/coaching'),   -- Coaching
     (N'OPERATIONS_MANAGER', N'/pips'),   -- PIP
@@ -258,6 +264,7 @@ VALUES
     (N'BUSINESS_PROCESS_MANAGER', N'/'),   -- Dashboard
     (N'BUSINESS_PROCESS_MANAGER', N'#performance'),   -- Performance
     (N'BUSINESS_PROCESS_MANAGER', N'/scorecards'),   -- Scorecard
+    (N'BUSINESS_PROCESS_MANAGER', N'/scorecards/my-records'),   -- My Records
     (N'BUSINESS_PROCESS_MANAGER', N'/performance-evaluations'),   -- Performance Evaluation
     (N'BUSINESS_PROCESS_MANAGER', N'/coaching'),   -- Coaching
     (N'BUSINESS_PROCESS_MANAGER', N'/pips'),   -- PIP
@@ -276,11 +283,13 @@ VALUES
     -- HR_PERSONNEL
     (N'HR_PERSONNEL', N'#performance'),   -- Performance
     (N'HR_PERSONNEL', N'/performance-evaluations'),   -- Performance Evaluation
+    (N'HR_PERSONNEL', N'/scorecards/my-records'),   -- My Records (own scorecards only, BR-ACC-002)
     -- DEPARTMENT_LEAD
     (N'DEPARTMENT_LEAD', N'#overview'),   -- Overview
     (N'DEPARTMENT_LEAD', N'/'),   -- Dashboard
     (N'DEPARTMENT_LEAD', N'#performance'),   -- Performance
     (N'DEPARTMENT_LEAD', N'/scorecards'),   -- Scorecard
+    (N'DEPARTMENT_LEAD', N'/scorecards/my-records'),   -- My Records
     (N'DEPARTMENT_LEAD', N'/performance-evaluations'),   -- Performance Evaluation
     (N'DEPARTMENT_LEAD', N'/coaching'),   -- Coaching
     (N'DEPARTMENT_LEAD', N'/pips'),   -- PIP
@@ -297,6 +306,7 @@ VALUES
     (N'SENIOR_TEAM_LEAD', N'/'),   -- Dashboard
     (N'SENIOR_TEAM_LEAD', N'#performance'),   -- Performance
     (N'SENIOR_TEAM_LEAD', N'/scorecards'),   -- Scorecard
+    (N'SENIOR_TEAM_LEAD', N'/scorecards/my-records'),   -- My Records
     (N'SENIOR_TEAM_LEAD', N'/performance-evaluations'),   -- Performance Evaluation
     (N'SENIOR_TEAM_LEAD', N'/coaching'),   -- Coaching
     (N'SENIOR_TEAM_LEAD', N'/pips'),   -- PIP
@@ -313,6 +323,7 @@ VALUES
     (N'TEAM_LEAD', N'/'),   -- Dashboard
     (N'TEAM_LEAD', N'#performance'),   -- Performance
     (N'TEAM_LEAD', N'/scorecards'),   -- Scorecard
+    (N'TEAM_LEAD', N'/scorecards/my-records'),   -- My Records
     (N'TEAM_LEAD', N'/performance-evaluations'),   -- Performance Evaluation
     (N'TEAM_LEAD', N'/coaching'),   -- Coaching
     (N'TEAM_LEAD', N'/pips'),   -- PIP
@@ -329,6 +340,7 @@ VALUES
     (N'AGENT', N'/'),   -- Dashboard
     (N'AGENT', N'#performance'),   -- Performance
     (N'AGENT', N'/scorecards'),   -- Scorecard
+    (N'AGENT', N'/scorecards/my-records'),   -- My Records
     (N'AGENT', N'/performance-evaluations'),   -- Performance Evaluation
     (N'AGENT', N'/coaching'),   -- Coaching
     (N'AGENT', N'/pips'),   -- PIP
@@ -827,7 +839,7 @@ GO
 
 /* =============================================================================
    QUICK CHECK  (expected counts when nothing was edited by hand:
-                 menus 26 rows; menu grants 124; permission grants 287)
+                 menus 27 rows; menu grants 132; permission grants 287)
    ============================================================================= */
 -- Menus and permissions granted per access type (active grants only).
 SELECT t.AccessTypeCode,

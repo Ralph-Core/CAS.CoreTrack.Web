@@ -1,4 +1,6 @@
 using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.App;
+using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.Scr;
+using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.Sfr3;
 using CAS.CoreTrack.Domain.Entities.CurrentApplication.Views;
 using CAS.CoreTrack.Domain.Entities.CurrentApplication.Views.Hris;
 using Microsoft.EntityFrameworkCore;
@@ -24,6 +26,20 @@ public class CurrentApplicationDbContext(DbContextOptions<CurrentApplicationDbCo
 	public DbSet<EmployeeSavedSignature> EmployeeSavedSignatures => Set<EmployeeSavedSignature>();
 	public DbSet<RosterTeam> RosterTeams => Set<RosterTeam>();
 	public DbSet<EmployeeRoster> EmployeeRosters => Set<EmployeeRoster>();
+
+	// Scorecard (scr schema, references/database/Current/scr_tables.sql).
+	public DbSet<ScoreSource> ScoreSources => Set<ScoreSource>();
+	public DbSet<DepartmentScoreSourceMap> DepartmentScoreSourceMaps => Set<DepartmentScoreSourceMap>();
+	public DbSet<Scorecard> Scorecards => Set<Scorecard>();
+	public DbSet<ScorecardSignature> ScorecardSignatures => Set<ScorecardSignature>();
+	public DbSet<ScorecardAttendanceRecord> ScorecardAttendanceRecords => Set<ScorecardAttendanceRecord>();
+	public DbSet<ScorecardScoreRecord> ScorecardScoreRecords => Set<ScorecardScoreRecord>();
+
+	// SFR3 score tables the summary report reads (sfr3 schema, references/database/Current/sfr3_tables.sql).
+	// Plan 08 (SFR3 module) extends these.
+	public DbSet<Sfr3ImportBatch> Sfr3ImportBatches => Set<Sfr3ImportBatch>();
+	public DbSet<PerformanceMetric> PerformanceMetrics => Set<PerformanceMetric>();
+	public DbSet<ScorecardAggregate> ScorecardAggregates => Set<ScorecardAggregate>();
 
 	// Read-only HRIS views as deployed on the dev server (references/database/Current/app_views.sql).
 	public DbSet<VwEvrTraineeEmployee> VwEvrTraineeEmployees => Set<VwEvrTraineeEmployee>();
