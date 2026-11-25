@@ -227,8 +227,9 @@ access-control endpoints onto their own permission codes remains a possible late
   - no `<!` or `<?` anywhere;
   - every `<` starts a lowercase tag: `p br strong b em i u ol ul li a table thead tbody tr th td img span`;
   - end tags are exactly `</name>`;
-  - attribute names match `[a-z][a-z0-9-]*`; a value, when present, is double-quoted with no `"` or `<`
-    inside; at most 8 attributes per tag, with no duplicates;
+  - attribute names match `[a-z][a-z0-9-]*` and are never `style` (its value would reach AngleSharp.Css:
+    9.8 MB of `url(x)` took 4–5 s; ruling R11); a value, when present, is double-quoted with no `"` or
+    `<` inside; at most 8 attributes per tag, with no duplicates;
   - `/>` only on `br` and `img`;
   - every end tag closes the innermost open element, and nothing is left open;
   - content model: the top level holds `p ol ul table img` and whitespace; `p li td th` and the inline
@@ -242,11 +243,15 @@ access-control endpoints onto their own permission codes remains a possible late
   The sanitiser keeps a guard for callers that skip PreCheck (`RichText.ExceedsStructure`). The guard
   refuses with an `ArgumentException`, before parsing:
   - any `<!` or `<?`;
-  - more than 16 attributes in one tag;
+  - more than 16 attributes in one tag, start or end tag. After `svg math select template frameset
+    plaintext noscript` the tree builder decides which `<` the tokenizer reads as a tag, so the guard
+    reads a tag from every later `<` + letter and `</` + letter, in one linear pass, and caps each one
+    (ruling R11; `<svg><g a0 a1 …>` took 51 s at 1 MB before);
   - more than 5,000 tags;
   - more than 100 levels.
 
-  The guard's depth count may run high but never low. It does not check balance or the content model,
+  The guard's depth and attribute counts may run high but never low. It does not refuse `style`: callers
+  run PreCheck first, which does. It does not check balance or the content model,
   so hostile markup that passes it is still cleaned. A catchable exception from the parser is rethrown
   as an `ArgumentException`. A stack overflow cannot be caught, which is why comments are refused
   outright.

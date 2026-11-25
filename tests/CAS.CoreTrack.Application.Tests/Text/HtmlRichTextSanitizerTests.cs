@@ -110,6 +110,33 @@ public sealed class HtmlRichTextSanitizerTests
 		Assert.Throws<ArgumentException>(() => Sanitizer.Sanitize(Tag(HtmlRichTextSanitizer.MaxAttributes + 1)));
 	}
 
+	// R11: after svg or math the guard handed the rest to a tag count that ignored attributes; "<svg><g a0 a1 …>"
+	// took 50.8 s at 1 MB.
+	[Theory]
+	[InlineData("svg", "g")]
+	[InlineData("math", "mi")]
+	public void R11_opaque_attribute_flood_is_refused_without_parsing(string opaque, string tag)
+	{
+		var flood = new System.Text.StringBuilder($"<p>x</p><{opaque}><{tag}");
+		for (var k = 0; flood.Length < 1_000_000; k++) flood.Append(" a").Append(k);
+		var input = flood.Append(">x").ToString();
+		var watch = Stopwatch.StartNew();
+
+		var error = Assert.Throws<ArgumentException>(() => Sanitizer.Sanitize(input));
+		Assert.Null(error.InnerException);
+		Assert.True(watch.Elapsed < TimeSpan.FromSeconds(1), $"Sanitize took {watch.Elapsed}.");
+	}
+
+	[Fact]
+	public void R11_guard_allows_16_attributes_per_tag_after_svg()
+	{
+		static string Input(int attributes) =>
+			"<p>x</p><svg><g" + string.Concat(Enumerable.Range(0, attributes).Select(k => $" a{k}")) + ">x</g></svg>";
+
+		Assert.Equal("<p>x</p>", Html(Input(HtmlRichTextSanitizer.MaxAttributes)));
+		Assert.Throws<ArgumentException>(() => Sanitizer.Sanitize(Input(HtmlRichTextSanitizer.MaxAttributes + 1)));
+	}
+
 	[Fact]
 	public void Allowed_formatting_survives()
 	{

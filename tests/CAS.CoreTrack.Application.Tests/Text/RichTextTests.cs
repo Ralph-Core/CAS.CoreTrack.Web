@@ -178,6 +178,26 @@ public class RichTextTests
 	[InlineData("<p>a</p><p")]
 	public void R9_rule_2_attributes_are_unsupported(string raw) => Assert.Equal("unsupported", Pre(raw));
 
+	// R11: a style attribute would reach AngleSharp.Css (9.8 MB of url(x) took 4–5 s); the editor never emits one.
+	[Theory]
+	[InlineData("<p style=\"color:red\">a</p>")]
+	[InlineData("<p><span style=\"\">a</span></p>")]
+	[InlineData("<p><a href=\"https://x.test\" style>a</a></p>")]
+	[InlineData("<p class=\"x\" style=\"x\">a</p>")]
+	public void R11_style_attribute_is_unsupported(string raw) => Assert.Equal("unsupported", Pre(raw));
+
+	[Fact]
+	public void R11_other_attributes_named_like_style_pass() =>
+		Assert.Null(Pre("<p styles=\"x\" data-style=\"y\" style1=\"z\">a</p>"));
+
+	[Fact]
+	public void R11_css_flood_is_refused()
+	{
+		var raw = "<p style=\"background:" + Repeat("url(x),", 1_400_000) + "url(x)\">x</p>";
+
+		Assert.Equal("unsupported", Fast(() => Pre(raw)));
+	}
+
 	// Rule 3: every end tag closes the innermost open element, and nothing is left open.
 	[Theory]
 	[InlineData("<p><b>x</p>")]
@@ -334,6 +354,13 @@ public class RichTextTests
 		["huge-href"] = () => "<p><a href=\"https://x.test/" + new string('a', 9_900_000) + "\">x</a></p>",
 		["long-text"] = () => "<p>" + Repeat("<b>" + new string('x', 5_990) + "</b>", 1_666) + "</p>",
 		["deep-paragraphs"] = () => Repeat(Nested(100), 9_990_000 / Nested(100).Length / 100),
+		["svg-attributes"] = () => Fill("<p>x</p><svg><g", " a", ">x"),
+		["math-attributes"] = () => Fill("<p>x</p><math><mi", " a", ">x"),
+		["svg-long-value"] = () => Fill("<p>x</p><svg><g a=\"", "x", "\">"),
+		["svg-long-name"] = () => Fill("<p>x</p><svg><g ", "a", ">"),
+		["svg-quotes"] = () => Fill("<p>x</p><svg><g", " a=\"\" b='' c=d", ">"),
+		["svg-text"] = () => Fill("<p>x</p><svg>", "x < y = \"z\" ", ""),
+		["svg-end-tags"] = () => Fill("<p>x</p><svg>", "</a b=\"c' d='e\" f=g ", ""),
 	};
 
 	public static TheoryData<string> ProbeNames() => new(Probes.Keys);
@@ -387,6 +414,55 @@ public class RichTextTests
 	[Fact]
 	public void Guard_counts_every_tag_inside_svg() =>
 		Assert.True(Guard("<p>x</p><svg>" + Repeat("<source>", 100)));
+
+	private static string Attributes(int count, int start = 0) =>
+		string.Concat(Enumerable.Range(start, count).Select(k => $" a{k}"));
+
+	// R11: after an opaque element the guard still allows at most 16 attributes in a tag (start or end tag).
+	[Theory]
+	[InlineData("svg")]
+	[InlineData("math")]
+	[InlineData("select")]
+	[InlineData("template")]
+	[InlineData("frameset")]
+	[InlineData("plaintext")]
+	[InlineData("noscript")]
+	public void R11_guard_counts_attributes_after_opaque_elements(string opaque)
+	{
+		var head = "<p>x</p><" + opaque + ">";
+
+		Assert.False(Guard(head + "<g" + Attributes(16) + ">x</g>"));
+		Assert.True(Guard(head + "<g" + Attributes(17) + ">x"));
+		Assert.True(Guard(head + "<g>x</g" + Attributes(17) + ">"));
+		Assert.True(Guard(head + "<g a=\"1\" b='2' c=3" + Attributes(14) + ">x"));
+	}
+
+	// R11: which "<" opens a tag after an opaque element depends on the tree builder. In each case the a is raw text
+	// (the p breaks out of the svg; a script in a select and a style in a template are read as in the head), so its
+	// quote opens nothing and the last tag is parsed with all 17 attributes (checked with AngleSharp). Every possible
+	// tag start is counted.
+	[Theory]
+	[InlineData("<p>x</p><svg><p></p><style><a title=\"</style><g", ">\">")]
+	[InlineData("<p>x</p><svg><p></p><textarea><a title=\"</textarea><g", ">\">")]
+	[InlineData("<p>x</p><select><script><a title='</script><option", ">'>")]
+	[InlineData("<p>x</p><template><style><a title='</style><b", ">'>")]
+	public void R11_guard_attribute_count_cannot_be_hidden_after_opaque_elements(string before, string after) =>
+		Assert.True(Guard(before + Attributes(17) + after));
+
+	// R11: "<svg><g a0 a1 …>" took 0.67 s at 100 KB, 7.4 s at 400 KB and 50.8 s at 1 MB to sanitise.
+	[Theory]
+	[InlineData("<svg><g")]
+	[InlineData("<math><mi")]
+	[InlineData("<select><option")]
+	public void R11_opaque_attribute_floods_are_refused(string tags)
+	{
+		var flood = new System.Text.StringBuilder("<p>x</p>" + tags);
+		for (var k = 0; flood.Length < 9_900_000; k++) flood.Append(" a").Append(k);
+		var raw = flood.Append(">x").ToString();
+
+		Assert.Equal("unsupported", Fast(() => Pre(raw)));
+		Assert.True(Fast(() => Guard(raw)));
+	}
 
 	// Raw text is text to the parser, up to its end tag or to the end of the input.
 	[Theory]

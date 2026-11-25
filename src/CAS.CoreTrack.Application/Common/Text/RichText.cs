@@ -103,9 +103,9 @@ public static partial class RichText
 	/// <list type="number">
 	/// <item>no <c>&lt;!</c> or <c>&lt;?</c> anywhere;</item>
 	/// <item>every '&lt;' starts a lowercase tag of p br strong b em i u ol ul li a table thead tbody tr th td img
-	/// span. End tags are exactly <c>&lt;/name&gt;</c>. Attribute names match <c>[a-z][a-z0-9-]*</c>, and a value,
-	/// when present, is double-quoted with no '"' or '&lt;' inside. At most 8 attributes per tag, with no
-	/// duplicates. "/&gt;" only on br and img;</item>
+	/// span. End tags are exactly <c>&lt;/name&gt;</c>. Attribute names match <c>[a-z][a-z0-9-]*</c> and are never
+	/// <c>style</c> (ruling R11), and a value, when present, is double-quoted with no '"' or '&lt;' inside. At most 8
+	/// attributes per tag, with no duplicates. "/&gt;" only on br and img;</item>
 	/// <item>every end tag closes the innermost open element, and nothing is left open;</item>
 	/// <item>content model:
 	/// <list type="bullet">
@@ -227,12 +227,14 @@ public static partial class RichText
 			if (j >= raw.Length) return -1;
 			if (raw[j] is '>' or '/') continue;
 
-			// Attribute name: [a-z][a-z0-9-]*, at most 8 per tag, no duplicates.
+			// Attribute name: [a-z][a-z0-9-]*, not style, at most 8 per tag, no duplicates.
 			if (!char.IsAsciiLetterLower(raw[j])) return -1;
 			var start = j++;
 			while (j < raw.Length && (char.IsAsciiLetterLower(raw[j]) || char.IsAsciiDigit(raw[j]) || raw[j] == '-')) j++;
 			if (count == GrammarMaxAttributes) return -1;
 			var attribute = raw.AsSpan(start, j - start);
+			// R11: a style value would be parsed by AngleSharp.Css (9.8 MB of url(x) took 4–5 s); the editor emits none.
+			if (attribute.SequenceEqual("style")) return -1;
 			for (var k = 0; k < count; k++)
 				if (attribute.SequenceEqual(raw.AsSpan(starts[k], lengths[k]))) return -1;
 			starts[count] = start;
@@ -280,8 +282,10 @@ public static partial class RichText
 	/// For plain text it means more than <paramref name="maxTags"/> lines. Balance is not required. Tags, quoted
 	/// attribute values and raw text end where the HTML tokenizer ends them. Names fold ASCII only. An end tag
 	/// closes a level only when it names the innermost open element, and "/&gt;" closes only void elements. After
-	/// an opaque element (svg, math, select, template, frameset, plaintext, noscript) every later tag counts. So the
-	/// depth may be counted high, never low.
+	/// an opaque element (svg, math, select, template, frameset, plaintext, noscript) every later tag counts, and a
+	/// tag is read from every later "&lt;" + letter and "&lt;/" + letter, so the attribute cap holds wherever the
+	/// tree builder sends the tokenizer (ruling R11). So the depth and the attributes may be counted high, never
+	/// low.
 	/// </summary>
 	public static bool ExceedsStructure(string raw, int maxDepth, int maxTags, int maxAttributes)
 	{
@@ -347,7 +351,8 @@ public static partial class RichText
 			open.Push(name);
 			if (open.Count > maxDepth) return true;
 
-			if (OpaqueElements.Contains(name)) return CountEveryTag(raw, i, open.Count, tags, maxDepth, maxTags);
+			if (OpaqueElements.Contains(name))
+				return CountEveryTag(raw, i, open.Count, tags, maxDepth, maxTags, maxAttributes);
 
 			if (RawTextElements.Contains(name))
 			{
@@ -364,12 +369,60 @@ public static partial class RichText
 		return false;
 	}
 
-	// Every later "<" + ASCII letter is a level and a tag, and nothing closes one.
-	private static bool CountEveryTag(string raw, int from, int depth, int tags, int maxDepth, int maxTags)
+	// After an opaque element. Every later "<" + ASCII letter is a level and a tag, and nothing closes one.
+	// R11: attributes are capped too. Which "<" the tokenizer reads as a tag now depends on the tree builder (a p
+	// breaks out of an svg, after which a style is raw text again), so a tag is read from every "<" + letter and
+	// "</" + letter, in parallel, with TagEnd's states: no tag that starts at any of them may hold more than
+	// maxAttributes. Reads that reach the same character in the same state go on alike, so they are merged, keeping
+	// the highest count: at most AttributeStates reads at a time, and the pass stays linear.
+	private static bool CountEveryTag(string raw, int from, int depth, int tags, int maxDepth, int maxTags, int maxAttributes)
 	{
-		for (var i = raw.IndexOf('<', from); i >= 0 && i + 1 < raw.Length; i = raw.IndexOf('<', i + 1))
-			if (char.IsAsciiLetter(raw[i + 1]) && (++tags > maxTags || ++depth > maxDepth))
-				return true;
+		// counts[state]: attributes so far of the busiest read in that state; -1 when no read is in it.
+		Span<int> counts = stackalloc int[AttributeStates];
+		Span<int> next = stackalloc int[AttributeStates];
+		counts.Fill(-1);
+		var reading = false;
+		for (var j = from; j < raw.Length; j++)
+		{
+			if (!reading)
+			{
+				j = raw.IndexOf('<', j);
+				if (j < 0) break;
+			}
+
+			var c = raw[j];
+			if (reading)
+			{
+				next.Fill(-1);
+				reading = false;
+				for (var state = 0; state < AttributeStates; state++)
+				{
+					if (counts[state] < 0) continue;
+					var after = AttributeStep(state, c);
+					if (after < 0) continue; // this tag ends here
+					var attributes = counts[state] + (StartsAttribute(state, after) ? 1 : 0);
+					if (attributes > maxAttributes) return true;
+					next[after] = Math.Max(next[after], attributes);
+					reading = true;
+				}
+
+				next.CopyTo(counts);
+			}
+
+			if (c != '<' || j + 1 >= raw.Length) continue;
+			if (char.IsAsciiLetter(raw[j + 1]))
+			{
+				if (++tags > maxTags || ++depth > maxDepth) return true;
+				counts[TagNameState] = Math.Max(counts[TagNameState], 0);
+				reading = true;
+			}
+			else if (raw[j + 1] == '/' && j + 2 < raw.Length && char.IsAsciiLetter(raw[j + 2]))
+			{
+				counts[EndTagSlashState] = Math.Max(counts[EndTagSlashState], 0);
+				reading = true;
+			}
+		}
+
 		return false;
 	}
 
@@ -405,41 +458,58 @@ public static partial class RichText
 	}
 
 	// Index after the '>' that ends a tag whose name ends at from, or -1 when the input ends first; attributes is how
-	// many attribute names the tag starts. Follows the tokenizer's attribute states: a quote opens a value only
-	// straight after '=' (spaces allowed), and only a quoted value can hold '>'. The after-quoted-value and
-	// self-closing states act like before-attribute-name here.
+	// many attribute names the tag starts. Follows the tokenizer's attribute states (AttributeStep).
 	private static int TagEnd(string raw, int from, out int attributes)
 	{
-		const int beforeName = 0, name = 1, afterName = 2, beforeValue = 3, unquoted = 4;
 		attributes = 0;
-		var state = beforeName;
+		var state = BeforeAttributeNameState;
 		for (var j = from; j < raw.Length; j++)
 		{
-			var c = raw[j];
-			if (state == beforeValue && c is '"' or '\'')
+			// A quoted value runs to its closing quote; nothing inside it matters.
+			if (state is DoubleQuotedState or SingleQuotedState)
 			{
-				j = raw.IndexOf(c, j + 1);
+				j = raw.IndexOf(state == DoubleQuotedState ? '"' : '\'', j);
 				if (j < 0) return -1;
-				state = beforeName;
-				continue;
 			}
 
-			if (c == '>') return j + 1;
-
-			var next = state switch
-			{
-				beforeName => IsHtmlSpace(c) || c == '/' ? beforeName : name,
-				name => IsHtmlSpace(c) ? afterName : c == '/' ? beforeName : c == '=' ? beforeValue : name,
-				afterName => IsHtmlSpace(c) ? afterName : c == '/' ? beforeName : c == '=' ? beforeValue : name,
-				beforeValue => IsHtmlSpace(c) ? beforeValue : unquoted,
-				_ => IsHtmlSpace(c) ? beforeName : unquoted,
-			};
-			if (next == name && state is beforeName or afterName) attributes++;
+			var next = AttributeStep(state, raw[j]);
+			if (next < 0) return j + 1;
+			if (StartsAttribute(state, next)) attributes++;
 			state = next;
 		}
 
 		return -1;
 	}
+
+	// The tokenizer's states inside a tag, as TagEnd and CountEveryTag read them. The after-quoted-value and
+	// self-closing states act like before-attribute-name here. EndTagSlash is the '/' of "</" (CountEveryTag only).
+	private const int BeforeAttributeNameState = 0, AttributeNameState = 1, AfterAttributeNameState = 2,
+		BeforeValueState = 3, UnquotedState = 4, DoubleQuotedState = 5, SingleQuotedState = 6, TagNameState = 7,
+		EndTagSlashState = 8, AttributeStates = 9;
+
+	// The state after c, or -1 when c ends the tag. A quote opens a value only straight after '=' (spaces allowed), and
+	// only a quoted value can hold '>'.
+	private static int AttributeStep(int state, char c) => state switch
+	{
+		DoubleQuotedState => c == '"' ? BeforeAttributeNameState : DoubleQuotedState,
+		SingleQuotedState => c == '\'' ? BeforeAttributeNameState : SingleQuotedState,
+		_ when c == '>' => -1,
+		EndTagSlashState => TagNameState,
+		TagNameState => IsHtmlSpace(c) || c == '/' ? BeforeAttributeNameState : TagNameState,
+		BeforeAttributeNameState => IsHtmlSpace(c) || c == '/' ? BeforeAttributeNameState : AttributeNameState,
+		AttributeNameState or AfterAttributeNameState =>
+			IsHtmlSpace(c) ? AfterAttributeNameState
+			: c == '/' ? BeforeAttributeNameState
+			: c == '=' ? BeforeValueState
+			: AttributeNameState,
+		BeforeValueState =>
+			IsHtmlSpace(c) ? BeforeValueState : c == '"' ? DoubleQuotedState : c == '\'' ? SingleQuotedState : UnquotedState,
+		_ => IsHtmlSpace(c) ? BeforeAttributeNameState : UnquotedState,
+	};
+
+	// A new attribute name starts when a name begins from before- or after-attribute-name.
+	private static bool StartsAttribute(int state, int next) =>
+		next == AttributeNameState && state is BeforeAttributeNameState or AfterAttributeNameState;
 
 	private static bool IsHtmlSpace(char c) => c is ' ' or '\t' or '\n' or '\f' or '\r';
 
