@@ -237,8 +237,17 @@ access-control endpoints onto their own permission codes remains a possible late
     `table` holds `tbody`/`thead`, which hold `tr`, which holds `td`/`th`.
 
   It is refused as "too large" over 10,000,000 characters, 100 levels of nesting, or 5,000 start tags
-  (void ones such as `<br>` included; for plain text, 5,000 lines). Plain text is not scanned as markup:
-  it is escaped into paragraphs.
+  (void ones such as `<br>` included; for plain text, one per line and two per empty line, which becomes
+  `<p><br></p>`). Plain text is not scanned as markup: it is escaped into paragraphs.
+
+  Escaping and serialising can also make a value much larger than it arrived: 10,000,000 no-break spaces
+  became 60,000,000 characters (`&nbsp;`) and allocated about 1 GB before the length check after
+  sanitising refused them. So the same PreCheck pass also bounds the escaped, serialised size and refuses
+  "too large" when the bound is over 10,000,000 (ruling R19), before anything escapes or parses the value.
+  The bound is the raw length plus, for plain text, `&` +4, `<` `>` +3, `"` `'` +5, U+00A0 +5 and each
+  line +7 (an empty line +11); for HTML, `&` +4 (no entity grows by more), `>` +3 and U+00A0 +5. It may
+  count high, never low. Measured on the 10,000,000 U+00A0 HTML input: before, PreCheck passed and the
+  sanitiser took 3.2 s and 872 MB; now PreCheck refuses it in under 10 ms with no allocation.
 
   The sanitiser keeps a guard for callers that skip PreCheck (`RichText.ExceedsStructure`). The guard
   refuses with an `ArgumentException`, before parsing:
@@ -255,6 +264,15 @@ access-control endpoints onto their own permission codes remains a possible late
   so hostile markup that passes it is still cleaned. A catchable exception from the parser is rethrown
   as an `ArgumentException`. A stack overflow cannot be caught, which is why comments are refused
   outright.
+
+  The client is the second layer, for rows that may have reached the database without passing the
+  server (migrated rows, direct SQL). `RichTextView` (`shared/coretrack/components/RichTextView.tsx`) runs
+  stored HTML through a private DOMPurify instance with the same allow-list as the server, plus an
+  `afterSanitizeAttributes` hook that applies the server's per-element rules: `href` only on `a`
+  (`http`, `https`, `mailto`, with `rel` and `target` forced), `src` only on `img` and only a PNG or JPEG
+  base64 data URL, and an `img` left without a source removed. It is the only sanctioned
+  `dangerouslySetInnerHTML` in the client; a new place that shows stored rich text uses `RichTextView`,
+  never `dangerouslySetInnerHTML` on the raw value.
 - ~~Signature images are checked by prefix and length, never decoded (audit L1, deferred)~~ —
   **resolved in Plan 02 (2026-11-24).** `SignatureImage.Validate` now requires the PNG data-URL prefix,
   at most 500,000 characters, valid base64, the PNG magic bytes and an IHDR header of at most

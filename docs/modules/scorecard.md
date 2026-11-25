@@ -254,8 +254,9 @@ All are Ralph's steps (the SQL under `references/database/` is his, ADR 0008 sec
    their own plans.
 5. Fill `Email:*` per environment (`From`, `Smtp:*`, `AppUrl`); committed settings hold empty values.
 6. Run `npm run verify:templates` once the working tree is clean (it was skipped on a dirty tree).
-7. Production IIS `maxAllowedContentLength` must stay above 12 MB (rich Supervisor Comments with
-   screenshots; the API accepts 16,000,000 bytes on create and update).
+7. Production IIS `maxAllowedContentLength` must be at least 16,000,000 bytes, to match the API's
+   `[RequestSizeLimit(16_000_000)]` on create and update (rich Supervisor Comments with screenshots).
+   Below that, IIS refuses a large comment with its own 404.13 page before the API can answer.
 
 ## Known gotchas
 
@@ -269,8 +270,19 @@ All are Ralph's steps (the SQL under `references/database/` is his, ADR 0008 sec
   "Supervisor comments contain formatting that cannot be saved". Size, depth and tag-count refusals say
   "too large". The legacy rule: a value that does not start with p, ol, ul, table or img is plain text,
   and is stored escaped, one paragraph per line (migrated comments are saved this way on their next
-  edit). Create and update take up to 16,000,000 bytes (`[RequestSizeLimit]`). Tall images are scaled
-  to fit the page in the PDF.
+  edit). Create and update take up to 16,000,000 bytes (`[RequestSizeLimit]`). PreCheck also bounds
+  the size the value will have once escaped and serialised (ruling R19): plain text counts `&` +4,
+  `<` `>` +3, `"` `'` +5, a no-break space +5, each line +7 (an empty line +11 and two tags); HTML
+  counts `&` +4, `>` +3, a no-break space +5. Over 10,000,000 it is "too large" before anything
+  escapes or parses it, so a comment near 10 MB that is heavy in entities is refused.
+
+- **Supervisor Comments in the PDF.** Only a stored value that is HTML by the legacy rule AND passes
+  `RichText.PreCheck` is drawn as formatted text (ruling R12). An unchecked legacy or migrated row that
+  fails PreCheck (comments, `style`, unbalanced tags, or over the size bound) prints as its stored
+  string, tags and all; it is never parsed. A table too wide to draw (more than about 17 columns on A4)
+  prints each row as one `a | b | c` text line, with that row's images below the line. A tall image is
+  scaled to one page and moves whole to the next page when it does not fit in the space left, leaving
+  white space at the bottom of the previous page (ruling R13).
 
 - **Dev note: run the align scripts before testing this module against a database.** Without
   `scr_align_1`, the list page loads but opening any record fails with "Could not load the
@@ -306,8 +318,9 @@ All are Ralph's steps (the SQL under `references/database/` is his, ADR 0008 sec
   decoded) and at most 500,000 characters (`Application/Common/Records/SignatureImage.cs`). The client
   mirrors them in `shared/coretrack/lib/signatureLimits.ts` and scales the pad down; keep both in step.
   The PDF renderer also shows a blank for a signature over the caps.
-- Comments are at most 4000 characters and the evaluation period at most 366 days (it bounds the
-  Summary Report queries).
+- Agent comments are at most 4,000 characters. Supervisor Comments are rich text: at most 4,000
+  characters of visible text, and at most 10,000,000 characters of HTML in all (images included; see
+  BR-SCR-007 above). The evaluation period is at most 366 days (it bounds the Summary Report queries).
 - PDF and record GETs are no-store (`[NoStore]`), including `/summary-report`; keep it on new GETs that
   return personal data. Controllers never write on GET (preview read-only, SECURITY-NOTES).
 - Names and Business Unit on the detail and PDF are read live from HRIS, not frozen, because
