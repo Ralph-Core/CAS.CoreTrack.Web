@@ -17,9 +17,20 @@ namespace CAS.CoreTrack.Infrastructure.Text;
 /// <remarks>
 /// Configured once in the constructor and never changed, so one instance is safe to share (registered as a
 /// singleton). The event handlers are static and keep no state.
+/// <para>
+/// R7: parsing costs time quadratic in nesting depth, so <see cref="Sanitize"/> refuses (ArgumentException) input
+/// longer than <see cref="MaxInputLength"/> or HTML nested deeper than <see cref="MaxNestingDepth"/> before
+/// parsing it. That is a guard only: callers run <see cref="RichText.PreCheck"/> first and answer the user from it.
+/// </para>
 /// </remarks>
 public sealed class HtmlRichTextSanitizer : IRichTextSanitizer
 {
+	/// <summary>The longest input parsed at all (the spec's whole-comment cap).</summary>
+	public const int MaxInputLength = 10_000_000;
+
+	/// <summary>The deepest HTML parsed at all, counted by <see cref="RichText.ExceedsNesting"/>.</summary>
+	public const int MaxNestingDepth = 100;
+
 	private const string PngPrefix = "data:image/png;base64,";
 	private const string JpegPrefix = "data:image/jpeg;base64,";
 
@@ -58,7 +69,14 @@ public sealed class HtmlRichTextSanitizer : IRichTextSanitizer
 	{
 		if (string.IsNullOrEmpty(input)) return new RichTextContent(string.Empty, 0, 0, 0, []);
 
-		var html = _sanitizer.Sanitize(RichText.IsHtml(input) ? input : RichText.PlainTextToHtml(input));
+		// R7 guard, before any parse. Plain text needs no depth check: it is escaped, so it never nests.
+		if (input.Length > MaxInputLength)
+			throw new ArgumentException($"Rich text longer than {MaxInputLength} characters is not sanitised.", nameof(input));
+		var isHtml = RichText.IsHtml(input);
+		if (isHtml && RichText.ExceedsNesting(input, MaxNestingDepth))
+			throw new ArgumentException($"Rich text nested deeper than {MaxNestingDepth} levels is not sanitised.", nameof(input));
+
+		var html = _sanitizer.Sanitize(isHtml ? input : RichText.PlainTextToHtml(input));
 		return Measure(html);
 	}
 

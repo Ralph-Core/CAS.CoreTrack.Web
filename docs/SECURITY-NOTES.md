@@ -218,7 +218,14 @@ access-control endpoints onto their own permission codes remains a possible late
   comments. A removed element keeps its text, except `script style template iframe object embed svg math
   noscript`, which go with their content. A value that does not start with `<p`, `<ol`, `<ul`, `<table` or
   `<img` is plain text: escaped into paragraphs, then sanitised. Counts (visible text, tables, cells, images)
-  are read from the sanitised output, never the input.
+  are read from the sanitised output, never the input. Parsing costs time quadratic in nesting depth, so
+  the raw value is capped before anything parses it: `RichText.PreCheck` (Application) refuses more than
+  10,000,000 characters or HTML nested deeper than 100 levels, and the sanitiser itself throws for the
+  same input as a guard. The depth scan (`RichText.ExceedsNesting`) is linear and may over-count but never
+  under-counts: an end tag closes a level only when it names the innermost open element, `<div/>` still
+  opens one, tags, quoted attribute values and comments end where the HTML tokenizer ends them (so an end
+  tag hidden in a comment or attribute does not count), and after a raw-text, script, svg or math tag every
+  later tag counts as a level.
 - ~~Signature images are checked by prefix and length, never decoded (audit L1, deferred)~~ —
   **resolved in Plan 02 (2026-11-24).** `SignatureImage.Validate` now requires the PNG data-URL prefix,
   at most 500,000 characters, valid base64, the PNG magic bytes and an IHDR header of at most

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using CAS.CoreTrack.Application.Common.Text;
 using CAS.CoreTrack.Application.Tests.Records;
 using CAS.CoreTrack.Infrastructure;
@@ -233,6 +234,30 @@ public sealed class HtmlRichTextSanitizerTests
 
 		Assert.Equal(string.Empty, content.Html);
 		Assert.True(RichText.IsEmpty(content));
+	}
+
+	// R7: the guard refuses input that would cost minutes to parse, before parsing it. Callers run RichText.PreCheck first.
+	[Fact]
+	public void R7_too_deep_input_is_refused_without_parsing()
+	{
+		var deep = "<p>x</p>" + string.Concat(Enumerable.Repeat("<div>", 100_000));
+		var watch = Stopwatch.StartNew();
+
+		Assert.Throws<ArgumentException>(() => Sanitizer.Sanitize(deep));
+		Assert.True(watch.Elapsed < TimeSpan.FromSeconds(1), $"Sanitize took {watch.Elapsed}.");
+	}
+
+	[Fact]
+	public void R7_too_long_input_is_refused() =>
+		Assert.Throws<ArgumentException>(() => Sanitizer.Sanitize(new string('x', HtmlRichTextSanitizer.MaxInputLength + 1)));
+
+	[Fact]
+	public void R7_input_at_the_guards_is_sanitised()
+	{
+		var nested = "<p>x</p>" + string.Concat(Enumerable.Repeat("<ul><li>", 50)) + "y" + string.Concat(Enumerable.Repeat("</li></ul>", 50));
+
+		Assert.Equal(nested, Html(nested));
+		Assert.Equal(HtmlRichTextSanitizer.MaxInputLength, Sanitizer.Sanitize(new string('x', HtmlRichTextSanitizer.MaxInputLength)).TextLength);
 	}
 
 	[Fact]
