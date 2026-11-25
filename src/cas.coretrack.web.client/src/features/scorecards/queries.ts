@@ -8,6 +8,8 @@ import { scorecardsApi } from "@features/scorecards/api";
 import type {
   AcknowledgeScorecardRequest,
   CreateScorecardRequest,
+  ScorecardDashboardSummaryDto,
+  ScorecardDashboardSummaryRequest,
   ScorecardDetailDto,
   ScorecardListItemDto,
   ScorecardSummaryReportDto,
@@ -36,6 +38,17 @@ export function useScorecardTable(
   return useQuery({
     queryKey: [...keys.all, "table", body],
     queryFn: () => scorecardsApi.getScorecardTable(body),
+    placeholderData: (previous) => previous,
+  });
+}
+
+/** The dashboard tiles; keeps the previous figures on screen while a filter change reloads them. */
+export function useScorecardDashboardSummary(
+  params: ScorecardDashboardSummaryRequest,
+): UseQueryResult<ScorecardDashboardSummaryDto, ApiError> {
+  return useQuery({
+    queryKey: [...keys.all, "dashboard-summary", params],
+    queryFn: () => scorecardsApi.getDashboardSummary(params),
     placeholderData: (previous) => previous,
   });
 }

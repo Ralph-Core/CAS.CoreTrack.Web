@@ -131,6 +131,29 @@ public sealed class ScorecardTableRequest : DataTableRequest
 	public int? BusinessUnitId { get; set; }
 }
 
+/// <summary>The dashboard tiles' filters: the same two as the table, without paging or search.</summary>
+public sealed record ScorecardDashboardSummaryRequest
+{
+	/// <summary>The employee's CURRENT HRIS department.</summary>
+	public int? DepartmentId { get; init; }
+
+	/// <summary>The employee's CURRENT HRIS team ("Business Unit").</summary>
+	public int? BusinessUnitId { get; init; }
+}
+
+/// <summary>
+/// The Scorecard dashboard tiles, all-time, over the same rows the table lists (scope and filters).
+/// Sfr3Employees: distinct employees with at least one scorecard showing an SFR3 card, read from the
+/// frozen flags (BR-SCR-005), so a signed record never moves in or out of it.
+/// </summary>
+public sealed record ScorecardDashboardSummaryDto
+{
+	public int Records { get; init; }
+	public int Completed { get; init; }
+	public int Pending { get; init; }
+	public int Sfr3Employees { get; init; }
+}
+
 /// <summary>
 /// BR-SCR-001. The evaluator is the signed-in employee and the employee's position and department are
 /// copied from HRIS, so none of them is taken from here. DepartmentId is required by the form (the

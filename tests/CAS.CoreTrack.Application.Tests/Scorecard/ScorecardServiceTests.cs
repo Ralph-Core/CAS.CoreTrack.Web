@@ -450,6 +450,48 @@ public sealed class ScorecardServiceTests : IDisposable
 		Assert.True(edited.SummaryReport.ShowSfr3Aggregates);
 	}
 
+	// ---- dashboard tiles --------------------------------------------------------------------
+
+	[Fact]
+	public async Task Dashboard_summary_counts_the_table_rows_and_distinct_sfr3_employees()
+	{
+		// Team A (department 19, SFR3): Agent10 twice (one signed), Agent11 once. Team B: Agent20, no SFR3 cards.
+		var first = await CreateAsync(TlA, Agent10);
+		await CreateAsync(TlA, Agent10);
+		await CreateAsync(TlA, Agent11);
+		await As(TlB, s => s.CreateAsync(NewScorecard(Agent20) with { DepartmentId = OtherDepartment }));
+		await AcknowledgeAsync(Agent10, first);
+
+		var admin = (await As(Admin, s => s.GetDashboardSummaryAsync(new ScorecardDashboardSummaryRequest()))).Data!;
+		Assert.Equal(new ScorecardDashboardSummaryDto { Records = 4, Completed = 1, Pending = 3, Sfr3Employees = 2 }, admin);
+
+		// Scope: TL B sees only team B's record, which has no SFR3 card.
+		var tlB = (await As(TlB, s => s.GetDashboardSummaryAsync(new ScorecardDashboardSummaryRequest()))).Data!;
+		Assert.Equal(new ScorecardDashboardSummaryDto { Records = 1, Completed = 0, Pending = 1, Sfr3Employees = 0 }, tlB);
+
+		// Filters: the same rows as the table for the same department.
+		var filtered = (await As(Admin, s => s.GetDashboardSummaryAsync(
+			new ScorecardDashboardSummaryRequest { DepartmentId = OtherDepartment }))).Data!;
+		var table = (await As(Admin, s => s.GetTableAsync(
+			new ScorecardTableRequest { Length = 50, DepartmentId = OtherDepartment }))).Data!;
+		Assert.Equal(table.RecordsFiltered, filtered.Records);
+		Assert.Equal(0, filtered.Sfr3Employees);
+	}
+
+	[Fact]
+	public async Task Dashboard_summary_reads_the_frozen_card_flags()
+	{
+		var id = await CreateAsync(TlA, Agent10);
+		await AcknowledgeAsync(Agent10, id);
+		// The SFR3 setting is later emptied for department 19; the signed record keeps its cards (BR-SCR-005).
+		_db.Exec("DELETE FROM scr.DepartmentScoreSourceMap");
+		_db.Exec($"INSERT INTO scr.DepartmentScoreSourceMap (DepartmentId, ScoreSourceId) VALUES ({OtherDepartment}, 1)");
+
+		var summary = (await As(Admin, s => s.GetDashboardSummaryAsync(new ScorecardDashboardSummaryRequest()))).Data!;
+
+		Assert.Equal(1, summary.Sfr3Employees);
+	}
+
 	[Fact]
 	public async Task BR_ACC_001_hr_cannot_create()
 	{

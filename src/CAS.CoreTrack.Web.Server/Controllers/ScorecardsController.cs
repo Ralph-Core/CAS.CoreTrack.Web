@@ -24,6 +24,14 @@ public class ScorecardsController(
 		[FromBody] ScorecardTableRequest request, CancellationToken ct) =>
 		Ok(await service.GetTableAsync(request, ct));
 
+	/// <summary>The dashboard tiles: counts over the rows the table lists for the same filters.</summary>
+	[HttpGet("dashboard-summary")]
+	[NoStore]
+	[HasPermission("scorecard.view")]
+	public async Task<ActionResult<ApiResponse<ScorecardDashboardSummaryDto>>> GetDashboardSummary(
+		[FromQuery] ScorecardDashboardSummaryRequest request, CancellationToken ct) =>
+		Ok(await service.GetDashboardSummaryAsync(request, ct));
+
 	[HttpGet("mine")]
 	[NoStore]
 	[HasPermission("scorecard.view")]

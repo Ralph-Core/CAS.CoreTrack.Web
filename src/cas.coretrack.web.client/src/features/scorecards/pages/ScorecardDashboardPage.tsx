@@ -51,7 +51,7 @@ export default function ScorecardDashboardPage() {
         }
       />
 
-      <SummaryTiles label="Scorecard summary" tiles={dashboard.tiles} isLoading={dashboard.tilesLoading} placeholderCount={3} />
+      <SummaryTiles label="Scorecard summary" tiles={dashboard.tiles} isLoading={dashboard.tilesLoading} placeholderCount={4} />
 
       {records.isError ? <LoadError error={records.error} what="the scorecards" onRetry={() => void records.refetch()} /> : null}
 

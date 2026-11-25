@@ -56,21 +56,45 @@ public sealed class ScorecardService(
 	public async Task<ApiResponse<DataTableResponse<ScorecardListItemDto>>> GetTableAsync(
 		ScorecardTableRequest request, CancellationToken ct = default)
 	{
-		var scorecards = _reader.Available();
-
-		// The old dashboard's filters (ScorecardRecordRepository.cs:69-77): the employee's CURRENT
-		// department and team, from HRIS.
-		var employees = _reader.Employees();
-		if (request.DepartmentId is { } departmentId)
-			scorecards = scorecards.Where(s => employees.Any(e => e.EmployeeId == s.EmployeeId && e.DepartmentId == departmentId));
-		if (request.BusinessUnitId is { } teamId)
-			scorecards = scorecards.Where(s => employees.Any(e => e.EmployeeId == s.EmployeeId && e.TeamId == teamId));
-
-		// ADR 0006: scope before paging, so the counts never include hidden rows.
-		var scoped = await scope.ApplyAsync(scorecards, Policy, s => s.EmployeeId, ct);
+		var scoped = await DashboardRowsAsync(request.DepartmentId, request.BusinessUnitId, ct);
 		var result = await dataTable.BuildProjectedAsync(_reader.ListItems(scoped), request, TableOptions, ct);
 
 		return ApiResponses.Ok(result);
+	}
+
+	public async Task<ApiResponse<ScorecardDashboardSummaryDto>> GetDashboardSummaryAsync(
+		ScorecardDashboardSummaryRequest request, CancellationToken ct = default)
+	{
+		var scoped = await DashboardRowsAsync(request.DepartmentId, request.BusinessUnitId, ct);
+
+		var summary = new ScorecardDashboardSummaryDto
+		{
+			Records = await executor.CountAsync(scoped, ct),
+			Completed = await executor.CountAsync(scoped.Where(s => s.Status == RecordStatus.Completed), ct),
+			Pending = await executor.CountAsync(scoped.Where(s => s.Status == RecordStatus.Pending), ct),
+			Sfr3Employees = await executor.CountAsync(
+				scoped.Where(s => s.HasSfr3MetricsCard || s.HasSfr3AggregateCard).Select(s => s.EmployeeId).Distinct(), ct)
+		};
+
+		return ApiResponses.Ok(summary);
+	}
+
+	/// <summary>
+	/// The dashboard's rows: the old dashboard's filters (ScorecardRecordRepository.cs:69-77; the employee's
+	/// CURRENT HRIS department and team), then scope. Shared by the table and the tiles so they always agree.
+	/// </summary>
+	private async Task<IQueryable<Scorecard>> DashboardRowsAsync(int? departmentId, int? teamId, CancellationToken ct)
+	{
+		var scorecards = _reader.Available();
+
+		var employees = _reader.Employees();
+		if (departmentId is { } department)
+			scorecards = scorecards.Where(s => employees.Any(e => e.EmployeeId == s.EmployeeId && e.DepartmentId == department));
+		if (teamId is { } team)
+			scorecards = scorecards.Where(s => employees.Any(e => e.EmployeeId == s.EmployeeId && e.TeamId == team));
+
+		// ADR 0006: scope before paging, so the counts never include hidden rows.
+		return await scope.ApplyAsync(scorecards, Policy, s => s.EmployeeId, ct);
 	}
 
 	public async Task<ApiResponse<List<ScorecardListItemDto>>> GetMineAsync(CancellationToken ct = default)

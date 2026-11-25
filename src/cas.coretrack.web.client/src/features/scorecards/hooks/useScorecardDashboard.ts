@@ -1,23 +1,14 @@
 import { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { IconCircleCheck, IconClipboardList, IconClock } from "@tabler/icons-react";
+import { IconBuildingSkyscraper, IconCheck, IconClock, IconFile } from "@tabler/icons-react";
 import { useDataTable } from "@shared/hooks/useDataTable";
 import type { SummaryTile } from "@shared/coretrack/components/SummaryTiles";
 import { scorecardsApi } from "@features/scorecards/api";
-import { scorecardQueries, useScorecardTable } from "@features/scorecards/queries";
+import { scorecardQueries, useScorecardDashboardSummary, useScorecardTable } from "@features/scorecards/queries";
 import type { ScorecardListItemDto, ScorecardTableRequest } from "@features/scorecards/types";
 
 /** The server's page cap (QueryableExtensions.ApplyPaging); export walks every page of the filter. */
 const EXPORT_PAGE = 500;
-
-/**
- * A count-only request: one row, the dashboard's filters, and the status as the search. The
- * server's search covers Status (ScorecardService.TableOptions), so recordsFiltered is the count
- * of that status within the caller's scope and filters.
- */
-function statusCountRequest(status: string, filters: Partial<ScorecardTableRequest>): ScorecardTableRequest {
-  return { draw: 1, start: 0, length: 1, sortDirection: "desc", search: status, ...filters };
-}
 
 /** State and data behind the Scorecard dashboard: paging, the two filters, the tiles and the export. */
 export function useScorecardDashboard() {
@@ -33,13 +24,19 @@ export function useScorecardDashboard() {
   const body = useMemo<ScorecardTableRequest>(() => ({ ...table.request, ...filters }), [table.request, filters]);
 
   const records = useScorecardTable(body);
-  const pending = useScorecardTable(statusCountRequest("Pending", filters));
-  const completed = useScorecardTable(statusCountRequest("Completed", filters));
+  // The tiles follow the department / business unit filters but not the table's search box.
+  const summary = useScorecardDashboardSummary(filters);
+  const counts = summary.data;
 
+  // Prototype order and wording; all-time counts (Ralph, 2026-11-25), so the first hint says so.
   const tiles: SummaryTile[] = [
-    { key: "total", label: "Total scorecards", value: records.data?.recordsTotal ?? null, icon: IconClipboardList },
-    { key: "pending", label: "Pending acknowledgement", value: pending.data?.recordsFiltered ?? null, icon: IconClock, tone: "warning" },
-    { key: "completed", label: "Completed", value: completed.data?.recordsFiltered ?? null, icon: IconCircleCheck, tone: "success" },
+    { key: "records", label: "Records", value: counts?.records ?? null, hint: "All time", icon: IconFile },
+    { key: "completed", label: "Completed", value: counts?.completed ?? null, hint: "Acknowledged by the employee", icon: IconCheck },
+    { key: "pending", label: "Pending", value: counts?.pending ?? null, hint: "Waiting on the employee", icon: IconClock },
+    {
+      key: "sfr3-employees", label: "SFR3 Employees", value: counts?.sfr3Employees ?? null,
+      hint: "Include SFR3 metrics in the summary", icon: IconBuildingSkyscraper,
+    },
   ];
 
   function changeDepartment(id: number | null) {
@@ -74,7 +71,7 @@ export function useScorecardDashboard() {
 
   return {
     table, records, tiles, departmentId, businessUnitId,
-    tilesLoading: records.isLoading || pending.isLoading || completed.isLoading,
+    tilesLoading: summary.isLoading,
     isRefreshing: records.isFetching && !records.isLoading,
     changeDepartment, changeBusinessUnit, refresh, exportRows,
   };

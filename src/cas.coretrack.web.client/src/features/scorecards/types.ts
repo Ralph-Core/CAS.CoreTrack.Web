@@ -101,6 +101,23 @@ export interface ScorecardDetailDto {
   summaryReport: ScorecardSummaryReportDto;
 }
 
+/** `ScorecardDashboardSummaryRequest`: the dashboard tiles' filters (query string). */
+export interface ScorecardDashboardSummaryRequest {
+  departmentId?: number;
+  businessUnitId?: number;
+}
+
+/**
+ * `ScorecardDashboardSummaryDto`: all-time counts over the rows the table lists. `sfr3Employees` is
+ * distinct employees with a scorecard that shows an SFR3 card (the frozen per-record flags).
+ */
+export interface ScorecardDashboardSummaryDto {
+  records: number;
+  completed: number;
+  pending: number;
+  sfr3Employees: number;
+}
+
 /** `ScorecardTableRequest`: the table request plus the old dashboard's two filters (in the body). */
 export interface ScorecardTableRequest extends DataTableRequest {
   /** The employee's CURRENT HRIS department. */

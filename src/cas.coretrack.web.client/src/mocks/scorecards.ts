@@ -1,8 +1,8 @@
 import { HttpResponse, http } from "msw";
 import type { DataTableResponse, DropDownDto } from "@shared/types/api.types";
 import type {
-  AcknowledgeScorecardRequest, CreateScorecardRequest, ScorecardDetailDto, ScorecardListItemDto,
-  ScorecardSummaryReportDto, ScorecardTableRequest,
+  AcknowledgeScorecardRequest, CreateScorecardRequest, ScorecardDashboardSummaryDto, ScorecardDashboardSummaryRequest,
+  ScorecardDetailDto, ScorecardListItemDto, ScorecardSummaryReportDto, ScorecardTableRequest,
 } from "@features/scorecards/types";
 import { isValidPeriod, SCORECARD_MESSAGES } from "@features/scorecards/schema";
 import { signatureProblem } from "@shared/coretrack/lib/signatureImage";
@@ -101,11 +101,28 @@ const SORT: Record<string, keyof ScorecardListItemDto> = {
   EvaluatorName: "evaluatorName", DepartmentName: "departmentName", Status: "status", CreatedAt: "createdAt",
 };
 
-function table(body: ScorecardTableRequest): DataTableResponse<ScorecardListItemDto> {
-  const scoped = rows.filter((r) => {
+/** The table's and the tiles' rows: the two dashboard filters (the server shares one query the same way). */
+function dashboardRows(filters: ScorecardDashboardSummaryRequest): ScorecardDetailDto[] {
+  return rows.filter((r) => {
     const p = person(r.employeeId);
-    return (!body.departmentId || p?.departmentId === body.departmentId) && (!body.businessUnitId || p?.teamId === body.businessUnitId);
-  }).map(listItem);
+    return (!filters.departmentId || p?.departmentId === filters.departmentId)
+      && (!filters.businessUnitId || p?.teamId === filters.businessUnitId);
+  });
+}
+
+function dashboardSummary(filters: ScorecardDashboardSummaryRequest): ScorecardDashboardSummaryDto {
+  const list = dashboardRows(filters);
+  const sfr3 = list.filter((r) => r.summaryReport.showSfr3Metrics || r.summaryReport.showSfr3Aggregates);
+  return {
+    records: list.length,
+    completed: list.filter((r) => r.status === "Completed").length,
+    pending: list.filter((r) => r.status === "Pending").length,
+    sfr3Employees: new Set(sfr3.map((r) => r.employeeId)).size,
+  };
+}
+
+function table(body: ScorecardTableRequest): DataTableResponse<ScorecardListItemDto> {
+  const scoped = dashboardRows(body).map(listItem);
   const needle = body.search?.toLowerCase();
   const filtered = needle
     ? scoped.filter((r) => [r.employeeName, r.evaluatorName, r.departmentName, r.status].some((t) => t?.toLowerCase().includes(needle)))
@@ -121,6 +138,11 @@ const PDF = "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type
 
 export const scorecardHandlers = [
   http.post("/api/scorecards/table", async ({ request }) => ok(table((await request.json()) as ScorecardTableRequest))),
+  http.get("/api/scorecards/dashboard-summary", ({ request }) => {
+    const params = new URL(request.url).searchParams;
+    const id = (name: string) => (params.get(name) ? Number(params.get(name)) : undefined);
+    return ok(dashboardSummary({ departmentId: id("departmentId"), businessUnitId: id("businessUnitId") }));
+  }),
   http.get("/api/scorecards/mine", () => ok(rows.filter((r) => r.employeeId === ME).map(listItem))),
   http.get("/api/scorecards/dropdowns/departments", () => ok(DEPARTMENTS)),
   http.get("/api/scorecards/dropdowns/business-units", ({ request }) =>

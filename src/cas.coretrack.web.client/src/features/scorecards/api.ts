@@ -4,6 +4,8 @@ import type { DataTableResponse, DropDownDto } from "@shared/types/api.types";
 import type {
   AcknowledgeScorecardRequest,
   CreateScorecardRequest,
+  ScorecardDashboardSummaryDto,
+  ScorecardDashboardSummaryRequest,
   ScorecardDetailDto,
   ScorecardListItemDto,
   ScorecardSummaryReportDto,
@@ -25,6 +27,10 @@ export const scorecardsApi = {
   /** POST /table: the dashboard; filters travel in the body. Scoped before paging (ADR 0006). */
   getScorecardTable: (body: ScorecardTableRequest) =>
     request<DataTableResponse<ScorecardListItemDto>>({ url: `${base}/table`, method: "POST", data: body }),
+
+  /** GET /dashboard-summary: the tiles, counted over the same scoped, filtered rows as the table. */
+  getDashboardSummary: (params: ScorecardDashboardSummaryRequest) =>
+    request<ScorecardDashboardSummaryDto>({ url: `${base}/dashboard-summary`, method: "GET", params }),
 
   /** GET /mine: every scorecard about the signed-in employee, newest evaluation first. */
   getMine: () => request<ScorecardListItemDto[]>({ url: `${base}/mine`, method: "GET" }),

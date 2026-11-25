@@ -11,6 +11,9 @@ public interface IScorecardService
 	/// <summary>Scoped table with the old dashboard's filters (search, department, business unit).</summary>
 	Task<ApiResponse<DataTableResponse<ScorecardListItemDto>>> GetTableAsync(ScorecardTableRequest request, CancellationToken ct = default);
 
+	/// <summary>The dashboard tiles: counts over exactly the rows the table lists for the same filters.</summary>
+	Task<ApiResponse<ScorecardDashboardSummaryDto>> GetDashboardSummaryAsync(ScorecardDashboardSummaryRequest request, CancellationToken ct = default);
+
 	/// <summary>Scorecards about the signed-in employee, every status, newest first ("My records").</summary>
 	Task<ApiResponse<List<ScorecardListItemDto>>> GetMineAsync(CancellationToken ct = default);
 
