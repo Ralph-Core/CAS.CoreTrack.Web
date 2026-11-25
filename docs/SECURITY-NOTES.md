@@ -120,10 +120,11 @@ DTOs have no such guarantee.
 - **`TrustServerCertificate=True` is the only connection-string example given**
   (`README.md:131`, `docs/CONVENTIONS.md:232`). It disables certificate
   validation, and examples get copied into production.
-- ~~`ICurrentUser.Email` is always null~~ — **resolved (Plan 03).** `MapInboundClaims`
-  still defaults to `true`, which renames the token's `email` claim to the long
-  `ClaimTypes.Email` URI; `CurrentUser.Email` now reads `email` and then the mapped
-  `ClaimTypes.Email`. It matters since BR-PEV-011: the HR access list is matched on it.
+- **`ICurrentUser.Email` is always null.** `CurrentUser.cs:42` reads
+  `FindFirst("email")`, but `MapInboundClaims` is not set and defaults to `true`,
+  so inbound `email` claims are renamed to the long `ClaimTypes.Email` URI before
+  that lookup runs. The property silently returns null rather than failing.
+  Fix by setting `MapInboundClaims = false` or by reading the mapped claim type.
 - **No HSTS.** No `UseHsts()` anywhere in the pipeline.
 - ~~`CoreTrack` literal with no rewriter~~ — **resolved.** `tools/init-project.mjs`
   now rewrites this token during instantiation (`init-project.mjs:78`).

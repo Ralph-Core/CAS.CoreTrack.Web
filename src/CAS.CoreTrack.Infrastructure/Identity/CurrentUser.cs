@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using CAS.CoreTrack.Application.Common.Access;
 using CAS.CoreTrack.Application.Common.Interfaces;
 using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.App;
@@ -41,10 +40,7 @@ public sealed class CurrentUser(IHttpContextAccessor accessor, IServiceProvider 
 	public int? UserId =>
 		int.TryParse(accessor.HttpContext?.User.FindFirst("user_id")?.Value, out var id) ? id : null;
 
-	// JwtBearer's MapInboundClaims (default true) renames the token's "email" claim to ClaimTypes.Email
-	// (SECURITY-NOTES: "ICurrentUser.Email is always null"), so both names are read.
-	public string? Email => (accessor.HttpContext?.User.FindFirst("email")
-		?? accessor.HttpContext?.User.FindFirst(ClaimTypes.Email))?.Value;
+	public string? Email => accessor.HttpContext?.User.FindFirst("email")?.Value;
 
 	public bool IsAuthenticated => accessor.HttpContext?.User.Identity?.IsAuthenticated == true;
 
@@ -111,9 +107,9 @@ public sealed class CurrentUser(IHttpContextAccessor accessor, IServiceProvider 
 			select type.AccessTypeCode)
 			.ToListAsync(ct);
 
-		// BR-PEV-011: an email on the live HR access list holds HR_PERSONNEL besides the UserAccess types
-		// (its grants, menus and record scope follow from the code like any other type's).
-		if (await IsOnHrAccessListAsync(db, ct)) codes.Add(AccessTypeCodes.HrPersonnel);
+		// BR-PEV-011: an employee login whose email is on the live HR access list holds HR_PERSONNEL besides
+		// the UserAccess types (its grants, menus and record scope follow from the code like any other type's).
+		if (await IsOnHrAccessListAsync(db, userId, ct)) codes.Add(AccessTypeCodes.HrPersonnel);
 
 		if (codes.Count > 0) return codes.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
@@ -125,24 +121,26 @@ public sealed class CurrentUser(IHttpContextAccessor accessor, IServiceProvider 
 	}
 
 	/// <summary>
-	/// BR-PEV-011: the caller's email is on a live (<c>IsDeleted = 0</c>) app.HrAccessEmails row of
-	/// scope SFR3_PEV and HR_PERSONNEL is an active type (ADR 0005: codes come from active types only).
-	/// Compared trimmed and case-insensitively on both sides in the query itself, so the answer never
-	/// depends on the column's collation; the list is a handful of rows. A missing or blank email
-	/// claim never matches.
+	/// BR-PEV-011: the login's CANONICAL email (the super app's user record, as verify_token reads it;
+	/// never the token's email claim) is on a live (<c>IsDeleted = 0</c>) app.HrAccessEmails row of scope
+	/// SFR3_PEV, HR_PERSONNEL is an active type (ADR 0005: codes come from active types only), and the
+	/// login is an employee login (a client login never holds HR). One query: compared trimmed and
+	/// case-insensitively on both sides in SQL, so the answer never depends on the column's collation;
+	/// a blank email never matches. The employee check only runs on a match and uses the directory's
+	/// per-request memo (the record scope and the audit stamp read the same answer).
 	/// </summary>
-	private async Task<bool> IsOnHrAccessListAsync(CurrentApplicationDbContext db, CancellationToken ct)
+	private async Task<bool> IsOnHrAccessListAsync(CurrentApplicationDbContext db, int userId, CancellationToken ct)
 	{
-		var email = Email?.Trim().ToLowerInvariant();
-		if (string.IsNullOrEmpty(email)) return false;
-
-		return await (
+		var listed = await (
 			from type in db.UserAccessTypes.AsNoTracking()
 			where type.AccessTypeCode == AccessTypeCodes.HrPersonnel && type.IsActive
-			where db.HrAccessEmails.Any(h => !h.IsDeleted && h.Scope == HrAccessScopes.Sfr3Pev
-				&& h.Email.Trim().ToLower() == email)
+			where db.VwCombinedUserInformations.Any(u => u.UserId == userId && u.UserEmail.Trim() != ""
+				&& db.HrAccessEmails.Any(h => !h.IsDeleted && h.Scope == HrAccessScopes.Sfr3Pev
+					&& h.Email.Trim().ToLower() == u.UserEmail.Trim().ToLower()))
 			select type.UserAccessTypeId)
 			.AnyAsync(ct);
+
+		return listed && await Directory.CurrentEmployeeIdAsync(ct) is not null;
 	}
 
 	public async ValueTask<IReadOnlyCollection<string>> GetPermissionsAsync(CancellationToken ct = default)

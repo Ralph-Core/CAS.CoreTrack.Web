@@ -17,13 +17,16 @@ public static class ScopePolicies
 			[Admin] = RecordReach.All,
 			[OperationsManager] = RecordReach.All,
 			[BusinessProcessManager] = RecordReach.All,
-			[HrPersonnel] = RecordReach.All,
+			// Decision #2 = D2 (BR-PEV-011): HR sees SFR3 Performance Evaluation only, so HR reaches no
+			// record in the other modules (an HR-list email beside a TL grant must not open them). Widen to
+			// RecordReach.All if decision #2 is answered "all modules" (the RBAC matrix's HR row).
+			[HrPersonnel] = RecordReach.None,
 			[DepartmentLead] = RecordReach.Department,
 			[SeniorTeamLead] = RecordReach.TeamAndSubTeam,
 			[TeamLead] = RecordReach.Team,
 			[Agent] = RecordReach.Own
 		},
-		// BR-ACC-001: HR Personnel views all, read-only.
+		// BR-ACC-001: HR Personnel is read-only wherever it reaches.
 		ReadOnlyTypes = ScopePolicy.Types(HrPersonnel),
 		// BR-ACC-003
 		SeniorStaffOverlay = true,
@@ -42,14 +45,21 @@ public static class ScopePolicies
 
 	/// <summary>
 	/// Performance Evaluation: <see cref="EmployeeRecord"/>'s matrix, except that HR Personnel reaches
-	/// only evaluations whose STORED department is SFR3-mapped (BR-PEV-011; decision #2 / design D2),
-	/// read-only, Pending included (decision #5). One policy with the HR narrowing inside (the plan's
+	/// all evaluations whose STORED department is SFR3-mapped (BR-PEV-011; decision #2 / design D2),
+	/// read-only, Pending included (decision #5). Both halves are set here explicitly, not inherited
+	/// from EmployeeRecord's HR entry. One policy with the HR narrowing inside (the plan's
 	/// <c>PerformanceEvaluationHr</c>): a real HR_PERSONNEL holder, an HR-list email and an Admin
 	/// previewing HR all hold the same code, so they all get it. Lists must name the department column
 	/// (<c>ApplyAsync(query, policy, e =&gt; e.EmployeeId, e =&gt; e.DepartmentId)</c>).
 	/// </summary>
 	public static readonly ScopePolicy PerformanceEvaluation = EmployeeRecord with
 	{
+		// BR-PEV-011: HR reaches every SFR3 evaluation (the overlay does not hide senior staff from HR)...
+		Reach = new Dictionary<string, RecordReach>(EmployeeRecord.Reach, StringComparer.OrdinalIgnoreCase)
+		{
+			[HrPersonnel] = RecordReach.All
+		},
+		// ...narrowed to the stored department being in the SFR3-metrics set.
 		DepartmentLimits = new Dictionary<string, RecordDepartmentSet>
 		{
 			// BR-PEV-011: HR sees SFR3 evaluations only.

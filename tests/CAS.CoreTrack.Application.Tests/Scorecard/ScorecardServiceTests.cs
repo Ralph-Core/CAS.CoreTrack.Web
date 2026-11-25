@@ -632,7 +632,8 @@ public sealed class ScorecardServiceTests : IDisposable
 	[Fact]
 	public async Task BR_ACC_001_hr_cannot_create()
 	{
-		await Assert.ThrowsAsync<ConflictException>(() => As(Hr, s => s.CreateAsync(NewScorecard(Agent10))));
+		// Decision #2 = D2 (BR-PEV-011): HR reaches no scorecard subject, so the employee is the BR-ACC-005 404.
+		await Assert.ThrowsAsync<NotFoundException>(() => As(Hr, s => s.CreateAsync(NewScorecard(Agent10))));
 		Assert.Equal(0, _db.Scalar("SELECT COUNT(*) FROM scr.Scorecards"));
 	}
 

@@ -128,12 +128,13 @@ public class ScopePolicyTests
 	//
 	// Matrix lines (business-rules-reference §0, ADR 0006, and the decisions recorded with BR-ACC-001…006):
 	// - Admin/OM/BPM: view all, create, edit any until signed, delete any even signed  -> A A A C A A
-	// - HR: view all, read-only                                                        -> A C C C C C
+	// - HR: decision #2 = D2 (BR-PEV-011): no reach in EmployeeRecord (SFR3 PEV only)  -> self only
+	//   (the RBAC matrix's "HR views all, read-only" returns if #2 is answered "all modules")
 	// - DL: own department; STL: own team + sub-team; TL: own team; create; edit own until
 	//   signed; delete own unsigned only                                               -> A A A C A C
 	// - Agent: own records only                                                         -> self only
 	// - Out of reach (BR-ACC-001) or hidden by the overlay (BR-ACC-003)                 -> N N N N N N
-	// - BR-ACC-003 ranks: Admin 0, OM = BPM 1, DL 2, STL 3, TL 4, Agent 5; Admin and HR see all.
+	// - BR-ACC-003 ranks: Admin 0, OM = BPM 1, DL 2, STL 3, TL 4, Agent 5; Admin (and HR, where it reaches) see all.
 	//   Anyone holding OM, BPM or STL is covered, and the caller must outrank their best senior code.
 	//   OM/BPM do not see each other; DL (2) sees the STL (3) in their department; STL and TL do not.
 	// - BR-ACC-002: everyone views the record about themselves; BR-ACC-004: nobody creates one, and
@@ -170,13 +171,13 @@ public class ScopePolicyTests
 		$"{BusinessProcessManager} stl           A A A C A A",
 
 		$"{HrPersonnel}            self          A C C C C C",
-		$"{HrPersonnel}            team          A C C C C C",
-		$"{HrPersonnel}            subteam       A C C C C C",
-		$"{HrPersonnel}            dept          A C C C C C",
-		$"{HrPersonnel}            otherdept     A C C C C C",
-		$"{HrPersonnel}            om            A C C C C C",
-		$"{HrPersonnel}            bpm           A C C C C C",
-		$"{HrPersonnel}            stl           A C C C C C",
+		$"{HrPersonnel}            team          N N N N N N",
+		$"{HrPersonnel}            subteam       N N N N N N",
+		$"{HrPersonnel}            dept          N N N N N N",
+		$"{HrPersonnel}            otherdept     N N N N N N",
+		$"{HrPersonnel}            om            N N N N N N",
+		$"{HrPersonnel}            bpm           N N N N N N",
+		$"{HrPersonnel}            stl           N N N N N N",
 
 		$"{DepartmentLead}         self          A C C C C C",
 		$"{DepartmentLead}         team          A A A C A C",
@@ -342,25 +343,30 @@ public class ScopePolicyTests
 
 	// ---- BR-ACC-001: a caller with several types gets the union of what each type allows ---------
 
-	[Fact]
-	public async Task BR_ACC_001_MultiType_HrPlusTeamLead_IsTheUnionOfBothTypes()
+	public static TheoryData<string> WriterTypes()
 	{
-		var scope = Make([HrPersonnel, TeamLead]).Scope;
+		var data = new TheoryData<string>();
+		foreach (var code in AccessTypeCodes.All.Where(c => c != HrPersonnel)) data.Add(code);
+		return data;
+	}
 
-		// HR's reach: sees everything, including senior staff.
-		await scope.EnsureCanViewAsync(Policy, Ref, RecordAbout(OtherDept));
-		await scope.EnsureCanViewAsync(Policy, Ref, RecordAbout(Stl));
+	[Theory]
+	[MemberData(nameof(WriterTypes))]
+	public async Task BR_PEV_011_EmployeeRecord_AnyTypePlusHr_IsExactlyThatTypeAlone(string type)
+	{
+		// Decision #2 = D2: an HR-list email beside a real grant adds nothing outside SFR3 PEV
+		// (review C1: TL + HR must not read every scorecard).
+		var alone = Make([type]).Scope;
+		var withHr = Make([type, HrPersonnel]).Scope;
 
-		// TL's rights: writes only where TL itself reaches.
-		await scope.EnsureCanCreateAboutAsync(Policy, Team);
-		await scope.EnsureCanEditAsync(Policy, Ref, RecordAbout(Team));
-		await scope.EnsureCanDeleteAsync(Policy, Ref, RecordAbout(Team));
+		foreach (var (_, subject) in Subjects)
+			foreach (var action in new[] { "view", "create", "editUnsigned", "editSigned", "deleteUnsigned", "deleteSigned" })
+				Assert.Equal(await Run(alone, action, subject), await Run(withHr, action, subject));
 
-		// Visible through HR but not reached by TL: refused, not hidden.
-		await Assert.ThrowsAsync<ConflictException>(() => scope.EnsureCanCreateAboutAsync(Policy, OtherDept));
-		await Assert.ThrowsAsync<ConflictException>(() => scope.EnsureCanEditAsync(Policy, Ref, RecordAbout(OtherDept)));
-		// HR's overlay bypass does not lend TL write power over an STL.
-		await Assert.ThrowsAsync<ConflictException>(() => scope.EnsureCanCreateAboutAsync(Policy, Stl));
+		var rows = Subjects.Values.Select(id => new ScopedRecord(id, null, null, false)).AsQueryable();
+		Assert.Equal(
+			(await alone.ApplyAsync(rows, Policy, r => r.SubjectEmployeeId)).Select(r => r.SubjectEmployeeId).Order(),
+			(await withHr.ApplyAsync(rows, Policy, r => r.SubjectEmployeeId)).Select(r => r.SubjectEmployeeId).Order());
 	}
 
 	[Fact]
@@ -373,11 +379,19 @@ public class ScopePolicyTests
 	}
 
 	[Fact]
-	public async Task BR_ACC_001_HrOnly_IsReadOnly_WithAClearMessage()
+	public async Task BR_PEV_011_EmployeeRecord_HrOnly_SeesNothingButTheirOwnRecords()
 	{
 		var scope = Make([HrPersonnel]).Scope;
-		var ex = await Assert.ThrowsAsync<ConflictException>(() => scope.EnsureCanEditAsync(Policy, Ref, RecordAbout(Team)));
-		Assert.Contains("view-only", ex.Message);
+
+		foreach (var (_, subject) in Subjects.Where(s => s.Value != Self))
+			Assert.Equal(NotFound, await Run(scope, "view", subject));
+		var rows = Subjects.Values.Select(id => new ScopedRecord(id, null, null, false)).AsQueryable();
+		Assert.Equal([Self], (await scope.ApplyAsync(rows, Policy, r => r.SubjectEmployeeId)).Select(r => r.SubjectEmployeeId));
+
+		// Their own record (BR-ACC-002) stays visible; writing it is the BR-ACC-004 refusal.
+		Assert.Equal(Allowed, await Run(scope, "view", Self));
+		Assert.Contains("yourself", (await Assert.ThrowsAsync<ConflictException>(() =>
+			scope.EnsureCanEditAsync(Policy, Ref, RecordAbout(Self)))).Message);
 	}
 
 	// ---- BR-ACC-001: department reach uses the subject's CURRENT department -------------------
@@ -414,7 +428,7 @@ public class ScopePolicyTests
 	[InlineData(new[] { Admin, OperationsManager }, DepartmentLead, 'N')]
 	[InlineData(new[] { Admin, OperationsManager }, TeamLead, 'N')]
 	[InlineData(new[] { Admin, OperationsManager }, Admin, 'A')]
-	[InlineData(new[] { Admin, OperationsManager }, HrPersonnel, 'A')]
+	[InlineData(new[] { Admin, OperationsManager }, HrPersonnel, 'N')] // decision #2 = D2: HR reaches nothing here (the HR overlay bypass is pinned in PerformanceEvaluationScopeTests)
 	[InlineData(new[] { DepartmentLead, SeniorTeamLead }, DepartmentLead, 'A')]
 	[InlineData(new[] { DepartmentLead, SeniorTeamLead }, OperationsManager, 'A')]
 	[InlineData(new[] { DepartmentLead, SeniorTeamLead }, SeniorTeamLead, 'N')]
@@ -562,7 +576,7 @@ public class ScopePolicyTests
 	[Theory]
 	[InlineData(TeamLead, Team, 'A')]
 	[InlineData(Admin, Om, 'A')]
-	[InlineData(HrPersonnel, Team, 'C')]     // read-only
+	[InlineData(HrPersonnel, Team, 'N')]     // decision #2 = D2: HR reaches nothing in EmployeeRecord
 	[InlineData(Agent, Self, 'C')]           // the subject never signs as supervisor
 	[InlineData(Admin, Self, 'C')]
 	[InlineData(TeamLead, OtherDept, 'N')]   // out of scope

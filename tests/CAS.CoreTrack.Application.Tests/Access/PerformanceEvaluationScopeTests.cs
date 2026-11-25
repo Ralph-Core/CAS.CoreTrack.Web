@@ -264,16 +264,48 @@ public class PerformanceEvaluationScopeTests
 	}
 
 	[Fact]
-	public async Task BR_ACC_001_EmployeeRecord_HrStillReachesAll_AndReadsNoSet()
+	public void BR_PEV_011_HrReach_IsSfr3PevOnly_WhileDecision2IsD2()
+	{
+		// Decision #2 = D2: HR reaches nothing in the other modules; PEV sets HR = All + the SFR3 limit itself.
+		Assert.Equal(RecordReach.None, ScopePolicies.EmployeeRecord.ReachOf(HrPersonnel));
+		Assert.Null(ScopePolicies.EmployeeRecord.DepartmentLimitOf(HrPersonnel));
+		Assert.Equal(RecordReach.All, Pev.ReachOf(HrPersonnel));
+		Assert.Equal(RecordDepartmentSet.Sfr3Metrics, Pev.DepartmentLimitOf(HrPersonnel));
+		Assert.Contains(HrPersonnel, Pev.ReadOnlyTypes);
+		Assert.Contains(HrPersonnel, ScopePolicies.EmployeeRecord.ReadOnlyTypes);
+	}
+
+	[Fact]
+	public async Task BR_PEV_011_EmployeeRecord_HrOnly_SeesNoOneElse_AndReadsNoSet()
 	{
 		var org = Make([HrPersonnel]);
+		var records = new[] { Evaluation(Sfr3Agent, Sfr3Department), Evaluation(OtherAgent, OtherDepartment), Evaluation(Self, Sfr3Department) };
 
-		await org.Scope.EnsureCanViewAsync(ScopePolicies.EmployeeRecord, Ref, Evaluation(OtherAgent, OtherDepartment));
-		var listed = await org.Scope.ApplyAsync(new[] { Evaluation(OtherAgent, OtherDepartment) }.AsQueryable(),
-			ScopePolicies.EmployeeRecord, r => r.SubjectEmployeeId);
+		foreach (var record in records.Where(r => r.SubjectEmployeeId != Self))
+			Assert.Equal(NotFound, await Outcome(() => org.Scope.EnsureCanViewAsync(ScopePolicies.EmployeeRecord, Ref, record)));
+		var listed = await ListAsync(org.Scope, ScopePolicies.EmployeeRecord, records);
 
-		Assert.Single(listed);
+		Assert.Equal([(Self, (int?)Sfr3Department)], listed);
 		await org.Sets.DidNotReceiveWithAnyArgs().GetAsync(default);
+	}
+
+	[Fact]
+	public async Task BR_PEV_011_EmployeeRecord_TeamLeadPlusHr_ListsAndViewsExactlyWhatTeamLeadAloneDoes()
+	{
+		// Review C1: an HR-list email beside a TL grant must not open other modules company-wide.
+		var alone = Make([TeamLead]).Scope;
+		var withHr = Make([TeamLead, HrPersonnel]).Scope;
+		var records = new[] { Self, Team, Sfr3Agent, OtherAgent, Om, TeamStl }
+			.SelectMany(s => new[] { Evaluation(s, Sfr3Department), Evaluation(s, OtherDepartment) })
+			.ToArray();
+
+		foreach (var record in records)
+			Assert.Equal(await Outcome(() => alone.EnsureCanViewAsync(ScopePolicies.EmployeeRecord, Ref, record)),
+				await Outcome(() => withHr.EnsureCanViewAsync(ScopePolicies.EmployeeRecord, Ref, record)));
+		Assert.Equal(await ListAsync(alone, ScopePolicies.EmployeeRecord, records),
+			await ListAsync(withHr, ScopePolicies.EmployeeRecord, records));
+		Assert.Equal(NotFound, await Outcome(() =>
+			withHr.EnsureCanViewAsync(ScopePolicies.EmployeeRecord, Ref, Evaluation(Sfr3Agent, Sfr3Department))));
 	}
 
 	// ---- Plumbing --------------------------------------------------------------------------------

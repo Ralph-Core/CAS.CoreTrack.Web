@@ -32,7 +32,8 @@ public interface ICurrentUser
 	/// The caller's effective access types as <c>AccessTypeCode</c>s (never display names; D1),
 	/// from THIS application's app tables (ADR 0005), resolved on first use and kept for the
 	/// request only. Permissions, menus and record scope all derive from this one set.
-	/// An <see cref="Email"/> on the live app.HrAccessEmails list adds HR_PERSONNEL (BR-PEV-011).
+	/// An employee login whose canonical email (the super app's user record, not the token claim)
+	/// is on the live app.HrAccessEmails list also holds HR_PERSONNEL (BR-PEV-011).
 	/// An employee login with neither an active access row nor a listed email is an Agent
 	/// (App_Schema.sql 2.4); any other login with none gets no codes.
 	/// </summary>

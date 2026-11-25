@@ -253,21 +253,25 @@ public sealed class PreviewTests : IDisposable
 	}
 
 	[Fact]
-	public async Task ADR0006_Preview_AdminAsHr_SeesAll_ButTheScopeIsReadOnly()
+	public async Task ADR0006_Preview_AdminAsHr_ReachesNothingInEmployeeRecord_WhileDecision2IsD2()
 	{
+		// BR-PEV-011 / decision #2 = D2: HR sees SFR3 Performance Evaluation only, so the HR preview of
+		// another module shows only the Admin's own records. (HR's view-only SFR3 reach is pinned in
+		// PerformanceEvaluationScopeTests: an Admin previewing HR holds exactly [HR_PERSONNEL] there too.)
 		await using var request = _db.Request(AdminUser, HttpMethods.Get, Hr);
 		var scope = request.ServiceProvider.GetRequiredService<IRecordScope>();
 		var policy = ScopePolicies.EmployeeRecord;
 		var other = About(OtherEmployee);
 
-		await scope.EnsureCanViewAsync(policy, new RecordRef("Row", 2), other);
+		var hidden = await Assert.ThrowsAsync<NotFoundException>(() => scope.EnsureCanViewAsync(policy, new RecordRef("Row", 2), other));
+		Assert.Equal(new RecordRef("Row", 2).NotFound().Message, hidden.Message);
+		await Assert.ThrowsAsync<NotFoundException>(() => scope.EnsureCanEditAsync(policy, new RecordRef("Row", 2), other));
+		await Assert.ThrowsAsync<NotFoundException>(() => scope.EnsureCanCreateAboutAsync(policy, OtherEmployee));
+		await scope.EnsureCanViewAsync(policy, new RecordRef("Row", 1), About(AdminEmployee));
 
-		var edit = await Assert.ThrowsAsync<ConflictException>(() => scope.EnsureCanEditAsync(policy, new RecordRef("Row", 2), other));
-		Assert.Equal("Your access is view-only.", edit.Message);
-		var delete = await Assert.ThrowsAsync<ConflictException>(() => scope.EnsureCanDeleteAsync(policy, new RecordRef("Row", 2), other));
-		Assert.Equal("Your access is view-only.", delete.Message);
-		var create = await Assert.ThrowsAsync<ConflictException>(() => scope.EnsureCanCreateAboutAsync(policy, OtherEmployee));
-		Assert.Equal("Your access is view-only.", create.Message);
+		var rows = new[] { About(AdminEmployee), About(OtherEmployee), About(LeadEmployee) }.AsQueryable();
+		var visible = await scope.ApplyAsync(rows, policy, r => r.SubjectEmployeeId);
+		Assert.Equal([AdminEmployee], visible.Select(r => r.SubjectEmployeeId));
 	}
 
 	// ---- Payload ----------------------------------------------------------------------------

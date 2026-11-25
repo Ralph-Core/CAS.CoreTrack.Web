@@ -173,6 +173,10 @@ public sealed class AppSchemaDb : IDisposable
 	public void HrEmail(string email, bool deleted = false, string scope = "SFR3_PEV") =>
 		Exec($"INSERT INTO app.HrAccessEmails (Email, Scope, IsDeleted) VALUES ('{email}', '{scope}', {Bit(deleted)})");
 
+	/// <summary>Sets a login's canonical email (CombinedUserInformationView.user_email), stored exactly as given.</summary>
+	public void LoginEmail(int userId, string email) =>
+		Exec($"UPDATE app.CombinedUserInformationView SET user_email = '{email}' WHERE user_id = {userId}");
+
 	/// <summary>An active employee login (user_type 1) for an HRIS employee.</summary>
 	public void EmployeeLogin(int userId, int employeeId)
 	{

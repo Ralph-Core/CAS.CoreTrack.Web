@@ -122,11 +122,13 @@ public sealed class RecordScopeRelationalTests : IDisposable
 	}
 
 	[Fact]
-	public async Task BR_ACC_001_MultiType_HrPlusTeamLead_SeesEverySubject_Unfiltered()
+	public async Task BR_PEV_011_EmployeeRecord_HrPlusTeamLead_IsTeamLeadAlone()
 	{
+		// Decision #2 = D2 (BR-PEV-011): HR reaches nothing in EmployeeRecord, so this is TL alone.
 		var (ids, sql) = await Run(Scope([HrPersonnel, TeamLead]));
-		Assert.Equal([1, 2, 3, 4, 5, 6, 7, 8], ids); // HR reaches all and is not held back by the overlay
-		Assert.DoesNotContain("WHERE", sql);
+		Assert.Equal((await Run(Scope([TeamLead]))).Ids, ids);
+		Assert.Equal([1, 2], ids);
+		Assert.Contains("WHERE", sql);
 	}
 
 	[Fact]

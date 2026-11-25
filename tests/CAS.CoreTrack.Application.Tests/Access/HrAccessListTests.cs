@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using CAS.CoreTrack.Application.Common.Access;
 using CAS.CoreTrack.Application.Common.Interfaces;
 using CAS.CoreTrack.Application.Features.Authentication;
@@ -8,14 +7,16 @@ using Microsoft.Extensions.DependencyInjection;
 namespace CAS.CoreTrack.Application.Tests.Access;
 
 /// <summary>
-/// BR-PEV-011 (Plan 03 ruling H1/H2): an email on the live app.HrAccessEmails list (Scope SFR3_PEV)
-/// makes the caller hold HR_PERSONNEL, in addition to their app.UserAccess types. Runs CurrentUser's
-/// production queries on SQLite through the production service graph.
+/// BR-PEV-011 (Plan 03 rulings H1/H2, review Minor 1): an EMPLOYEE login whose canonical email (the
+/// super app's user record, CombinedUserInformationView.user_email, never the token claim) is on the
+/// live app.HrAccessEmails list (Scope SFR3_PEV) holds HR_PERSONNEL besides its app.UserAccess types.
+/// Runs CurrentUser's production queries on SQLite through the production service graph.
 /// </summary>
 public sealed class HrAccessListTests : IDisposable
 {
 	private const int User = 100, Employee = 7;
 	private const int AdminUser = 300, AdminEmployee = 30;
+	private const int ClientUser = 400;
 	private const string ListedEmail = "hr1@onecoredevit.com";
 	private const string Hr = AccessTypeCodes.HrPersonnel;
 
@@ -44,18 +45,18 @@ public sealed class HrAccessListTests : IDisposable
 		_db.GrantMenu(1, 1);
 		_db.GrantMenu(1, 2);
 		_db.EmployeeLogin(User, Employee);
+		_db.LoginEmail(User, ListedEmail);
 		_db.EmployeeLogin(AdminUser, AdminEmployee);
+		_db.LoginEmail(AdminUser, "admin@onecoredevit.com");
 		_db.Access(AdminUser, 1);
 	}
 
 	public void Dispose() => _db.Dispose();
 
 	private async Task<(IReadOnlyCollection<string> Codes, IReadOnlyCollection<string> Permissions)> ResolveAsync(
-		int userId, string? email, string claimType = "email", params string[] preview)
+		int userId, params string[] preview)
 	{
-		await using var request = email is null
-			? _db.Request(userId, HttpMethods.Get, preview)
-			: _db.RequestWithEmail(userId, email, claimType, HttpMethods.Get, preview);
+		await using var request = _db.Request(userId, HttpMethods.Get, preview);
 		var user = request.ServiceProvider.GetRequiredService<ICurrentUser>();
 		return (await user.GetAccessTypeCodesAsync(), (await user.GetPermissionsAsync()).Order().ToList());
 	}
@@ -66,7 +67,7 @@ public sealed class HrAccessListTests : IDisposable
 		_db.Access(User, 7);
 		_db.HrEmail(ListedEmail);
 
-		var (codes, permissions) = await ResolveAsync(User, ListedEmail);
+		var (codes, permissions) = await ResolveAsync(User);
 
 		Assert.Equal([AccessTypeCodes.TeamLead, Hr], codes);
 		Assert.Equal(["performanceevaluation.create", "performanceevaluation.view"], permissions);
@@ -76,11 +77,12 @@ public sealed class HrAccessListTests : IDisposable
 	[InlineData("HR1@OneCoreDevIT.com", "hr1@onecoredevit.com")]
 	[InlineData("  hr1@onecoredevit.com ", "hr1@onecoredevit.com")]
 	[InlineData("hr1@onecoredevit.com", " HR1@ONECOREDEVIT.COM ")]
-	public async Task BR_PEV_011_ListMatch_IsCaseInsensitive_AndTrimmed(string claim, string stored)
+	public async Task BR_PEV_011_ListMatch_IsCaseInsensitive_AndTrimmed(string canonical, string stored)
 	{
+		_db.LoginEmail(User, canonical);
 		_db.HrEmail(stored);
 
-		var (codes, permissions) = await ResolveAsync(User, claim);
+		var (codes, permissions) = await ResolveAsync(User);
 
 		Assert.Equal([Hr], codes);
 		Assert.Equal(["performanceevaluation.view"], permissions);
@@ -91,9 +93,7 @@ public sealed class HrAccessListTests : IDisposable
 	{
 		_db.HrEmail(ListedEmail, deleted: true);
 
-		var (codes, _) = await ResolveAsync(User, ListedEmail);
-
-		Assert.Equal([AccessTypeCodes.Agent], codes);
+		Assert.Equal([AccessTypeCodes.Agent], (await ResolveAsync(User)).Codes);
 	}
 
 	[Fact]
@@ -101,23 +101,49 @@ public sealed class HrAccessListTests : IDisposable
 	{
 		_db.HrEmail(ListedEmail, scope: "OTHER");
 
-		var (codes, _) = await ResolveAsync(User, ListedEmail);
-
-		Assert.Equal([AccessTypeCodes.Agent], codes);
+		Assert.Equal([AccessTypeCodes.Agent], (await ResolveAsync(User)).Codes);
 	}
 
 	[Theory]
-	[InlineData(null)]
 	[InlineData("")]
 	[InlineData("   ")]
-	public async Task BR_PEV_011_MissingOrBlankEmail_NeverMatches(string? claim)
+	public async Task BR_PEV_011_BlankCanonicalEmail_NeverMatches(string canonical)
 	{
+		_db.LoginEmail(User, canonical);
 		_db.HrEmail("");
 		_db.HrEmail("   ");
 
-		var (codes, _) = await ResolveAsync(User, claim);
+		Assert.Equal([AccessTypeCodes.Agent], (await ResolveAsync(User)).Codes);
+	}
 
-		Assert.Equal([AccessTypeCodes.Agent], codes);
+	[Fact]
+	public async Task BR_PEV_011_TheTokenEmailClaimIsNeverTrusted()
+	{
+		// The token says the listed email; the login's own record says otherwise: not HR.
+		_db.LoginEmail(User, "someone.else@onecoredevit.com");
+		_db.HrEmail(ListedEmail);
+
+		await using (var request = _db.RequestWithEmail(User, ListedEmail))
+			Assert.Equal([AccessTypeCodes.Agent],
+				await request.ServiceProvider.GetRequiredService<ICurrentUser>().GetAccessTypeCodesAsync());
+
+		// The login's own record is listed; the token's claim says something else: HR.
+		_db.LoginEmail(User, ListedEmail);
+		await using (var request = _db.RequestWithEmail(User, "not.listed@onecoredevit.com"))
+			Assert.Equal([Hr], await request.ServiceProvider.GetRequiredService<ICurrentUser>().GetAccessTypeCodesAsync());
+	}
+
+	[Fact]
+	public async Task BR_PEV_011_AListedClientLogin_IsNeverHr()
+	{
+		_db.ClientLogin(ClientUser, referenceId: Employee); // reference id that is also a real employee id
+		_db.LoginEmail(ClientUser, ListedEmail);
+		_db.HrEmail(ListedEmail);
+
+		var (codes, permissions) = await ResolveAsync(ClientUser);
+
+		Assert.Empty(codes);
+		Assert.Empty(permissions);
 	}
 
 	[Fact]
@@ -126,7 +152,7 @@ public sealed class HrAccessListTests : IDisposable
 		_db.Exec("UPDATE app.UserAccessTypes SET IsActive = 0 WHERE AccessTypeCode = 'HR_PERSONNEL'");
 		_db.HrEmail(ListedEmail);
 
-		var (codes, permissions) = await ResolveAsync(User, ListedEmail);
+		var (codes, permissions) = await ResolveAsync(User);
 
 		// ADR 0005: codes come from active types only; with HR inactive the Agent fallback applies.
 		Assert.Equal([AccessTypeCodes.Agent], codes);
@@ -138,7 +164,7 @@ public sealed class HrAccessListTests : IDisposable
 	{
 		_db.HrEmail(ListedEmail);
 
-		await using var request = _db.RequestWithEmail(User, ListedEmail);
+		await using var request = _db.Request(User);
 		var auth = request.ServiceProvider.GetRequiredService<IUserAuthenticationService>();
 		var user = (await auth.VerifyTokenAsync()).Data!;
 		var menus = (await auth.GetMenusAsync()).Data!;
@@ -156,20 +182,7 @@ public sealed class HrAccessListTests : IDisposable
 		_db.Access(User, 4);
 		_db.HrEmail(ListedEmail);
 
-		var (codes, _) = await ResolveAsync(User, ListedEmail);
-
-		Assert.Equal([Hr], codes);
-	}
-
-	[Fact]
-	public async Task BR_PEV_011_TheEmailClaimIsReadUnderTheNameJwtBearerMapsItTo()
-	{
-		// JwtBearer's MapInboundClaims (default true) renames the token's "email" to ClaimTypes.Email.
-		_db.HrEmail(ListedEmail);
-
-		var (codes, _) = await ResolveAsync(User, ListedEmail, ClaimTypes.Email);
-
-		Assert.Equal([Hr], codes);
+		Assert.Equal([Hr], (await ResolveAsync(User)).Codes);
 	}
 
 	[Fact]
@@ -177,7 +190,7 @@ public sealed class HrAccessListTests : IDisposable
 	{
 		_db.HrEmail(ListedEmail);
 
-		await using var request = _db.RequestWithEmail(User, ListedEmail, "email", HttpMethods.Get, AccessTypeCodes.Agent);
+		await using var request = _db.Request(User, HttpMethods.Get, AccessTypeCodes.Agent);
 		var user = request.ServiceProvider.GetRequiredService<ICurrentUser>();
 
 		Assert.Equal([Hr], await user.GetAccessTypeCodesAsync());
@@ -187,17 +200,16 @@ public sealed class HrAccessListTests : IDisposable
 	[Fact]
 	public async Task ADR0007_AdminPreviewAsHr_StillWorks_WhetherOrNotTheAdminIsListed()
 	{
-		var unlisted = await ResolveAsync(AdminUser, "admin@onecoredevit.com", "email", Hr);
+		var unlisted = await ResolveAsync(AdminUser, Hr);
 		Assert.Equal([Hr], unlisted.Codes);
 		Assert.Equal(["performanceevaluation.view"], unlisted.Permissions);
 
 		_db.HrEmail("admin@onecoredevit.com");
-		var listed = await ResolveAsync(AdminUser, "admin@onecoredevit.com", "email", Hr);
+		var listed = await ResolveAsync(AdminUser, Hr);
 		Assert.Equal([Hr], listed.Codes);
 		Assert.Equal(["performanceevaluation.view"], listed.Permissions);
 
 		// Without the header the listed Admin is Admin plus HR.
-		var real = await ResolveAsync(AdminUser, "admin@onecoredevit.com");
-		Assert.Equal([AccessTypeCodes.Admin, Hr], real.Codes);
+		Assert.Equal([AccessTypeCodes.Admin, Hr], (await ResolveAsync(AdminUser)).Codes);
 	}
 }
