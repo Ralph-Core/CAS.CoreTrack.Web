@@ -7,7 +7,7 @@ namespace CAS.CoreTrack.Application.Common.Text;
 /// <summary>
 /// Size limits for one rich-text field. <paramref name="MaxTotalLength"/>, <paramref name="MaxNestingDepth"/> and
 /// <paramref name="MaxTags"/> (start tags, void ones included) are also checked on the raw value by <see cref="RichText.PreCheck"/>,
-/// before anything parses it (rulings R7, R8).
+/// before anything parses it (rulings R7, R8, R9).
 /// </summary>
 public sealed record RichTextLimits(
 	int MaxTextLength,
@@ -21,7 +21,10 @@ public sealed record RichTextLimits(
 	int MaxNestingDepth,
 	int MaxTags);
 
-/// <summary>The message for each failure; every module supplies its own wording.</summary>
+/// <summary>
+/// The message for each failure; every module supplies its own wording. <paramref name="Unsupported"/> answers HTML
+/// outside the editor's grammar (<see cref="RichText.PreCheck"/>, ruling R9).
+/// </summary>
 public sealed record RichTextMessages(
 	string Required,
 	string TextTooLong,
@@ -29,7 +32,8 @@ public sealed record RichTextMessages(
 	string BadImage,
 	string ImageTooLarge,
 	string TooManyTables,
-	string TooLarge);
+	string TooLarge,
+	string Unsupported);
 
 /// <summary>
 /// Rich-text rules shared by the record modules: the legacy plain-text test and the limits. Server order:
@@ -75,68 +79,216 @@ public static partial class RichText
 		return sb.ToString();
 	}
 
-	// HTML elements that never take content: their start tag opens no level (it still counts as a tag).
-	private static readonly HashSet<string> VoidElements = new(StringComparer.Ordinal)
-		{ "br", "img", "hr", "input", "meta", "link", "wbr", "col", "area", "base", "source", "track", "embed", "param" };
+	// ---- Before any parse (rulings R7, R8, R9) ----
 
-	// Raw text: the tokenizer reads everything up to the matching end tag as text (script only while its content has
-	// no "<!--", which starts the script escape states).
-	private static readonly HashSet<string> RawTextElements = new(StringComparer.Ordinal)
-		{ "script", "style", "textarea", "title", "xmp", "iframe", "noembed", "noframes" };
-
-	// After one of these the parser stops reading markup the usual way (foreign content, select, template and
-	// frameset modes, plaintext, noscript whose parsing depends on the scripting flag). PreCheck refuses them; the
-	// guard counts every later tag as a level and a tag.
-	private static readonly HashSet<string> OpaqueElements = new(StringComparer.Ordinal)
-		{ "svg", "math", "select", "template", "frameset", "plaintext", "noscript" };
-
-	// Start tags that make the parser close an open p first ("close a p element"; no-quirks documents).
-	private static readonly HashSet<string> ClosesParagraph = new(StringComparer.Ordinal)
+	// R9: the names the editor emits (the sanitiser's allow-list plus span, Quill's list-marker wrapper).
+	private static readonly HashSet<string> GrammarNames = new(StringComparer.Ordinal)
 	{
-		"address", "article", "aside", "blockquote", "center", "details", "dialog", "dir", "div", "dl", "fieldset",
-		"figcaption", "figure", "footer", "header", "hgroup", "main", "menu", "nav", "ol", "p", "search", "section",
-		"summary", "ul", "h1", "h2", "h3", "h4", "h5", "h6", "pre", "listing", "form", "li", "dd", "dt", "plaintext",
-		"table", "hr", "xmp",
+		"p", "br", "strong", "b", "em", "i", "u", "ol", "ul", "li", "a", "table", "thead", "tbody", "tr", "th", "td", "img",
+		"span",
 	};
 
-	// Start tags that close an open element of the same name, and everything inside it.
-	private static readonly HashSet<string> ClosesItsOwnName = new(StringComparer.Ordinal) { "a", "nobr", "button" };
+	private const int GrammarMaxAttributes = 8;
+	private const int GrammarLongestName = 6;
 
-	private enum Shape { Fits, TooDeep, TooManyTags, Unbalanced }
+	private enum Verdict { Fits, TooLarge, Unsupported }
 
 	/// <summary>
-	/// R7/R8: the checks that must run on the raw value before anything parses it, because parsing deep or
-	/// amplifying HTML costs far more than its length suggests. <see cref="RichTextMessages.TooLarge"/> when the value
-	/// is longer than <see cref="RichTextLimits.MaxTotalLength"/>, or when it is HTML (<see cref="IsHtml"/>) that is
-	/// nested deeper than <see cref="RichTextLimits.MaxNestingDepth"/>, has more than
-	/// <see cref="RichTextLimits.MaxTags"/> start tags (void ones included: every tag is a node to build), or is not
-	/// balanced; otherwise null.
-	/// <para>
-	/// Balanced means the parser builds exactly the tree the tags describe: every end tag names the innermost open
-	/// element, nothing is left open, and no start tag makes the parser close elements on its own (a block inside a
-	/// p, an li or dd/dt outside its list, a nested a, nobr or button), which is how a few formatting tags are
-	/// re-opened thousands of times. Raw-text elements are skipped as text; svg, math, select, template, frameset,
-	/// plaintext and noscript are refused. Editor output always passes. Plain text is not scanned: it is escaped
-	/// into paragraphs, so its '&lt;' characters never nest; it counts one tag per line instead.
-	/// </para>
+	/// The checks that must pass before anything parses the raw value. They run in one forward-only pass, and the
+	/// parser never sees input that fails them. Returns <see cref="RichTextMessages.TooLarge"/> when the value is longer
+	/// than <see cref="RichTextLimits.MaxTotalLength"/>, nests deeper than <see cref="RichTextLimits.MaxNestingDepth"/>,
+	/// or has more than <see cref="RichTextLimits.MaxTags"/> start tags (plain text: lines). Returns
+	/// <see cref="RichTextMessages.Unsupported"/> when HTML (<see cref="IsHtml"/>) is outside the editor's grammar
+	/// (ruling R9):
+	/// <list type="number">
+	/// <item>no <c>&lt;!</c> or <c>&lt;?</c> anywhere;</item>
+	/// <item>every '&lt;' starts a lowercase tag of p br strong b em i u ol ul li a table thead tbody tr th td img
+	/// span. End tags are exactly <c>&lt;/name&gt;</c>. Attribute names match <c>[a-z][a-z0-9-]*</c>, and a value,
+	/// when present, is double-quoted with no '"' or '&lt;' inside. At most 8 attributes per tag, with no
+	/// duplicates. "/&gt;" only on br and img;</item>
+	/// <item>every end tag closes the innermost open element, and nothing is left open;</item>
+	/// <item>content model:
+	/// <list type="bullet">
+	/// <item>the top level holds p, ol, ul, table, img and whitespace;</item>
+	/// <item>p, li, td and th hold text, inline elements (strong b em i u a span), br and img;</item>
+	/// <item>an inline element holds the same, except that an a never holds another a;</item>
+	/// <item>ol and ul hold li; table holds tbody or thead; tbody and thead hold tr; tr holds td or th;</item>
+	/// <item>anywhere else only whitespace may sit between tags.</item>
+	/// </list>
+	/// </item>
+	/// </list>
+	/// Returns null otherwise. Plain text is not scanned as markup: it is escaped into paragraphs.
 	/// </summary>
 	public static string? PreCheck(string? raw, RichTextLimits limits, RichTextMessages messages)
 	{
 		if (string.IsNullOrEmpty(raw)) return null;
 		if (raw.Length > limits.MaxTotalLength) return messages.TooLarge;
-		var fits = IsHtml(raw)
-			? Scan(raw, limits.MaxNestingDepth, limits.MaxTags, balanced: true) == Shape.Fits
-			: Lines(raw) <= limits.MaxTags;
-		return fits ? null : messages.TooLarge;
+		if (!IsHtml(raw)) return Lines(raw) > limits.MaxTags ? messages.TooLarge : null;
+
+		return CheckGrammar(raw, limits.MaxNestingDepth, limits.MaxTags) switch
+		{
+			Verdict.TooLarge => messages.TooLarge,
+			Verdict.Unsupported => messages.Unsupported,
+			_ => null,
+		};
 	}
 
+	private static Verdict CheckGrammar(string raw, int maxDepth, int maxTags)
+	{
+		var open = new Stack<string>();
+		var openLinks = 0;
+		var tags = 0;
+		var i = 0;
+		while (true)
+		{
+			var lt = raw.IndexOf('<', i);
+			var textEnd = lt < 0 ? raw.Length : lt;
+			if (!HoldsText(open.Count > 0 ? open.Peek() : null) && !IsBlank(raw, i, textEnd)) return Verdict.Unsupported;
+			if (lt < 0) break;
+
+			if (lt + 1 < raw.Length && raw[lt + 1] == '/')
+			{
+				var endName = GrammarNameEnd(raw, lt + 2);
+				if (endName == lt + 2 || endName >= raw.Length || raw[endName] != '>') return Verdict.Unsupported;
+				if (open.Count == 0 || !raw.AsSpan(lt + 2, endName - lt - 2).SequenceEqual(open.Peek())) return Verdict.Unsupported;
+				if (open.Pop() == "a") openLinks--;
+				i = endName + 1;
+				continue;
+			}
+
+			// "<!", "<?", "< ", "<P" and anything else that is not a lowercase allowed name ends here.
+			var nameEnd = GrammarNameEnd(raw, lt + 1);
+			var length = nameEnd - lt - 1;
+			if (length == 0 || length > GrammarLongestName || !GrammarNames.TryGetValue(raw.Substring(lt + 1, length), out var name))
+				return Verdict.Unsupported;
+			if (++tags > maxTags) return Verdict.TooLarge;
+			if (!MayHold(open.Count > 0 ? open.Peek() : null, name) || (name == "a" && openLinks > 0)) return Verdict.Unsupported;
+
+			var tagEnd = GrammarTagEnd(raw, nameEnd, name);
+			if (tagEnd < 0) return Verdict.Unsupported;
+			i = tagEnd;
+			if (name is "br" or "img") continue;
+
+			open.Push(name);
+			if (name == "a") openLinks++;
+			if (open.Count > maxDepth) return Verdict.TooLarge;
+		}
+
+		return open.Count == 0 ? Verdict.Fits : Verdict.Unsupported;
+	}
+
+	private static bool IsInline(string name) => name is "strong" or "b" or "em" or "i" or "u" or "a" or "span";
+
+	private static bool HoldsText(string? parent) => parent is "p" or "li" or "td" or "th" || (parent is not null && IsInline(parent));
+
+	// The content model; null is the top level.
+	private static bool MayHold(string? parent, string child) => parent switch
+	{
+		null => child is "p" or "ol" or "ul" or "table" or "img",
+		"ol" or "ul" => child == "li",
+		"table" => child is "tbody" or "thead",
+		"tbody" or "thead" => child == "tr",
+		"tr" => child is "td" or "th",
+		_ => HoldsText(parent) && (IsInline(child) || child is "br" or "img"),
+	};
+
+	private static bool IsBlank(string raw, int from, int to)
+	{
+		for (var k = from; k < to; k++)
+			if (!IsHtmlSpace(raw[k])) return false;
+		return true;
+	}
+
+	// End of a name that starts with [a-z] and goes on with [a-z0-9]; from itself when there is none.
+	private static int GrammarNameEnd(string raw, int from)
+	{
+		if (from >= raw.Length || !char.IsAsciiLetterLower(raw[from])) return from;
+		var end = from + 1;
+		while (end < raw.Length && (char.IsAsciiLetterLower(raw[end]) || char.IsAsciiDigit(raw[end]))) end++;
+		return end;
+	}
+
+	// Index after the '>' of a start tag whose name ends at from, or -1 when its attributes break the grammar.
+	private static int GrammarTagEnd(string raw, int from, string name)
+	{
+		Span<int> starts = stackalloc int[GrammarMaxAttributes];
+		Span<int> lengths = stackalloc int[GrammarMaxAttributes];
+		var count = 0;
+		var j = from;
+		while (j < raw.Length)
+		{
+			var c = raw[j];
+			if (c == '>') return j + 1;
+			if (c == '/')
+				return j + 1 < raw.Length && raw[j + 1] == '>' && name is "br" or "img" ? j + 2 : -1;
+			if (!IsHtmlSpace(c)) return -1; // an attribute must follow whitespace
+
+			while (j < raw.Length && IsHtmlSpace(raw[j])) j++;
+			if (j >= raw.Length) return -1;
+			if (raw[j] is '>' or '/') continue;
+
+			// Attribute name: [a-z][a-z0-9-]*, at most 8 per tag, no duplicates.
+			if (!char.IsAsciiLetterLower(raw[j])) return -1;
+			var start = j++;
+			while (j < raw.Length && (char.IsAsciiLetterLower(raw[j]) || char.IsAsciiDigit(raw[j]) || raw[j] == '-')) j++;
+			if (count == GrammarMaxAttributes) return -1;
+			var attribute = raw.AsSpan(start, j - start);
+			for (var k = 0; k < count; k++)
+				if (attribute.SequenceEqual(raw.AsSpan(starts[k], lengths[k]))) return -1;
+			starts[count] = start;
+			lengths[count++] = j - start;
+
+			// Optional value: ="..." with no '"' or '<' inside.
+			if (j < raw.Length && raw[j] == '=')
+			{
+				if (j + 1 >= raw.Length || raw[j + 1] != '"') return -1;
+				var close = raw.IndexOf('"', j + 2);
+				if (close < 0 || raw.AsSpan(j + 2, close - j - 2).Contains('<')) return -1;
+				j = close + 1;
+			}
+		}
+
+		return -1;
+	}
+
+	// ---- The sanitiser's guard ----
+
+	// HTML elements that never take content: their start tag opens no level (it still counts as a tag).
+	private static readonly HashSet<string> VoidElements = new(StringComparer.Ordinal)
+		{ "br", "img", "hr", "input", "meta", "link", "wbr", "col", "area", "base", "source", "track", "embed", "param" };
+
+	// Raw text: the tokenizer reads everything up to the matching end tag as text (script only while its content has
+	// no "<!--", which the guard refuses anyway).
+	private static readonly HashSet<string> RawTextElements = new(StringComparer.Ordinal)
+		{ "script", "style", "textarea", "title", "xmp", "iframe", "noembed", "noframes" };
+
+	// After one of these the parser stops reading markup the usual way (foreign content, select, template and
+	// frameset modes, plaintext, noscript whose parsing depends on the scripting flag): every later tag counts.
+	private static readonly HashSet<string> OpaqueElements = new(StringComparer.Ordinal)
+		{ "svg", "math", "select", "template", "frameset", "plaintext", "noscript" };
+
 	/// <summary>
-	/// The sanitiser's guard: true when <paramref name="raw"/> would open more than <paramref name="maxDepth"/>
-	/// elements at once or holds more than <paramref name="maxTags"/> start tags (plain text: lines). Balance is not required;
-	/// unbalanced input may count more levels than the parser opens, never fewer (see <see cref="Scan"/>).
+	/// The sanitiser's guard, for input that may be outside the grammar: true when <paramref name="raw"/> must not
+	/// be parsed. For HTML (<see cref="IsHtml"/>) that means any of these:
+	/// <list type="bullet">
+	/// <item>it contains <c>&lt;!</c> or <c>&lt;?</c>: comments recurse in the parser per <c>--!</c>, up to a stack
+	/// overflow;</item>
+	/// <item>a tag has more than <paramref name="maxAttributes"/> attributes;</item>
+	/// <item>it holds more than <paramref name="maxTags"/> start tags;</item>
+	/// <item>it would open more than <paramref name="maxDepth"/> elements at once.</item>
+	/// </list>
+	/// For plain text it means more than <paramref name="maxTags"/> lines. Balance is not required. Tags, quoted
+	/// attribute values and raw text end where the HTML tokenizer ends them. Names fold ASCII only. An end tag
+	/// closes a level only when it names the innermost open element, and "/&gt;" closes only void elements. After
+	/// an opaque element (svg, math, select, template, frameset, plaintext, noscript) every later tag counts. So the
+	/// depth may be counted high, never low.
 	/// </summary>
-	public static bool ExceedsStructure(string raw, int maxDepth, int maxTags) =>
-		IsHtml(raw) ? Scan(raw, maxDepth, maxTags, balanced: false) != Shape.Fits : Lines(raw) > maxTags;
+	public static bool ExceedsStructure(string raw, int maxDepth, int maxTags, int maxAttributes)
+	{
+		if (!IsHtml(raw)) return Lines(raw) > maxTags;
+		if (raw.Contains("<!", StringComparison.Ordinal) || raw.Contains("<?", StringComparison.Ordinal)) return true;
+		return CountStructure(raw, maxDepth, maxTags, maxAttributes);
+	}
 
 	// Plain text becomes one paragraph per line (PlainTextToHtml).
 	private static int Lines(string text)
@@ -152,17 +304,10 @@ public static partial class RichText
 		return lines;
 	}
 
-	/// <summary>
-	/// One forward-only pass. Tags, quoted attribute values, comments (<c>&lt;!--&gt;</c>, <c>--!&gt;</c> included),
-	/// declarations, bogus comments and raw text end where the HTML tokenizer ends them, so an end tag hidden in any
-	/// of them is not read as markup. Names fold ASCII only and end only at HTML whitespace. A start tag opens a level
-	/// unless it is void ("/&gt;" does not close any other element). With <paramref name="balanced"/>, anything
-	/// unbalanced is refused (see <see cref="PreCheck"/>). Without it, an end tag closes a level only when it names the
-	/// innermost open element, and after an opaque element every later "&lt;" + letter counts.
-	/// </summary>
-	private static Shape Scan(string raw, int maxDepth, int maxTags, bool balanced)
+	// One forward-only pass; true when a limit is passed. The input holds no "<!" or "<?".
+	private static bool CountStructure(string raw, int maxDepth, int maxTags, int maxAttributes)
 	{
-		var open = new OpenElements();
+		var open = new Stack<string>();
 		var tags = 0;
 		var i = 0;
 		while (i < raw.Length)
@@ -170,20 +315,7 @@ public static partial class RichText
 			var lt = raw.IndexOf('<', i);
 			if (lt < 0 || lt + 1 >= raw.Length) break;
 
-			var next = raw[lt + 1];
-			if (next == '!')
-			{
-				i = MarkupDeclarationEnd(raw, lt);
-				continue;
-			}
-
-			if (next == '?')
-			{
-				i = AfterGreaterThan(raw, lt + 2);
-				continue;
-			}
-
-			var closing = next == '/';
+			var closing = raw[lt + 1] == '/';
 			var nameStart = closing ? lt + 2 : lt + 1;
 			if (nameStart >= raw.Length) break;
 			if (!char.IsAsciiLetter(raw[nameStart]))
@@ -196,89 +328,49 @@ public static partial class RichText
 			var nameEnd = nameStart;
 			while (nameEnd < raw.Length && !IsHtmlSpace(raw[nameEnd]) && raw[nameEnd] is not ('/' or '>'))
 				nameEnd++;
-			var tagEnd = TagEnd(raw, nameEnd);
+			var tagEnd = TagEnd(raw, nameEnd, out var attributes);
+			if (attributes > maxAttributes) return true;
 			if (tagEnd < 0) break; // the parser drops a tag cut off by the end of the input
 			var name = AsciiLower(raw, nameStart, nameEnd);
 			i = tagEnd;
 
 			if (closing)
 			{
-				if (open.Top == name) open.Pop();
-				else if (balanced) return Shape.Unbalanced;
+				if (open.Count > 0 && open.Peek() == name) open.Pop();
 				continue;
 			}
 
-			if (balanced && ClosesElementsItself(open, name)) return Shape.Unbalanced;
 			// Void tags count too: 100,000 <br> (400 KB) took 13 s to sanitise.
-			if (++tags > maxTags) return Shape.TooManyTags;
+			if (++tags > maxTags) return true;
 			if (VoidElements.Contains(name)) continue;
 
 			open.Push(name);
-			if (open.Count > maxDepth) return Shape.TooDeep;
+			if (open.Count > maxDepth) return true;
 
-			if (OpaqueElements.Contains(name))
-				return balanced ? Shape.Unbalanced : CountEveryTag(raw, i, open.Count, tags, maxDepth, maxTags);
+			if (OpaqueElements.Contains(name)) return CountEveryTag(raw, i, open.Count, tags, maxDepth, maxTags);
 
 			if (RawTextElements.Contains(name))
 			{
 				var endTag = RawTextEnd(raw, i, name);
-				if (endTag < 0) return balanced ? Shape.Unbalanced : Shape.Fits; // the rest of the input is its text
-				if (name == "script" && raw.IndexOf("<!--", i, endTag - i, StringComparison.Ordinal) >= 0)
-					return balanced ? Shape.Unbalanced : CountEveryTag(raw, i, open.Count, tags, maxDepth, maxTags);
-
-				var after = TagEnd(raw, endTag + 2 + name.Length);
-				if (after < 0) return balanced ? Shape.Unbalanced : Shape.Fits;
+				if (endTag < 0) break; // the rest of the input is its text
+				var after = TagEnd(raw, endTag + 2 + name.Length, out attributes);
+				if (attributes > maxAttributes) return true;
+				if (after < 0) break;
 				open.Pop();
 				i = after;
 			}
 		}
 
-		return balanced && open.Count > 0 ? Shape.Unbalanced : Shape.Fits;
-	}
-
-	// True when the parser would close open elements on its own for this start tag.
-	private static bool ClosesElementsItself(OpenElements open, string name)
-	{
-		if (ClosesParagraph.Contains(name) && open.IsOpen("p")) return true;
-		if (ClosesItsOwnName.Contains(name) && open.IsOpen(name)) return true;
-		return name switch
-		{
-			"li" => open.Top is not ("ul" or "ol" or "menu"),
-			"dd" or "dt" => open.Top != "dl",
-			_ => false,
-		};
-	}
-
-	// The scan's stack of open element names, with a count per name so "is a p open?" is O(1).
-	private sealed class OpenElements
-	{
-		private readonly Stack<string> _names = new();
-		private readonly Dictionary<string, int> _counts = new(StringComparer.Ordinal);
-
-		public int Count => _names.Count;
-		public string? Top => _names.Count > 0 ? _names.Peek() : null;
-		public bool IsOpen(string name) => _counts.GetValueOrDefault(name) > 0;
-
-		public void Push(string name)
-		{
-			_names.Push(name);
-			_counts[name] = _counts.GetValueOrDefault(name) + 1;
-		}
-
-		public void Pop() => _counts[_names.Pop()]--;
+		return false;
 	}
 
 	// Every later "<" + ASCII letter is a level and a tag, and nothing closes one.
-	private static Shape CountEveryTag(string raw, int from, int depth, int tags, int maxDepth, int maxTags)
+	private static bool CountEveryTag(string raw, int from, int depth, int tags, int maxDepth, int maxTags)
 	{
 		for (var i = raw.IndexOf('<', from); i >= 0 && i + 1 < raw.Length; i = raw.IndexOf('<', i + 1))
-		{
-			if (!char.IsAsciiLetter(raw[i + 1])) continue;
-			if (++tags > maxTags) return Shape.TooManyTags;
-			if (++depth > maxDepth) return Shape.TooDeep;
-		}
-
-		return Shape.Fits;
+			if (char.IsAsciiLetter(raw[i + 1]) && (++tags > maxTags || ++depth > maxDepth))
+				return true;
+		return false;
 	}
 
 	// Index of the "</" that ends raw text opened by name: "</" + name (ASCII case-insensitive) + whitespace, '/' or
@@ -306,37 +398,20 @@ public static partial class RichText
 		return true;
 	}
 
-	// Index after a "<!" construct at lt. A comment ends at "<!-->", "<!--->", or the first "-->" or "--!>", found in
-	// one forward pass over each "--"; a declaration or bogus comment ends at the first '>'. Unterminated: the end.
-	private static int MarkupDeclarationEnd(string raw, int lt)
-	{
-		if (!raw.AsSpan(lt).StartsWith("<!--", StringComparison.Ordinal)) return AfterGreaterThan(raw, lt + 2);
-
-		var start = lt + 4;
-		if (start < raw.Length && raw[start] == '>') return start + 1;
-		if (start + 1 < raw.Length && raw[start] == '-' && raw[start + 1] == '>') return start + 2;
-
-		for (var k = raw.IndexOf("--", start, StringComparison.Ordinal); k >= 0; k = raw.IndexOf("--", k + 1, StringComparison.Ordinal))
-		{
-			if (k + 2 < raw.Length && raw[k + 2] == '>') return k + 3;
-			if (k + 3 < raw.Length && raw[k + 2] == '!' && raw[k + 3] == '>') return k + 4;
-		}
-
-		return raw.Length;
-	}
-
 	private static int AfterGreaterThan(string raw, int from)
 	{
 		var gt = raw.IndexOf('>', from);
 		return gt < 0 ? raw.Length : gt + 1;
 	}
 
-	// Index after the '>' that ends a tag whose name ends at from, or -1 when the input ends first. Follows the
-	// tokenizer's attribute states: a quote opens a value only straight after '=' (spaces allowed), and only a
-	// quoted value can hold '>'. The after-quoted-value and self-closing states act like before-attribute-name here.
-	private static int TagEnd(string raw, int from)
+	// Index after the '>' that ends a tag whose name ends at from, or -1 when the input ends first; attributes is how
+	// many attribute names the tag starts. Follows the tokenizer's attribute states: a quote opens a value only
+	// straight after '=' (spaces allowed), and only a quoted value can hold '>'. The after-quoted-value and
+	// self-closing states act like before-attribute-name here.
+	private static int TagEnd(string raw, int from, out int attributes)
 	{
 		const int beforeName = 0, name = 1, afterName = 2, beforeValue = 3, unquoted = 4;
+		attributes = 0;
 		var state = beforeName;
 		for (var j = from; j < raw.Length; j++)
 		{
@@ -351,7 +426,7 @@ public static partial class RichText
 
 			if (c == '>') return j + 1;
 
-			state = state switch
+			var next = state switch
 			{
 				beforeName => IsHtmlSpace(c) || c == '/' ? beforeName : name,
 				name => IsHtmlSpace(c) ? afterName : c == '/' ? beforeName : c == '=' ? beforeValue : name,
@@ -359,6 +434,8 @@ public static partial class RichText
 				beforeValue => IsHtmlSpace(c) ? beforeValue : unquoted,
 				_ => IsHtmlSpace(c) ? beforeName : unquoted,
 			};
+			if (next == name && state is beforeName or afterName) attributes++;
+			state = next;
 		}
 
 		return -1;

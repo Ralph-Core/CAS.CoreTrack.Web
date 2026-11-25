@@ -7,7 +7,7 @@ namespace CAS.CoreTrack.Application.Tests.Text;
 public class RichTextTests
 {
 	private static readonly RichTextLimits Limits = new(4000, 6, 1_048_576, 2000, 4000, 10, 600, 10_000_000, 100, 5_000);
-	private static readonly RichTextMessages Messages = new("required", "text", "images", "bad", "large", "tables", "total");
+	private static readonly RichTextMessages Messages = new("required", "text", "images", "bad", "large", "tables", "total", "unsupported");
 
 	private static string Png(int w, int h, int size = 0)
 	{
@@ -92,14 +92,15 @@ public class RichTextTests
 
 	private static string Repeat(string value, int count) => string.Concat(Enumerable.Repeat(value, count));
 
-	private static string Nested(int depth, string open = "<div>", string close = "</div>") =>
-		"<p>x</p>" + Repeat(open, depth) + "y" + Repeat(close, depth);
+	// A paragraph nested depth levels deep (the p is the first level).
+	private static string Nested(int depth, string open = "<b>", string close = "</b>") =>
+		"<p>" + Repeat(open, depth - 1) + "y" + Repeat(close, depth - 1) + "</p>";
 
-	private static string Bold(int count) => string.Concat(Enumerable.Range(1, count).Select(i => $"<b id={i}>"));
+	private static string Bold(int count) => string.Concat(Enumerable.Range(1, count).Select(i => $"<b id=\"{i}\">"));
 
 	private static string? Pre(string? raw) => RichText.PreCheck(raw, Limits, Messages);
 
-	private static bool Guard(string raw) => RichText.ExceedsStructure(raw, 100, int.MaxValue);
+	private static bool Guard(string raw) => RichText.ExceedsStructure(raw, 100, int.MaxValue, 16);
 
 	private static T Fast<T>(Func<T> scan)
 	{
@@ -109,23 +110,117 @@ public class RichTextTests
 		return result;
 	}
 
+	// ---- PreCheck: what the editor emits passes ----
+
 	[Theory]
 	[InlineData(null)]
 	[InlineData("")]
 	public void PreCheck_passes_null_and_empty(string? raw) => Assert.Null(Pre(raw));
 
 	[Fact]
-	public void PreCheck_passes_at_100_levels()
+	public void R9_PreCheck_passes_a_quill_document()
 	{
-		Assert.Null(Pre(Nested(100)));
-		Assert.Null(Pre(Nested(50, "<ul><li>", "</li></ul>")));
+		const string paragraph =
+			"<p>Score <strong><em>92</em></strong>,&nbsp;<em>up</em> from <u>88</u> &lt; 90 &amp; <b>b</b> <i>i</i>, " +
+			"<a href=\"https://x.test/?a=1&amp;b=2\" rel=\"noopener noreferrer\" target=\"_blank\">see</a>.<br></p><p><br></p>";
+		const string list =
+			"<ol><li data-list=\"bullet\"><span class=\"ql-ui\" contenteditable=\"false\"></span>a</li>" +
+			"<li data-list=\"ordered\"><span class=\"ql-ui\" contenteditable=\"false\"></span>b<br></li></ol><ul><li>c</li></ul>";
+		var row = "<tr>" + Repeat("<td data-row=\"row-1\">1</td>", 10) + "</tr>";
+		var table = "<table><thead><tr><th>h</th></tr></thead><tbody>" + Repeat(row, 60) + "</tbody></table>";
+		var image = "<p><img src=\"" + TestPngs.DataUrl + "\"></p><img src=\"" + TestPngs.DataUrl + "\"/>";
+
+		Assert.Null(Pre(Repeat(paragraph + "\n" + list, 20) + table + "\n  " + Repeat(image, 3)));
 	}
 
 	[Fact]
-	public void PreCheck_refuses_101_levels()
+	public void R9_PreCheck_allows_eight_distinct_attributes() =>
+		Assert.Null(Pre("<p a=\"1\" b=\"2\" c d=\"\" e-f=\"5\" g1=\"6\" h=\"7&gt;\" i=\"8\">x</p>"));
+
+	// ---- PreCheck: one test per grammar rule, each refused as Unsupported ----
+
+	// Rule 1: no "<!" or "<?" anywhere.
+	[Theory]
+	[InlineData("<p>a<!-- c --></p>")]
+	[InlineData("<p>a</p><!doctype html>")]
+	[InlineData("<p>a<!x></p>")]
+	[InlineData("<p>a<?xml x?></p>")]
+	public void R9_rule_1_comments_and_declarations_are_unsupported(string raw) => Assert.Equal("unsupported", Pre(raw));
+
+	// Rule 2: every '<' starts a well-formed tag of an allowed, lowercase name.
+	[Theory]
+	[InlineData("<p><s>a</s></p>")]
+	[InlineData("<p>a</p><div>b</div>")]
+	[InlineData("<p><script>x</script></p>")]
+	[InlineData("<P>a</P>")]
+	[InlineData("<p>a</P>")]
+	[InlineData("<p>a < b</p>")]
+	[InlineData("<p>a</p><")]
+	[InlineData("<p>a</p >")]
+	[InlineData("<p>a</ p>")]
+	public void R9_rule_2_tag_names_are_unsupported(string raw) => Assert.Equal("unsupported", Pre(raw));
+
+	[Theory]
+	[InlineData("<p class='x'>a</p>")]
+	[InlineData("<p class=x>a</p>")]
+	[InlineData("<p class = \"x\">a</p>")]
+	[InlineData("<p a=\"1\"b=\"2\">a</p>")]
+	[InlineData("<p a=\"x<y\">a</p>")]
+	[InlineData("<p Class=\"x\">a</p>")]
+	[InlineData("<p 1a=\"x\">a</p>")]
+	[InlineData("<p a_b=\"x\">a</p>")]
+	[InlineData("<p a=\"1\" a=\"2\">a</p>")]
+	[InlineData("<p a b c d e f g h i>a</p>")]
+	[InlineData("<p a=\"x>a</p>")]
+	[InlineData("<p/>")]
+	[InlineData("<p>a<b/>c</p>")]
+	[InlineData("<p>a<br / ></p>")]
+	[InlineData("<p>a</p><p")]
+	public void R9_rule_2_attributes_are_unsupported(string raw) => Assert.Equal("unsupported", Pre(raw));
+
+	// Rule 3: every end tag closes the innermost open element, and nothing is left open.
+	[Theory]
+	[InlineData("<p><b>x</p>")]
+	[InlineData("<p>a</p><p>b")]
+	[InlineData("<p>a</b></p>")]
+	[InlineData("<p>a</p></p>")]
+	[InlineData("<p>a<br></br></p>")]
+	[InlineData("<p><b><i>x</b></i></p>")]
+	public void R9_rule_3_unbalanced_html_is_unsupported(string raw) => Assert.Equal("unsupported", Pre(raw));
+
+	// Rule 4: the content model.
+	[Theory]
+	[InlineData("<p>a</p>b")]
+	[InlineData("<p>a</p><b>x</b>")]
+	[InlineData("<p>a</p><br>")]
+	[InlineData("<p>a</p><li>x</li>")]
+	[InlineData("<p><p>x</p></p>")]
+	[InlineData("<p><ol><li>x</li></ol></p>")]
+	[InlineData("<p><table><tbody><tr><td>x</td></tr></tbody></table></p>")]
+	[InlineData("<ol>x<li>a</li></ol>")]
+	[InlineData("<ol><p>a</p></ol>")]
+	[InlineData("<ol><li><ol><li>a</li></ol></li></ol>")]
+	[InlineData("<ol><li><p>a</p></li></ol>")]
+	[InlineData("<table><tr><td>a</td></tr></table>")]
+	[InlineData("<table>x<tbody><tr><td>a</td></tr></tbody></table>")]
+	[InlineData("<table><tbody><td>a</td></tbody></table>")]
+	[InlineData("<table><tbody><tr>x<td>a</td></tr></tbody></table>")]
+	[InlineData("<table><tbody><tr><b>x</b></tr></tbody></table>")]
+	[InlineData("<table><tbody><tr><td><table><tbody><tr><td>a</td></tr></tbody></table></td></tr></tbody></table>")]
+	[InlineData("<table><tbody><tr><td><p>a</p></td></tr></tbody></table>")]
+	[InlineData("<p><a href=\"x\">a<a href=\"y\">b</a></a></p>")]
+	[InlineData("<p><a href=\"x\"><b><a href=\"y\">b</a></b></a></p>")]
+	[InlineData("<p><b><p>x</p></b></p>")]
+	public void R9_rule_4_content_model_is_unsupported(string raw) => Assert.Equal("unsupported", Pre(raw));
+
+	// ---- PreCheck: size limits stay TooLarge ----
+
+	[Fact]
+	public void PreCheck_passes_at_100_levels_and_refuses_101()
 	{
+		Assert.Null(Pre(Nested(100)));
+		Assert.Null(Pre(Nested(100, "<span>", "</span>")));
 		Assert.Equal("total", Pre(Nested(101)));
-		Assert.Equal("total", Pre(Nested(51, "<ul><li>", "</li></ul>")));
 	}
 
 	[Fact]
@@ -134,85 +229,6 @@ public class RichTextTests
 		Assert.Null(Pre(new string('x', 10_000_000)));
 		Assert.Equal("total", Pre(new string('x', 10_000_001)));
 	}
-
-	[Fact]
-	public void PreCheck_void_elements_and_self_closed_br_do_not_nest() =>
-		Assert.Null(Pre(
-			"<p>" + Repeat("<br><br/><BR /><img src=x><img src=x/><wbr><input><meta><link><col><area><base><source><track><embed><param>", 100) +
-			"</p><hr><hr/>"));
-
-	[Fact]
-	public void PreCheck_comments_and_declarations_do_not_nest() =>
-		Assert.Null(Pre("<p>a" + Repeat("<!-- <div><div><div> --><!doctype html><!----><?x?></ x>", 200) + "</p>"));
-
-	[Fact]
-	public void PreCheck_passes_a_quill_document()
-	{
-		const string paragraph =
-			"<p>Score <strong>92</strong>, <em>up</em> from <u>88</u>, " +
-			"<a href=\"https://x.test/?a>b\" rel=\"noopener noreferrer\" target=\"_blank\">see</a>.<br></p><p><br></p>";
-		const string list = "<ol><li data-list=\"bullet\">a</li><li data-list=\"ordered\">b<br></li></ol>";
-		var row = "<tr>" + Repeat("<td data-row=\"row-1\">1</td>", 10) + "</tr>";
-		var table = "<table><tbody>" + Repeat(row, 60) + "</tbody></table>";
-		var image = "<p><img src=\"" + TestPngs.DataUrl + "\"></p>";
-
-		Assert.Null(Pre(Repeat(paragraph + list, 20) + table + Repeat(image, 6)));
-	}
-
-	[Fact]
-	public void PreCheck_closing_tags_match_case_insensitively() =>
-		Assert.Null(Pre("<P>" + Repeat("<STRONG>x</strong><Em>y</EM>", 500) + "</p>"));
-
-	[Theory]
-	[InlineData("<p onclick=x>Keep <script>x</script>it up</p>")]
-	[InlineData("<p><style>p{}</style>a</p>")]
-	[InlineData("<p><textarea></p><div></textarea>a</p>")]
-	[InlineData("<dl><dt>a</dt><dd>b</dd></dl>")]
-	[InlineData("<ul><li>a<ul><li>b</li></ul></li></ul>")]
-	[InlineData("<table><tr><td>a</td></tr></table>")]
-	[InlineData("<p>a</p><div><p>b</p></div>")]
-	[InlineData("<p><b>a</b><i>b</i></p><!-- c -->")]
-	public void PreCheck_passes_balanced_html(string raw) => Assert.Null(Pre(raw));
-
-	// R8: the parser must build exactly the tree the tags describe.
-	[Theory]
-	[InlineData("<p><b>x</p>")]
-	[InlineData("<p>a</p><p>b")]
-	[InlineData("<p>a</p><p>b</p")]
-	[InlineData("<p>a</b></p>")]
-	[InlineData("<p>a</p></p>")]
-	[InlineData("<p>a<br></br></p>")]
-	[InlineData("<p>a<style>x</p>")]
-	[InlineData("<p><script><!--x</script></p>")]
-	// Elements whose content the scan cannot read as plain markup.
-	[InlineData("<p>a<svg></svg></p>")]
-	[InlineData("<p>a<math></math></p>")]
-	[InlineData("<p>a</p><select><option>x</option></select>")]
-	[InlineData("<p>a</p><template>x</template>")]
-	[InlineData("<p>a</p><noscript>x</noscript>")]
-	// Start tags the parser answers by closing elements itself.
-	[InlineData("<p><div>x</div></p>")]
-	[InlineData("<p>a<hr></p>")]
-	[InlineData("<p>a<table></table></p>")]
-	[InlineData("<ul><li>a<li>b</li></li></ul>")]
-	[InlineData("<p>a</p><li>x</li>")]
-	[InlineData("<p>a</p><div><dt>x</dt></div>")]
-	[InlineData("<p><a href=x>a<a href=y>b</a></a></p>")]
-	[InlineData("<p><button>a<button>b</button></button></p>")]
-	public void R8_PreCheck_refuses_unbalanced_html(string raw) => Assert.Equal("total", Pre(raw));
-
-	// R8: a formatting tag closed by the parser is re-opened in every later paragraph (129 KB took 12 s, 11 MB out).
-	// 4,800 paragraphs stay under the tag cap, so only the balance rule refuses it.
-	[Fact]
-	public void R8_formatting_amplification_is_refused() =>
-		Assert.Equal("total", Fast(() => Pre("<p>x</p><p>" + Bold(97) + "</p>" + Repeat("<p>x</p>", 4_800))));
-
-	// The same amplification with every tag closed: the block or list item closes the formatting tags first.
-	[Theory]
-	[InlineData("<p>", "<div>x</div>", "</p>")]
-	[InlineData("<ul><li>", "<li>x</li>", "</li></ul>")]
-	public void R8_balanced_amplification_is_refused(string open, string repeated, string close) =>
-		Assert.Equal("total", Fast(() => Pre(open + Bold(97) + Repeat(repeated, 4_800) + Repeat("</b>", 97) + close)));
 
 	[Fact]
 	public void R8_PreCheck_caps_start_tags()
@@ -236,95 +252,158 @@ public class RichTextTests
 		Assert.Equal("total", Pre(Repeat("a\n", 5_000) + "a"));
 	}
 
-	// The guard (no balance) still cannot be fooled into counting fewer levels than the parser opens.
+	// Plain text is escaped into paragraphs, so its '<' characters are never markup.
+	[Fact]
+	public void PreCheck_does_not_scan_plain_text() =>
+		Assert.Null(Pre("if a" + Repeat(" <b <!-- <?", 500)));
+
+	// ---- PreCheck: the reviewers' inputs ----
+
+	// R9: "<!--" + 6,500 x "--!" made AngleSharp recurse until a stack overflow killed the process.
+	[Fact]
+	public void R9_comment_recursion_input_is_refused()
+	{
+		var raw = "<p>x</p><!--" + Repeat("--!", 6_500);
+
+		Assert.Equal("unsupported", Fast(() => Pre(raw)));
+		Assert.True(Fast(() => Guard(raw)));
+	}
+
+	// R9: one tag with about 1.2M distinct attributes (9.9 MB) took 216 s to sanitise.
+	[Fact]
+	public void R9_attribute_flood_is_refused()
+	{
+		var flood = new System.Text.StringBuilder("<p");
+		for (var k = 0; flood.Length < 9_900_000; k++) flood.Append(" a").Append(k);
+		var raw = flood.Append(">x</p>").ToString();
+
+		Assert.Equal("unsupported", Fast(() => Pre(raw)));
+		Assert.True(Fast(() => Guard(raw)));
+	}
+
+	// R9: text and formatting tags inside a table row are moved out by the parser and re-opened (54 KB, 4 s, 3.3 MB).
+	[Fact]
+	public void R9_table_amplification_is_refused() =>
+		Assert.Equal("unsupported", Fast(() => Pre(
+			"<p>x</p><table><tbody><tr>" + Bold(96) + Repeat("x<td>y</td>", 4_800) + Repeat("</b>", 96) +
+			"</tr></tbody></table>")));
+
+	// R8: formatting tags closed by the parser are re-opened in every later block.
+	[Theory]
+	[InlineData("<p>x</p><p>", "", "<p>x</p>", "</p>")]
+	[InlineData("<p>", "", "<div>x</div>", "</p>")]
+	[InlineData("<ul><li>", "", "<li>x</li>", "</li></ul>")]
+	public void R8_amplification_is_refused(string open, string middle, string repeated, string close) =>
+		Assert.Equal("unsupported", Fast(() => Pre(open + Bold(97) + middle + Repeat(repeated, 4_800) + Repeat("</b>", 97) + close)));
+
+	// ---- Timing: the reviewers' ~10 MB probes, each scan under 1 s ----
+
+	private static string Fill(string head, string unit, string tail, int length = 9_990_000) =>
+		head + Repeat(unit, (length - head.Length - tail.Length) / unit.Length) + tail;
+
+	private static readonly Dictionary<string, Func<string>> Probes = new()
+	{
+		["comments"] = () => Fill("<p>x</p>", "<!--a-->", ""),
+		["comments-bang"] = () => Fill("<p>x</p>", "<!--a--!>", ""),
+		["dashes"] = () => Fill("<p>x</p><!--", "-", ""),
+		["dash-bang"] = () => Fill("<p>x</p><!--", "--!", ""),
+		["unterminated-comments"] = () => Fill("<p>x</p>", "<!-", ""),
+		["textarea-near-end"] = () => Fill("<p>x</p><textarea>", "</textare", ""),
+		["textareas"] = () => Fill("<p>x</p>", "<textarea></textarea>", ""),
+		["scripts"] = () => Fill("<p>x</p>", "<script>a</script>", ""),
+		["script-late-comment"] = () => Fill("<p>x</p><script>", "a", "<!--</script>"),
+		["unterminated-quote"] = () => Fill("<p>x</p><p a=\"", "x", ""),
+		["empty-attributes"] = () => Fill("<p>x</p><p ", "a=\"\" ", ">x</p>"),
+		["long-name"] = () => Fill("<p>x</p><", "a", ">"),
+		["long-name-pair"] = () => { var n = new string('a', 4_000_000); return "<p>x</p><" + n + ">x</" + n + ">"; },
+		["less-than"] = () => Fill("<p>x</p>", "<", ""),
+		["less-than-slash"] = () => Fill("<p>x</p>", "</", ""),
+		["question"] = () => Fill("<p>x</p>", "<?", ""),
+		["unterminated-declarations"] = () => Fill("<p>x</p>", "<!", ""),
+		["unterminated-end-tags"] = () => Fill("<p>x</p>", "</a", ""),
+		["unterminated-tags"] = () => Fill("<p>x</p>", "<a ", ""),
+		["equals-quote"] = () => Fill("<p>x</p><p ", "= '", ""),
+		["repeated-attribute"] = () => Fill("<p", " a", ">x</p>"),
+		["repeated-href"] = () => "<p><a" + Repeat(" href=\"https://x\"", 500_000) + ">x</a></p>",
+		["entities"] = () => Fill("<p>", "&amp;", "</p>"),
+		["long-entity"] = () => Fill("<p>&", "a", "</p>"),
+		["numeric-entity"] = () => Fill("<p>&#", "0", "</p>"),
+		["whitespace"] = () => Fill("<p>", " \n", "x</p>"),
+		["nul"] = () => Fill("<p>", "\0", "</p>"),
+		["huge-image"] = () => "<p><img src=\"data:image/png;base64," + new string('A', 9_900_000) + "\"></p>",
+		["huge-href"] = () => "<p><a href=\"https://x.test/" + new string('a', 9_900_000) + "\">x</a></p>",
+		["long-text"] = () => "<p>" + Repeat("<b>" + new string('x', 5_990) + "</b>", 1_666) + "</p>",
+		["deep-paragraphs"] = () => Repeat(Nested(100), 9_990_000 / Nested(100).Length / 100),
+	};
+
+	public static TheoryData<string> ProbeNames() => new(Probes.Keys);
+
+	[Theory]
+	[MemberData(nameof(ProbeNames))]
+	public void R9_full_size_probes_scan_in_under_a_second(string probe)
+	{
+		var raw = Probes[probe]();
+
+		Fast(() => Pre(raw));
+		Fast(() => Guard(raw));
+	}
+
+	// ---- The sanitiser's guard (ExceedsStructure): no balance, depth counted high, never low ----
+
+	[Fact]
+	public void Guard_refuses_more_than_16_attributes_in_a_tag()
+	{
+		static string Tag(int attributes) =>
+			"<p" + string.Concat(Enumerable.Range(0, attributes).Select(k => $" a{k}")) + ">x</p>";
+
+		Assert.False(Guard(Tag(16)));
+		Assert.True(Guard(Tag(17)));
+	}
+
+	[Theory]
+	[InlineData("<!-->")]
+	[InlineData("<!-- a --!>")]
+	[InlineData("<!doctype html>")]
+	[InlineData("<?xml x?>")]
+	public void Guard_refuses_comments_and_declarations(string comment) =>
+		Assert.True(Guard("<p>x</p>" + comment));
+
+	// The parser cannot be made to open more levels than the guard counts.
 	[Theory]
 	[InlineData("<div/>")]
 	[InlineData("<div></x>")]
 	[InlineData("<div></>")]
+	[InlineData("<div></ x>")]
 	[InlineData("<div><b id=1></div>")]
-	// An end tag inside a comment or an attribute value is not markup; it must not close a level.
-	[InlineData("<div><!--</div>-->")]
-	[InlineData("<div><!-- -></div>-->")]
 	[InlineData("<div><img title=\"></div>\">")]
 	[InlineData("<div><img title = '></div>'>")]
-	// A script with "<!--" may end later than its first end tag; the scan stops trusting end tags.
-	[InlineData("<div><script><!--</script>")]
-	// Names: only ASCII folds and only HTML whitespace ends a name, so these end tags name other elements.
 	[InlineData("<div></div >")]
 	[InlineData("<div></dıv>")]
-	// A void name that is not ASCII is not void.
 	[InlineData("<lınk>")]
-	public void Nesting_cannot_be_hidden(string unit)
-	{
-		Assert.True(Guard(Nested(101, unit, "")));
-		Assert.Equal("total", Pre(Nested(101, unit, "")));
-	}
+	public void Guard_nesting_cannot_be_hidden(string unit) =>
+		Assert.True(Guard("<p>x</p>" + Repeat(unit, 101)));
 
 	// SVG and MathML nest void names and self-close with "/>"; after them every tag counts.
 	[Fact]
 	public void Guard_counts_every_tag_inside_svg() =>
 		Assert.True(Guard("<p>x</p><svg>" + Repeat("<source>", 100)));
 
-	// The tokenizer's own endings: a comment can end at "<!-->", so the tags after it are real.
+	// Raw text is text to the parser, up to its end tag or to the end of the input.
 	[Theory]
-	[InlineData("<!-->")]
-	[InlineData("<!--->")]
-	[InlineData("<!-- a --!>")]
-	[InlineData("<!doctype html>")]
-	[InlineData("<?xml x?>")]
-	[InlineData("</ x>")]
-	public void Guard_counts_tags_after_a_short_comment(string comment) =>
-		Assert.True(Guard("<p>x</p>" + comment + Repeat("<div>", 101)));
-
-	// Text the parser does not read as markup is not counted: a comment, raw text to its end tag or to the end.
-	[Theory]
-	[InlineData("<p>x</p><!--", "-->")]
 	[InlineData("<p>x</p><textarea>", "</textarea>")]
 	[InlineData("<p>x</p><textarea>", "")]
 	[InlineData("<p>x</p><style>", "</STYLE >")]
-	public void Guard_does_not_count_text(string before, string after) =>
+	public void Guard_does_not_count_raw_text(string before, string after) =>
 		Assert.False(Guard(before + Repeat("<div>", 200) + after));
 
 	[Fact]
-	public void PreCheck_quoted_greater_than_does_not_end_a_tag() =>
-		Assert.Null(Pre("<p>" + Repeat("<a href=\"https://x.test/?a>b\" title='c>d'>x</a>", 500) + "</p>"));
-
-	// Plain text is escaped into paragraphs, so its '<' characters never nest.
-	[Fact]
-	public void PreCheck_does_not_scan_plain_text() =>
-		Assert.Null(Pre("if a" + Repeat(" <b", 500)));
-
-	[Fact]
-	public void PreCheck_scan_is_linear() =>
-		Assert.Equal("total", Fast(() => Pre(Nested(100_000))));
-
-	// A full 10,000,000 characters are scanned when nothing is too deep: long text, and long image sources.
-	[Fact]
-	public void PreCheck_scans_a_full_size_document_quickly()
+	public void ExceedsStructure_counts_levels_tags_and_lines()
 	{
-		Assert.Null(Fast(() => Pre("<p>" + Repeat("<b>" + new string('x', 5_990) + "</b>", 1_666) + "</p>")));
-		Assert.Null(Fast(() => Pre(Repeat("<p><img src=\"data:image/png;base64," + new string('A', 1_600_000) + "\"></p>", 6))));
-	}
-
-	// R8 (a): each comment's end is found in one forward pass, whichever terminator the input uses.
-	[Theory]
-	[InlineData("<!--a-->")]
-	[InlineData("<!--a--!>")]
-	public void R8_comment_scan_is_linear(string comment)
-	{
-		var raw = "<p>x</p>" + Repeat(comment, 9_999_000 / comment.Length);
-
-		Assert.Null(Fast(() => Pre(raw)));
-		Assert.False(Fast(() => Guard(raw)));
-	}
-
-	[Fact]
-	public void ExceedsStructure_counts_levels_and_tags()
-	{
-		Assert.False(RichText.ExceedsStructure("<p><b>x</b></p>", 2, 10));
-		Assert.True(RichText.ExceedsStructure("<p><b><i>x</i></b></p>", 2, 10));
-		Assert.False(RichText.ExceedsStructure("<p>a</p><p>b</p><p>c</p>", 1, 3));
-		Assert.True(RichText.ExceedsStructure("<p>a</p><p>b</p><p>c</p>", 1, 2));
-		Assert.True(RichText.ExceedsStructure("a\nb\nc", 1, 2));
+		Assert.False(RichText.ExceedsStructure("<p><b>x</b></p>", 2, 10, 16));
+		Assert.True(RichText.ExceedsStructure("<p><b><i>x</i></b></p>", 2, 10, 16));
+		Assert.False(RichText.ExceedsStructure("<p>a</p><p>b</p><p>c</p>", 1, 3, 16));
+		Assert.True(RichText.ExceedsStructure("<p>a</p><p>b</p><p>c</p>", 1, 2, 16));
+		Assert.True(RichText.ExceedsStructure("a\nb\nc", 1, 2, 16));
+		Assert.False(RichText.ExceedsStructure("a <!-- b", 1, 2, 16));
 	}
 }

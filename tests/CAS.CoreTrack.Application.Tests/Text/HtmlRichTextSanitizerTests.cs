@@ -65,9 +65,50 @@ public sealed class HtmlRichTextSanitizerTests
 	public void Other_removed_elements_keep_their_text(string input) =>
 		Assert.Equal("<p>a</p>", Html(input));
 
+	// R9: comments never reach the parser (their parsing recurses per "--!" up to a stack overflow).
+	[Theory]
+	[InlineData("<p>a<!-- <img src=x onerror=alert(1)> --></p>")]
+	[InlineData("<p>a</p><!doctype html>")]
+	[InlineData("<p>a<?xml x?></p>")]
+	[InlineData("<p><script><!--x</script>a</p>")]
+	public void R9_comments_and_declarations_are_refused(string input) =>
+		Assert.Throws<ArgumentException>(() => Sanitizer.Sanitize(input));
+
+	// R9: "<!--" + 6,500 x "--!" (20 KB) made AngleSharp recurse once per "--!" until the process died.
 	[Fact]
-	public void Comments_are_removed() =>
-		Assert.Equal("<p>a</p>", Html("<p>a<!-- <img src=x onerror=alert(1)> --></p>"));
+	public void R9_comment_recursion_input_is_refused_without_parsing()
+	{
+		var input = "<p>x</p><!--" + string.Concat(Enumerable.Repeat("--!", 6_500));
+		var watch = Stopwatch.StartNew();
+
+		var error = Assert.Throws<ArgumentException>(() => Sanitizer.Sanitize(input));
+		Assert.Null(error.InnerException);
+		Assert.True(watch.Elapsed < TimeSpan.FromSeconds(1), $"Sanitize took {watch.Elapsed}.");
+	}
+
+	// R9: one tag with about 1.2M attributes (9.9 MB) took 216 s; the guard allows 16 per tag.
+	[Fact]
+	public void R9_attribute_flood_is_refused_without_parsing()
+	{
+		var flood = new System.Text.StringBuilder("<p");
+		for (var k = 0; flood.Length < 9_900_000; k++) flood.Append(" a").Append(k);
+		var input = flood.Append(">x</p>").ToString();
+		var watch = Stopwatch.StartNew();
+
+		var error = Assert.Throws<ArgumentException>(() => Sanitizer.Sanitize(input));
+		Assert.Null(error.InnerException);
+		Assert.True(watch.Elapsed < TimeSpan.FromSeconds(1), $"Sanitize took {watch.Elapsed}.");
+	}
+
+	[Fact]
+	public void R9_guard_allows_16_attributes_per_tag()
+	{
+		static string Tag(int attributes) =>
+			"<p" + string.Concat(Enumerable.Range(0, attributes).Select(k => $" a{k}")) + ">x</p>";
+
+		Assert.Equal("<p>x</p>", Html(Tag(HtmlRichTextSanitizer.MaxAttributes)));
+		Assert.Throws<ArgumentException>(() => Sanitizer.Sanitize(Tag(HtmlRichTextSanitizer.MaxAttributes + 1)));
+	}
 
 	[Fact]
 	public void Allowed_formatting_survives()
@@ -272,8 +313,9 @@ public sealed class HtmlRichTextSanitizerTests
 			Sanitizer.Sanitize(string.Concat(Enumerable.Repeat("a\n", HtmlRichTextSanitizer.MaxTags)) + "a"));
 	}
 
-	// R8: unbalanced input still reaches the library (balance is PreCheck's job), and whatever the parser throws on it
-	// comes back as an ArgumentException. This input made AngleSharp throw a NullReferenceException.
+	// R8: unbalanced input still reaches the library (balance is PreCheck's job), and a catchable exception the parser
+	// throws on it comes back as an ArgumentException. This fuzz input made AngleSharp throw a NullReferenceException;
+	// it holds "<!" and "<?", which the guard now refuses, and it still throws once they are taken out.
 	private const string ParserFailureInput =
 		"<p>x</p></form></i> <!-->--!><!--</><template>><!</em><!--></em>=<select></h1><dt></h1><b id=1><!</div></table" +
 		"></ul><p><p></u><dt><a href=x><b id=3><font></div><br></template><option><b id=3><font><dt><?<li></><nobr><br>" +
@@ -289,10 +331,20 @@ public sealed class HtmlRichTextSanitizerTests
 	[Fact]
 	public void R8_parser_failure_is_wrapped()
 	{
-		var error = Assert.Throws<ArgumentException>(() => Sanitizer.Sanitize(ParserFailureInput));
+		var withoutComments = ParserFailureInput.Replace("<!", "", StringComparison.Ordinal).Replace("<?", "", StringComparison.Ordinal);
+
+		var error = Assert.Throws<ArgumentException>(() => Sanitizer.Sanitize(withoutComments));
 
 		Assert.StartsWith("Rich text could not be processed.", error.Message);
 		Assert.IsType<NullReferenceException>(error.InnerException);
+	}
+
+	[Fact]
+	public void R9_parser_failure_input_is_refused_by_the_guard()
+	{
+		var error = Assert.Throws<ArgumentException>(() => Sanitizer.Sanitize(ParserFailureInput));
+
+		Assert.Null(error.InnerException);
 	}
 
 	[Fact]

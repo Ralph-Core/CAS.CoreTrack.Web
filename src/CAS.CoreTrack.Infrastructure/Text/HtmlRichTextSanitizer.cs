@@ -18,11 +18,19 @@ namespace CAS.CoreTrack.Infrastructure.Text;
 /// Configured once in the constructor and never changed, so one instance is safe to share (registered as a
 /// singleton). The event handlers are static and keep no state.
 /// <para>
-/// R7/R8: parsing costs time quadratic in nesting depth and linear in tags with a large constant, so
-/// <see cref="Sanitize"/> refuses (ArgumentException) input longer than <see cref="MaxInputLength"/>, nested deeper
-/// than <see cref="MaxNestingDepth"/> or holding more than <see cref="MaxTags"/> tags, before parsing it. Balance is
-/// not checked here. Any exception the parser or the library throws is wrapped in an ArgumentException too. This is
-/// a guard only: callers run <see cref="RichText.PreCheck"/> first and answer the user from it.
+/// R7–R9: callers run <see cref="RichText.PreCheck"/> first (the editor's grammar) and answer the user from it.
+/// <see cref="Sanitize"/> keeps only cheap absolutes as a guard and refuses with ArgumentException, before any parse:
+/// <list type="bullet">
+/// <item>input longer than <see cref="MaxInputLength"/>;</item>
+/// <item>HTML containing <c>&lt;!</c> or <c>&lt;?</c> (comment parsing recurses up to a stack overflow, which no
+/// catch can stop);</item>
+/// <item>more than <see cref="MaxAttributes"/> attributes in one tag (the library removes them one by one);</item>
+/// <item>more than <see cref="MaxTags"/> tags;</item>
+/// <item>nesting deeper than <see cref="MaxNestingDepth"/> (see <see cref="RichText.ExceedsStructure"/>).</item>
+/// </list>
+/// Balance and the content model are not checked here, so the sanitiser still cleans hostile markup that reaches
+/// it. A catchable exception from the parser or the library is rethrown as an ArgumentException; a stack overflow
+/// cannot be caught, which is why the guard refuses comments outright.
 /// </para>
 /// </remarks>
 public sealed class HtmlRichTextSanitizer : IRichTextSanitizer
@@ -35,6 +43,9 @@ public sealed class HtmlRichTextSanitizer : IRichTextSanitizer
 
 	/// <summary>The most start tags, void ones included (paragraphs, for plain text), parsed at all.</summary>
 	public const int MaxTags = 5_000;
+
+	/// <summary>The most attributes one tag may carry and still be parsed.</summary>
+	public const int MaxAttributes = 16;
 
 	private const string PngPrefix = "data:image/png;base64,";
 	private const string JpegPrefix = "data:image/jpeg;base64,";
@@ -74,12 +85,13 @@ public sealed class HtmlRichTextSanitizer : IRichTextSanitizer
 	{
 		if (string.IsNullOrEmpty(input)) return new RichTextContent(string.Empty, 0, 0, 0, []);
 
-		// R7/R8 guard, before any parse.
+		// R7–R9 guard, before any parse.
 		if (input.Length > MaxInputLength)
 			throw new ArgumentException($"Rich text longer than {MaxInputLength} characters is not sanitised.", nameof(input));
-		if (RichText.ExceedsStructure(input, MaxNestingDepth, MaxTags))
+		if (RichText.ExceedsStructure(input, MaxNestingDepth, MaxTags, MaxAttributes))
 			throw new ArgumentException(
-				$"Rich text nested deeper than {MaxNestingDepth} levels or holding more than {MaxTags} tags is not sanitised.",
+				"Rich text with comments or declarations, more than " +
+				$"{MaxAttributes} attributes in a tag, more than {MaxTags} tags or more than {MaxNestingDepth} levels is not sanitised.",
 				nameof(input));
 
 		try
@@ -90,6 +102,7 @@ public sealed class HtmlRichTextSanitizer : IRichTextSanitizer
 		catch (Exception e)
 		{
 			// R8: malformed input can make the parser itself fail (an AngleSharp NullReferenceException was found).
+			// A stack overflow is not catchable; the guard above refuses the comment input that caused one.
 			throw new ArgumentException("Rich text could not be processed.", nameof(input), e);
 		}
 	}

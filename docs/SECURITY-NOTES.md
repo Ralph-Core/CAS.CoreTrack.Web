@@ -213,27 +213,43 @@ access-control endpoints onto their own permission codes remains a possible late
   implements `IRichTextSanitizer`. A module that stores rich text calls it before it validates or stores
   the value; Scorecard Supervisor Comments is the first. Allow-list: elements
   `p br strong b em i u ol ul li a table thead tbody tr th td img`; attributes `a[href]` (`http`,
-  `https`, `mailto` only; `rel="noopener noreferrer"` and `target="_blank"` forced) and `img[src]` (only `data:image/png;base64,` and `data:image/jpeg;base64,`; any other source
-  removes the image). No `style`, `class`, `id`, `colspan`/`rowspan`, `data-*`, event handlers or
+  `https`, `mailto` only; `rel="noopener noreferrer"` and `target="_blank"` forced) and `img[src]` (only
+  `data:image/png;base64,` and `data:image/jpeg;base64,`; any other source removes the image). No `style`, `class`, `id`, `colspan`/`rowspan`, `data-*`, event handlers or
   comments. A removed element keeps its text, except `script style template iframe object embed svg math
   noscript`, which go with their content. A value that does not start with `<p`, `<ol`, `<ul`, `<table` or
   `<img` is plain text: escaped into paragraphs, then sanitised. Counts (visible text, tables, cells, images)
-  are read from the sanitised output, never the input. Parsing deep, large or amplifying HTML costs far
-  more than its length suggests, so the raw value is checked before anything parses it, in one linear,
-  forward-only scan. `RichText.PreCheck` (Application) refuses (as "too large"):
-  - more than 10,000,000 characters;
-  - HTML nested deeper than 100 levels;
-  - more than 5,000 start tags, void ones such as `<br>` included (for plain text, more than 5,000 lines);
-  - HTML that is not balanced. Every end tag must name the innermost open element and nothing may be left
-    open. No start tag may make the parser close elements itself: a block inside a `p`, an `li`, `dd` or
-    `dt` outside its list, or a nested `a`, `nobr` or `button`. Otherwise a few formatting tags get
-    re-opened thousands of times.
-  - `svg`, `math`, `select`, `template`, `frameset`, `plaintext` and `noscript`.
+  are read from the sanitised output, never the input.
 
-  Tags, quoted attribute values, comments and raw text end where the HTML tokenizer ends them. Names
-  fold ASCII only. The sanitiser checks length, depth and tag count again as a guard
-  (`RichText.ExceedsStructure`; it does not check balance). Its depth count may run high but never low.
-  It also wraps any exception the parser throws in an `ArgumentException`.
+  Parsing hostile HTML costs far more than its length suggests. Comment parsing recursed up to a stack
+  overflow, which kills the process; attribute floods and parser repairs took minutes. So no parser sees
+  a raw value until `RichText.PreCheck` (Application) passes it, in one forward-only pass (ruling R9).
+  HTML must fit the editor's grammar, or it is refused as "unsupported":
+  - no `<!` or `<?` anywhere;
+  - every `<` starts a lowercase tag: `p br strong b em i u ol ul li a table thead tbody tr th td img span`;
+  - end tags are exactly `</name>`;
+  - attribute names match `[a-z][a-z0-9-]*`; a value, when present, is double-quoted with no `"` or `<`
+    inside; at most 8 attributes per tag, with no duplicates;
+  - `/>` only on `br` and `img`;
+  - every end tag closes the innermost open element, and nothing is left open;
+  - content model: the top level holds `p ol ul table img` and whitespace; `p li td th` and the inline
+    elements hold text, inline elements, `br` and `img` (no `a` inside an `a`); `ol`/`ul` hold `li`;
+    `table` holds `tbody`/`thead`, which hold `tr`, which holds `td`/`th`.
+
+  It is refused as "too large" over 10,000,000 characters, 100 levels of nesting, or 5,000 start tags
+  (void ones such as `<br>` included; for plain text, 5,000 lines). Plain text is not scanned as markup:
+  it is escaped into paragraphs.
+
+  The sanitiser keeps a guard for callers that skip PreCheck (`RichText.ExceedsStructure`). The guard
+  refuses with an `ArgumentException`, before parsing:
+  - any `<!` or `<?`;
+  - more than 16 attributes in one tag;
+  - more than 5,000 tags;
+  - more than 100 levels.
+
+  The guard's depth count may run high but never low. It does not check balance or the content model,
+  so hostile markup that passes it is still cleaned. A catchable exception from the parser is rethrown
+  as an `ArgumentException`. A stack overflow cannot be caught, which is why comments are refused
+  outright.
 - ~~Signature images are checked by prefix and length, never decoded (audit L1, deferred)~~ —
   **resolved in Plan 02 (2026-11-24).** `SignatureImage.Validate` now requires the PNG data-URL prefix,
   at most 500,000 characters, valid base64, the PNG magic bytes and an IHDR header of at most
