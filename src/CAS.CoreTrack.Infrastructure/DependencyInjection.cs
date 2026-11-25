@@ -2,6 +2,7 @@ using CAS.CoreTrack.Application.Common.Access;
 using CAS.CoreTrack.Application.Common.Documents;
 using CAS.CoreTrack.Application.Common.Files;
 using CAS.CoreTrack.Application.Common.Interfaces;
+using CAS.CoreTrack.Application.Common.Text;
 using CAS.CoreTrack.Application.Features.Dashboard;
 using CAS.CoreTrack.Infrastructure.Documents;
 using CAS.CoreTrack.Infrastructure.Documents.Pdf;
@@ -14,6 +15,7 @@ using CAS.CoreTrack.Infrastructure.Persistence.Repositories;
 using CAS.CoreTrack.Infrastructure.Persistence.UnitOfWork;
 using CAS.CoreTrack.Infrastructure.Records;
 using CAS.CoreTrack.Infrastructure.Services;
+using CAS.CoreTrack.Infrastructure.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -94,6 +96,9 @@ public static class DependencyInjection
 		services.AddSingleton<IEmailLinks, ConfigurationEmailLinks>();
 		services.AddScoped<IPdfRenderer, QuestPdfRenderer>();
 		services.AddScoped<IEmailSender, SmtpEmailSender>();
+
+		// Rich text (Scorecard Supervisor Comments): HtmlSanitizer, configured once, so one shared instance.
+		services.AddSingleton<IRichTextSanitizer, HtmlRichTextSanitizer>();
 
 		return services;
 	}

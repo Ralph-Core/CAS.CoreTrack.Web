@@ -208,8 +208,17 @@ access-control endpoints onto their own permission codes remains a possible late
   parameters) and allows only `RecordFileReader`. The store and the reader are separate classes
   registered by interface only, so an `IFileStore` holder cannot cast it to `IFileReader`. A class
   that resolves `IFileReader` from `IServiceProvider` by hand is still only caught in review.
-- **Rich text is not sanitised on the server yet.** `RichTextField` is client-only; the first module
-  that stores rich text must add a shared server-side sanitiser.
+- ~~Rich text is not sanitised on the server yet~~ — **resolved (2026-11-25).**
+  `HtmlRichTextSanitizer` (Infrastructure, Ganss.Xss HtmlSanitizer 11.0.26, a singleton configured once)
+  implements `IRichTextSanitizer`. A module that stores rich text calls it before it validates or stores
+  the value; Scorecard Supervisor Comments is the first. Allow-list: elements
+  `p br strong b em i u ol ul li a table thead tbody tr th td img`; attributes `a[href]` (`http`,
+  `https`, `mailto` only; `rel="noopener noreferrer"` and `target="_blank"` forced) and `img[src]` (only `data:image/png;base64,` and `data:image/jpeg;base64,`; any other source
+  removes the image). No `style`, `class`, `id`, `colspan`/`rowspan`, `data-*`, event handlers or
+  comments. A removed element keeps its text, except `script style template iframe object embed svg math
+  noscript`, which go with their content. A value that does not start with `<p`, `<ol`, `<ul`, `<table` or
+  `<img` is plain text: escaped into paragraphs, then sanitised. Counts (visible text, tables, cells, images)
+  are read from the sanitised output, never the input.
 - ~~Signature images are checked by prefix and length, never decoded (audit L1, deferred)~~ —
   **resolved in Plan 02 (2026-11-24).** `SignatureImage.Validate` now requires the PNG data-URL prefix,
   at most 500,000 characters, valid base64, the PNG magic bytes and an IHDR header of at most
