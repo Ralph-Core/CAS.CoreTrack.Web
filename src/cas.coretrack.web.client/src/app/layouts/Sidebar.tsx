@@ -1,4 +1,5 @@
-import { NavLink, useMatch } from "react-router-dom";
+import { useState, type MouseEvent } from "react";
+import { NavLink, matchPath, useLocation, useMatch } from "react-router-dom";
 import {
   IconAdjustments,
   IconAlertTriangle,
@@ -53,7 +54,7 @@ const ICONS: Record<string, Icon> = { tags: IconTags, package: IconPackage, sett
  */
 const ICONS_BY_PATH: Record<string, Icon> = {
   "/": IconLayoutDashboard,
-  "/scorecards": IconClipboardCheck,
+  "#scorecard": IconClipboardCheck,
   "/performance-evaluations": IconStar,
   "/coaching": IconMessages,
   "/pips": IconTargetArrow,
@@ -80,6 +81,24 @@ const PILL =
  */
 function useIsActive(path: string): boolean {
   return useMatch({ path, end: path === "/" }) !== null;
+}
+
+/**
+ * The sibling to highlight: the deepest route matching the URL. Scorecard's pages nest
+ * (/scorecards, /scorecards/new), so a plain prefix match would light Dashboard on Data Entry too.
+ * A detail page (/scorecards/61) still lights Dashboard, the list it was opened from.
+ */
+function deepestMatch(menus: readonly UserSystemMenu[], pathname: string): string | undefined {
+  return menus
+    .map((m) => m.path)
+    .filter((path) => !path.startsWith("#") && matchPath({ path, end: path === "/" }, pathname) !== null)
+    .sort((a, b) => b.length - a.length)[0];
+}
+
+/** True when the URL is one of this row's pages or any page below it. */
+function containsRoute(menu: UserSystemMenu, pathname: string): boolean {
+  if (!menu.path.startsWith("#") && matchPath({ path: menu.path, end: menu.path === "/" }, pathname)) return true;
+  return menu.subMenus.some((child) => containsRoute(child, pathname));
 }
 
 /** Section rows (IsParent, path "#…") are headers, never links. */
@@ -124,9 +143,10 @@ function useCloseOnNavigate(): () => void {
  * Submenus recurse through this component, so a third level still renders
  * rather than silently flattening.
  */
-function SubMenuItem({ menu }: { menu: UserSystemMenu }) {
+function SubMenuItem({ menu, isActive }: { menu: UserSystemMenu; isActive: boolean }) {
   const SubIcon = ICONS[menu.icon ?? ""] ?? ICONS_BY_PATH[menu.path];
-  const isActive = useIsActive(menu.path);
+  const { pathname } = useLocation();
+  const activeChild = deepestMatch(menu.subMenus, pathname);
   const close = useCloseOnNavigate();
 
   return (
@@ -142,7 +162,7 @@ function SubMenuItem({ menu }: { menu: UserSystemMenu }) {
       {menu.subMenus.length > 0 && (
         <SidebarMenuSub>
           {menu.subMenus.map((submenu) => (
-            <SubMenuItem key={submenu.menuId} menu={submenu} />
+            <SubMenuItem key={submenu.menuId} menu={submenu} isActive={submenu.path === activeChild} />
           ))}
         </SidebarMenuSub>
       )}
@@ -150,11 +170,63 @@ function SubMenuItem({ menu }: { menu: UserSystemMenu }) {
   );
 }
 
+/**
+ * A module group with no page of its own ("#scorecard"): the whole row expands and collapses.
+ * It opens itself when the URL moves to one of its pages (e.g. from Home's My records link),
+ * and in the collapsed icon rail a click widens the sidebar so the pages can be picked.
+ */
+function MenuGroup({ menu, icon: GroupIcon }: { menu: UserSystemMenu; icon: Icon }) {
+  const { pathname } = useLocation();
+  const { state, setOpen: setSidebarOpen } = useSidebar();
+  const isActive = containsRoute(menu, pathname);
+  const activeChild = deepestMatch(menu.subMenus, pathname);
+  const [open, setOpen] = useState(isActive);
+  // Open on entering one of the group's pages; leaving it keeps whatever the user chose.
+  // Adjusted during render, not in an effect (react.dev: "you might not need an effect").
+  const [wasActive, setWasActive] = useState(isActive);
+  if (isActive !== wasActive) {
+    setWasActive(isActive);
+    if (isActive) setOpen(true);
+  }
+
+  const onClick = (event: MouseEvent) => {
+    if (state !== "collapsed") return;
+    event.preventDefault(); // stops the trigger toggling; open both instead
+    setSidebarOpen(true);
+    setOpen(true);
+  };
+
+  return (
+    <Collapsible asChild open={open} onOpenChange={setOpen} className="group/collapsible">
+      <SidebarMenuItem>
+        <CollapsibleTrigger asChild>
+          <SidebarMenuButton isActive={isActive} tooltip={menu.menuName} className={PILL} onClick={onClick}>
+            <GroupIcon />
+            <span>{menu.menuName}</span>
+            <IconChevronRight className="ml-auto transition-transform group-data-[state=open]/collapsible:rotate-90" />
+          </SidebarMenuButton>
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <SidebarMenuSub>
+            {menu.subMenus.map((submenu) => (
+              <SubMenuItem key={submenu.menuId} menu={submenu} isActive={submenu.path === activeChild} />
+            ))}
+          </SidebarMenuSub>
+        </CollapsibleContent>
+      </SidebarMenuItem>
+    </Collapsible>
+  );
+}
+
 function MenuItem({ menu }: { menu: UserSystemMenu }) {
   const MenuIcon = ICONS[menu.icon ?? ""] ?? ICONS_BY_PATH[menu.path] ?? IconLayoutDashboard;
   const isActive = useIsActive(menu.path);
+  const { pathname } = useLocation();
   const close = useCloseOnNavigate();
   const hasChildren = menu.subMenus.length > 0;
+
+  if (hasChildren && menu.path.startsWith("#")) return <MenuGroup menu={menu} icon={MenuIcon} />;
+  const activeChild = deepestMatch(menu.subMenus, pathname);
 
   // SidebarMenuButton renders the anchor itself via asChild, so NavLink goes
   // inside it. Wrapping it instead nests one anchor in another and leaves
@@ -185,7 +257,7 @@ function MenuItem({ menu }: { menu: UserSystemMenu }) {
         <CollapsibleContent>
           <SidebarMenuSub>
             {menu.subMenus.map((submenu) => (
-              <SubMenuItem key={submenu.menuId} menu={submenu} />
+              <SubMenuItem key={submenu.menuId} menu={submenu} isActive={submenu.path === activeChild} />
             ))}
           </SidebarMenuSub>
         </CollapsibleContent>

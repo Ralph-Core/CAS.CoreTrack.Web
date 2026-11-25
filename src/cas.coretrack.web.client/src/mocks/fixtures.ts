@@ -120,13 +120,15 @@ interface MockMenuRow {
   isSubParent: boolean;
 }
 
-/** The 27 rows of references/database/Sql/App_Menus_And_Grants.sql, in its order. */
+/** The 29 rows of references/database/Sql/App_Menus_And_Grants.sql, in its order. */
 const MENU_ROWS: MockMenuRow[] = [
   ["Overview", "#overview", null, null, true, false],
   ["Dashboard", "/", "#overview", null, false, false],
   ["Performance", "#performance", null, null, true, false],
-  ["Scorecard", "/scorecards", "#performance", null, false, false],
-  ["My Records", "/scorecards/my-records", "#performance", null, false, false],
+  ["Scorecard", "#scorecard", "#performance", null, false, true],
+  ["Data Entry", "/scorecards/new", "#scorecard", null, false, false],
+  ["Dashboard", "/scorecards", "#scorecard", null, false, false],
+  ["My Records", "/scorecards/my-records", "#scorecard", null, false, false],
   ["Performance Evaluation", "/performance-evaluations", "#performance", null, false, false],
   ["Coaching", "/coaching", "#performance", null, false, false],
   ["PIP", "/pips", "#performance", null, false, false],
@@ -163,11 +165,11 @@ const MENU_ROWS: MockMenuRow[] = [
 const MENU_GRANTS: Record<"ADMIN" | PreviewCode, ReadonlySet<string>> = {
   ADMIN: new Set(MENU_ROWS.map((row) => row.path)),
   AGENT: new Set([
-    "#overview", "/", "#performance", "/scorecards", "/scorecards/my-records", "/performance-evaluations", "/coaching", "/pips",
+    "#overview", "/", "#performance", "#scorecard", "/scorecards", "/scorecards/my-records", "/performance-evaluations", "/coaching", "/pips",
     "#compliance", "/violation-reports", "/policies", "#analytics-training", "/trainee-attendance",
     "/trainee-attendance/my-evrs",
   ]),
-  HR_PERSONNEL: new Set(["#performance", "/scorecards/my-records", "/performance-evaluations"]),
+  HR_PERSONNEL: new Set(["#performance", "#scorecard", "/scorecards/my-records", "/performance-evaluations"]),
 };
 
 export interface MockMenu extends MockMenuRow {
