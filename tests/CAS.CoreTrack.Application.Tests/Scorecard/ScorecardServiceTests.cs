@@ -100,7 +100,7 @@ public sealed class ScorecardServiceTests : IDisposable
 	}
 
 	[Fact]
-	public async Task BR_SCR_007_too_deep_markup_is_refused_quickly()
+	public async Task BR_SCR_007_too_deep_markup_is_refused_as_too_large()
 	{
 		var deep = "<p>" + string.Concat(Enumerable.Repeat("<span>", 101)) + "x" + string.Concat(Enumerable.Repeat("</span>", 101)) + "</p>";
 
@@ -118,7 +118,7 @@ public sealed class ScorecardServiceTests : IDisposable
 	}
 
 	[Fact]
-	public async Task Table_only_comment_is_accepted()
+	public async Task BR_SCR_007_table_only_comment_is_accepted()
 	{
 		var id = (await As(TlA, s => s.CreateAsync(NewScorecard(Agent10) with
 		{
@@ -134,6 +134,45 @@ public sealed class ScorecardServiceTests : IDisposable
 		var ex = await RefusedAsync("<p>" + string.Concat(Enumerable.Repeat(Img, 7)) + "</p>");
 
 		Assert.Equal([ScorecardMessages.SupervisorCommentsTooManyImages], ex.Errors["SupervisorComments"]);
+	}
+
+	[Fact]
+	public async Task BR_SCR_007_update_with_seven_images_is_refused_and_unchanged()
+	{
+		var id = await CreateAsync(TlA, Agent10);
+		var before = Stored(id);
+
+		var ex = await Assert.ThrowsAsync<ValidationException>(() =>
+			As(TlA, s => s.UpdateAsync(id, Edit("<p>" + string.Concat(Enumerable.Repeat(Img, 7)) + "</p>"))));
+
+		Assert.Equal([ScorecardMessages.SupervisorCommentsTooManyImages], ex.Errors["SupervisorComments"]);
+		Assert.Equal("<p>Keep it up.</p>", before);
+		Assert.Equal(before, Stored(id));
+	}
+
+	public static TheoryData<string> EscapingFloods() => Text.RichTextTests.EscapingFloodNames();
+
+	// R19: the escaping floods (the review measured 770 MB to 1.1 GB allocated for three of them) are refused before
+	// the sanitiser runs.
+	[Theory]
+	[MemberData(nameof(EscapingFloods))]
+	public async Task BR_SCR_007_escaping_flood_is_refused_before_sanitising(string flood)
+	{
+		var ex = await RefusedAsync(Text.RichTextTests.EscapingFlood(flood));
+
+		Assert.Equal([ScorecardMessages.SupervisorCommentsTooLarge], ex.Errors["SupervisorComments"]);
+		Assert.Equal(0, _db.Sanitizer.Calls);
+	}
+
+	// R19 / review Minor 1: an empty line is two tags ("<p><br></p>"), so 3,000 of them (over 6,000 tags) are over the
+	// 5,000-tag cap.
+	[Fact]
+	public async Task BR_SCR_007_empty_line_flood_is_refused_as_too_large()
+	{
+		var ex = await RefusedAsync("a\n" + new string('\n', 3_000));
+
+		Assert.Equal([ScorecardMessages.SupervisorCommentsTooLarge], ex.Errors["SupervisorComments"]);
+		Assert.Equal(0, _db.Sanitizer.Calls);
 	}
 
 	[Fact]

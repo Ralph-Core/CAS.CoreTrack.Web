@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Text;
 using System.Text.RegularExpressions;
 using CAS.CoreTrack.Application.Common.Images;
@@ -117,15 +118,28 @@ public static partial class RichText
 	/// </list>
 	/// </item>
 	/// </list>
-	/// Returns null otherwise. Plain text is not scanned as markup: it is escaped into paragraphs.
+	/// Returns null otherwise. Plain text is not scanned as markup: it is escaped into paragraphs, and each empty line
+	/// (<c>&lt;p&gt;&lt;br&gt;&lt;/p&gt;</c>) counts as two tags.
+	/// <para>
+	/// R19: the same pass also bounds the size of what escaping and serialising will make of the value, and answers
+	/// <see cref="RichTextMessages.TooLarge"/> when that bound is over <see cref="RichTextLimits.MaxTotalLength"/>, so a
+	/// comment that would only be refused after growing (10,000,000 U+00A0 became 60,000,000 characters and allocated
+	/// about 1 GB) is never escaped or parsed. The bound is the raw length plus:
+	/// <list type="bullet">
+	/// <item>plain text: 4 per '&amp;', 3 per '&lt;' or '&gt;', 5 per '"' or '\'' (<see cref="PlainTextToHtml"/>),
+	/// 5 per U+00A0 (serialised as <c>&amp;nbsp;</c>), 7 per line (<c>&lt;p&gt;&lt;/p&gt;</c>) and 11 in all for an
+	/// empty line (<c>&lt;p&gt;&lt;br&gt;&lt;/p&gt;</c>);</item>
+	/// <item>HTML: 4 per '&amp;' (an entity never grows by more), 3 per '&gt;' (tag ends included) and 5 per U+00A0.</item>
+	/// </list>
+	/// </para>
 	/// </summary>
 	public static string? PreCheck(string? raw, RichTextLimits limits, RichTextMessages messages)
 	{
 		if (string.IsNullOrEmpty(raw)) return null;
 		if (raw.Length > limits.MaxTotalLength) return messages.TooLarge;
-		if (!IsHtml(raw)) return Lines(raw) > limits.MaxTags ? messages.TooLarge : null;
+		if (!IsHtml(raw)) return PlainTextFits(raw, limits.MaxTotalLength, limits.MaxTags) ? null : messages.TooLarge;
 
-		return CheckGrammar(raw, limits.MaxNestingDepth, limits.MaxTags) switch
+		return CheckGrammar(raw, limits.MaxNestingDepth, limits.MaxTags, limits.MaxTotalLength) switch
 		{
 			Verdict.TooLarge => messages.TooLarge,
 			Verdict.Unsupported => messages.Unsupported,
@@ -133,17 +147,96 @@ public static partial class RichText
 		};
 	}
 
-	private static Verdict CheckGrammar(string raw, int maxDepth, int maxTags)
+	// R19: the characters that grow when plain text is escaped and serialised, and the line breaks.
+	private static readonly SearchValues<char> PlainTextGrowth = SearchValues.Create("\r\n&<>\"'\u00A0");
+
+	// R19: the characters of HTML that grow when the parsed document is serialised again.
+	private static readonly SearchValues<char> HtmlGrowth = SearchValues.Create("&>\u00A0");
+
+	// R19, one forward pass over plain text: false as soon as the bound on its escaped, serialised size passes maxSize
+	// or its tags (a paragraph per line, and a br in each empty one) pass maxTags. Lines split as in PlainTextToHtml
+	// ("\r\n" is one break).
+	private static bool PlainTextFits(string text, int maxSize, int maxTags)
+	{
+		long size = text.Length;
+		var tags = 0;
+		var lineHasText = false;
+		var span = text.AsSpan();
+		var k = 0;
+		while (size <= maxSize && tags <= maxTags)
+		{
+			var next = span[k..].IndexOfAny(PlainTextGrowth);
+			if (next < 0)
+			{
+				lineHasText |= k < span.Length;
+				EndLine();
+				break;
+			}
+
+			lineHasText |= next > 0;
+			k += next;
+			switch (span[k])
+			{
+				case '\r' or '\n':
+					EndLine();
+					if (span[k] == '\r' && k + 1 < span.Length && span[k + 1] == '\n') k++;
+					break;
+				case '&':
+					size += 4;
+					lineHasText = true;
+					break;
+				case '<' or '>':
+					size += 3;
+					lineHasText = true;
+					break;
+				default: // '"', '\'' and U+00A0
+					size += 5;
+					lineHasText = true;
+					break;
+			}
+
+			k++;
+		}
+
+		return size <= maxSize && tags <= maxTags;
+
+		void EndLine()
+		{
+			size += lineHasText ? 7 : 11;
+			tags += lineHasText ? 1 : 2;
+			lineHasText = false;
+		}
+	}
+
+	// R19: how much the HTML characters from..to grow when serialised; stops once the growth passes budget.
+	private static long HtmlGrowthOf(string raw, int from, int to, long budget)
+	{
+		long growth = 0;
+		var span = raw.AsSpan(from, to - from);
+		for (var k = span.IndexOfAny(HtmlGrowth); k >= 0 && growth <= budget; k = span.IndexOfAny(HtmlGrowth))
+		{
+			growth += span[k] switch { '&' => 4, '>' => 3, _ => 5 };
+			span = span[(k + 1)..];
+		}
+
+		return growth;
+	}
+
+	private static Verdict CheckGrammar(string raw, int maxDepth, int maxTags, int maxTotalLength)
 	{
 		var open = new Stack<string>();
 		var openLinks = 0;
 		var tags = 0;
+		// R19: raw.Length plus the growth of everything read so far (each character is counted once, as i moves on).
+		long size = raw.Length;
 		var i = 0;
 		while (true)
 		{
 			var lt = raw.IndexOf('<', i);
 			var textEnd = lt < 0 ? raw.Length : lt;
 			if (!HoldsText(open.Count > 0 ? open.Peek() : null) && !IsBlank(raw, i, textEnd)) return Verdict.Unsupported;
+			size += HtmlGrowthOf(raw, i, textEnd, maxTotalLength - size);
+			if (size > maxTotalLength) return Verdict.TooLarge;
 			if (lt < 0) break;
 
 			if (lt + 1 < raw.Length && raw[lt + 1] == '/')
@@ -153,6 +246,8 @@ public static partial class RichText
 				if (open.Count == 0 || !raw.AsSpan(lt + 2, endName - lt - 2).SequenceEqual(open.Peek())) return Verdict.Unsupported;
 				if (open.Pop() == "a") openLinks--;
 				i = endName + 1;
+				size += 3; // its '>'
+				if (size > maxTotalLength) return Verdict.TooLarge;
 				continue;
 			}
 
@@ -166,6 +261,8 @@ public static partial class RichText
 
 			var tagEnd = GrammarTagEnd(raw, nameEnd, name);
 			if (tagEnd < 0) return Verdict.Unsupported;
+			size += HtmlGrowthOf(raw, lt, tagEnd, maxTotalLength - size); // its '>' and anything in its attribute values
+			if (size > maxTotalLength) return Verdict.TooLarge;
 			i = tagEnd;
 			if (name is "br" or "img") continue;
 

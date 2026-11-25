@@ -157,7 +157,7 @@ public sealed class ScorecardDb : IDisposable
 		services.AddScoped(_ => Substitute.For<IUserAccessRepository>());
 		services.AddScoped<IUnitOfWork, UnitOfWork>();
 		services.AddScoped<IRecordScope, RecordScope>();
-		services.AddSingleton<IRichTextSanitizer, HtmlRichTextSanitizer>();
+		services.AddSingleton<IRichTextSanitizer>(Sanitizer);
 		services.AddSingleton<IPdfRenderer>(Pdf);
 		services.AddSingleton<IEmailSender>(Email);
 		services.AddSingleton<IEmailTemplate, HtmlEmailTemplate>();
@@ -171,6 +171,7 @@ public sealed class ScorecardDb : IDisposable
 	public RecordingEmailSender Email { get; } = new();
 	public RecordingQueryExecutor Executor { get; } = new();
 	public FakeEmailLinks Links { get; } = new();
+	public CountingSanitizer Sanitizer { get; } = new();
 
 	private readonly BeforeSaveHook _beforeSave = new();
 
@@ -255,6 +256,21 @@ public sealed class FakePdfRenderer : IPdfRenderer
 		if (Fail is not null) throw Fail;
 		Rendered.Add((templateName, model));
 		return Task.FromResult(Bytes);
+	}
+}
+
+/// <summary>The real <see cref="HtmlRichTextSanitizer"/>, counting its calls (R19: a refused comment is never sanitised).</summary>
+public sealed class CountingSanitizer : IRichTextSanitizer
+{
+	private readonly HtmlRichTextSanitizer _inner = new();
+	private int _calls;
+
+	public int Calls => Volatile.Read(ref _calls);
+
+	public RichTextContent Sanitize(string? input)
+	{
+		Interlocked.Increment(ref _calls);
+		return _inner.Sanitize(input);
 	}
 }
 

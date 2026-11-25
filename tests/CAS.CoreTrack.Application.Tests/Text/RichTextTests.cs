@@ -267,11 +267,85 @@ public class RichTextTests
 		Assert.Equal("total", Pre(Nested(101)));
 	}
 
+	// R19: plain text is bounded by its escaped size, so the raw cap leaves room for its "<p></p>" (7).
 	[Fact]
 	public void PreCheck_refuses_over_the_length_cap()
 	{
-		Assert.Null(Pre(new string('x', 10_000_000)));
+		Assert.Null(Pre(new string('x', 10_000_000 - 7)));
+		Assert.Equal("total", Pre(new string('x', 10_000_000 - 6)));
 		Assert.Equal("total", Pre(new string('x', 10_000_001)));
+		Assert.Equal("total", Pre("<p>" + new string('x', 10_000_000) + "</p>"));
+	}
+
+	// ---- PreCheck: R19, the escaped size is bounded before anything escapes or serialises ----
+
+	// Plain text: each character's bound in PlainTextToHtml + serialisation, and "<p></p>" (7) for the one line.
+	[Theory]
+	[InlineData('x', 1)]
+	[InlineData('&', 5)]
+	[InlineData('<', 4)]
+	[InlineData('>', 4)]
+	[InlineData('"', 6)]
+	[InlineData('\'', 6)]
+	[InlineData('\u00A0', 6)]
+	public void R19_PreCheck_bounds_the_escaped_size_of_plain_text(char c, int size)
+	{
+		var fits = (10_000_000 - 7) / size;
+
+		Assert.Null(Pre(new string(c, fits)));
+		Assert.Equal("total", Pre(new string(c, fits + 1)));
+	}
+
+	// HTML: each unit's bound in the serialised output, and the paragraph's tags (7 characters, two '>' at +3 each).
+	[Theory]
+	[InlineData("x", 1)]
+	[InlineData("&amp;", 9)]
+	[InlineData("&nbsp;", 10)]
+	[InlineData(">", 4)]
+	[InlineData("\u00A0", 6)]
+	public void R19_PreCheck_bounds_the_escaped_size_of_html(string unit, int size)
+	{
+		var fits = (10_000_000 - 13) / size;
+
+		Assert.Null(Pre("<p>" + Repeat(unit, fits) + "</p>"));
+		Assert.Equal("total", Pre("<p>" + Repeat(unit, fits + 1) + "</p>"));
+	}
+
+	// The final review's three inputs (stored up to ~60 MB, 770 MB to 1.1 GB allocated, refused only by Check), and
+	// two more: an ampersand flood and the per-line "<p></p>" (5,000 lines of near 10 MB).
+	private static readonly Dictionary<string, Func<string>> EscapingFloods = new()
+	{
+		["html-nbsp"] = () => "<p>a" + new string('\u00A0', 9_999_000) + "</p>",
+		["plain-nbsp"] = () => "a" + new string('\u00A0', 9_999_000),
+		["plain-less-than-space"] = () => "a" + Repeat("< ", 4_999_000),
+		["plain-ampersands"] = () => new string('&', 9_999_000),
+		["plain-lines"] = () => Repeat("a\n", 4_999) + new string('x', 9_980_000),
+	};
+
+	public static TheoryData<string> EscapingFloodNames() => new(EscapingFloods.Keys);
+
+	/// <summary>Builds one of the review's escaping floods (also used by the service tests).</summary>
+	public static string EscapingFlood(string name) => EscapingFloods[name]();
+
+	[Theory]
+	[MemberData(nameof(EscapingFloodNames))]
+	public void R19_escaping_floods_are_refused_by_PreCheck(string flood)
+	{
+		var raw = EscapingFlood(flood);
+
+		Assert.Equal("total", Fast(() => Pre(raw)));
+	}
+
+	// R19 / review Minor 1: an empty line is "<p><br></p>", two tags. "a\n" + 3,000 x "\n" stored 6,001 tags.
+	[Fact]
+	public void R19_empty_lines_count_two_tags()
+	{
+		Assert.Equal("total", Pre("a\n" + new string('\n', 3_000)));
+
+		// "a" and n empty lines: 1 + 2n tags.
+		Assert.Null(Pre("a" + new string('\n', 2_499)));
+		Assert.Equal("total", Pre("a" + new string('\n', 2_500)));
+		Assert.Null(Pre(Repeat("a\r\n", 4_999) + "a"));
 	}
 
 	[Fact]
