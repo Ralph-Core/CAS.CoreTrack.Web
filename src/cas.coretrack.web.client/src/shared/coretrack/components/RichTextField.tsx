@@ -14,6 +14,8 @@ export interface RichTextFieldProps {
   onBlur?: () => void;
   description?: ReactNode;
   placeholder?: string;
+  /** Shows the required asterisk after the label and sets aria-required. Default false. */
+  required?: boolean;
   /** Locked or view-only record: shows the text, no toolbar. */
   readOnly?: boolean;
   /** Inline error, e.g. from yup or applyServerErrors. */
@@ -40,8 +42,8 @@ const NO_FEATURES: RichTextFeatures = {};
  * table") and images (paste, drop, "Insert image"; shrunk in the browser, refused over `limits` with a
  * message under the editor).
  *
- * HTML is sanitised on the server on save (module plans add the server sanitiser); never
- * render this HTML with dangerouslySetInnerHTML without the server-sanitised copy.
+ * HTML is sanitised on the server on save (module plans add the server sanitiser). Show a saved value
+ * with `RichTextView`, which sanitises it again; never set it with dangerouslySetInnerHTML directly.
  *
  * Controlled, so use it with react-hook-form's `Controller`:
  *
@@ -61,7 +63,7 @@ const NO_FEATURES: RichTextFeatures = {};
  * />
  */
 export function RichTextField({
-  label, value, onChange, onBlur, description, placeholder, readOnly = false, error,
+  label, value, onChange, onBlur, description, placeholder, required = false, readOnly = false, error,
   minHeight = "8rem", className, features = NO_FEATURES, limits, imageMessages,
 }: RichTextFieldProps) {
   const baseId = useId();
@@ -75,7 +77,10 @@ export function RichTextField({
 
   return (
     <div className={cn("min-w-0 space-y-1.5", className)}>
-      <p id={labelId} className="text-sm font-medium">{label}</p>
+      <p id={labelId} className="text-sm font-medium">
+        {label}
+        {required ? <span aria-hidden className="ml-2 text-destructive">*</span> : null}
+      </p>
       {description ? <div id={descriptionId} className="text-sm text-muted-foreground">{description}</div> : null}
       <div
         className="ct-rich-text"
@@ -89,6 +94,7 @@ export function RichTextField({
             onChange={onChange}
             onBlur={onBlur}
             placeholder={placeholder}
+            required={required}
             readOnly={readOnly}
             labelId={labelId}
             describedBy={describedBy}

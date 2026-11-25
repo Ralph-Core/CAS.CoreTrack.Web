@@ -1,4 +1,6 @@
 import * as yup from "yup";
+import { analyzeRichText, isEmptyRichText, isRichHtml, plainTextToHtml } from "@shared/coretrack/lib/richText";
+import { SUPERVISOR_COMMENT_IMAGE_MESSAGES, SUPERVISOR_COMMENT_LIMITS } from "@features/scorecards/lib/commentLimits";
 
 /**
  * Mirror `ScorecardValidators.cs` (the old form's messages, `ScorecardMessages`). The server
@@ -12,6 +14,9 @@ export const SCORECARD_MESSAGES = {
   evaluationDateRequired: "Evaluation date is required.",
   periodRequired: "Evaluation period is required.",
   supervisorCommentsRequired: "Supervisor comments are required.",
+  supervisorCommentsTooLong: "Supervisor comments must be 4,000 characters or fewer.",
+  supervisorCommentsTooManyTables: "Supervisor comments can hold at most 10 tables and 600 cells.",
+  supervisorCommentsTooLarge: "Supervisor comments are too large. Remove some images or tables.",
   supervisorSignatureRequired: "Supervisor signature is required.",
   agentCommentsRequired: "Agent comments/commitments are required.",
   employeeSignatureRequired: "Employee signature is required.",
@@ -21,6 +26,31 @@ export const SCORECARD_MESSAGES = {
 export function isValidPeriod(start: string | null | undefined, end: string | null | undefined): boolean {
   const iso = /^\d{4}-\d{2}-\d{2}$/;
   return !!start && !!end && iso.test(start) && iso.test(end) && start <= end;
+}
+
+/**
+ * The first Supervisor Comments problem in the server's order (`RichText.Check`): required, visible text,
+ * image count, tables and cells, total length; null when there is none. Plain text is measured as the
+ * paragraphs the server turns it into. Each image's type and size is the editor's check (it refuses them on
+ * insert), so images are not decoded here; "formatting that cannot be saved" comes only from the server's 400.
+ *
+ * @example
+ * supervisorCommentProblem("")                  // → "Supervisor comments are required."
+ * supervisorCommentProblem("<p>Keep it up</p>") // → null
+ */
+export function supervisorCommentProblem(value: string | null | undefined): string | null {
+  const limits = SUPERVISOR_COMMENT_LIMITS;
+  const html = value && isRichHtml(value) ? value : plainTextToHtml(value ?? "");
+  // BR-SCR-007: a comment that is only a table or only a screenshot is filled.
+  if (isEmptyRichText(html)) return SCORECARD_MESSAGES.supervisorCommentsRequired;
+  const measured = analyzeRichText(html);
+  if (measured.textLength > limits.maxTextLength) return SCORECARD_MESSAGES.supervisorCommentsTooLong;
+  if (measured.images > limits.maxImages) return SUPERVISOR_COMMENT_IMAGE_MESSAGES.tooManyImages;
+  if (measured.tables > limits.maxTables || measured.cells > limits.maxCells) {
+    return SCORECARD_MESSAGES.supervisorCommentsTooManyTables;
+  }
+  if (measured.totalLength > limits.maxTotalLength) return SCORECARD_MESSAGES.supervisorCommentsTooLarge;
+  return null;
 }
 
 /** BR-SCR-001: department, employee, evaluation date, period, supervisor comments and signature. */
@@ -37,8 +67,11 @@ export const scorecardEntrySchema = yup.object({
     .test("period", SCORECARD_MESSAGES.periodRequired, (start, ctx) =>
       isValidPeriod(start, (ctx.parent as { periodEndDate?: string }).periodEndDate)),
   periodEndDate: yup.string().defined(),
-  // formSchema.js:59 trims first: comments of spaces are missing.
-  supervisorComments: yup.string().defined().trim().required(SCORECARD_MESSAGES.supervisorCommentsRequired),
+  // BR-SCR-007: the editor's HTML. An empty editor, or only spaces, is missing (formSchema.js:59).
+  supervisorComments: yup.string().defined().test("supervisor-comments", (value, ctx) => {
+    const problem = supervisorCommentProblem(value);
+    return problem === null || ctx.createError({ message: problem });
+  }),
   supervisorSignature: yup.string().defined().required(SCORECARD_MESSAGES.supervisorSignatureRequired),
 });
 

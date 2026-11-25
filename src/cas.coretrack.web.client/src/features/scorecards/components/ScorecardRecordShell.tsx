@@ -55,7 +55,7 @@ export function ScorecardRecordShell({
         <SummaryReportSection report={record.summaryReport} includeSfr3={includeSfr3} />
       </Panel>
       <Panel title="Comments">
-        <CommentBlock label="Supervisor Comments" text={record.supervisorComments} />
+        <CommentBlock label="Supervisor Comments" text={record.supervisorComments} rich />
         {showAgentComments ? <CommentBlock label="Agent Comments/Commitments" text={record.agentComments} /> : null}
       </Panel>
       {children}

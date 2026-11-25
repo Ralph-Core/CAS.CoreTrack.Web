@@ -1,14 +1,15 @@
-import { useId } from "react";
 import { Controller } from "react-hook-form";
 import { Link } from "react-router-dom";
 import { useAuth } from "@app/providers/AuthProvider";
 import { ROUTES } from "@app/routes/routes.config";
 import { Button } from "@shared/components/ui/button";
-import { Label } from "@shared/components/ui/label";
-import { Textarea } from "@shared/components/ui/textarea";
 import { PageHeader } from "@shared/components/common/PageHeader";
 import { FormSection } from "@shared/coretrack/components/FormSection";
+import { RichTextField } from "@shared/coretrack/components/RichTextField";
 import { EmployeeInformationSection } from "@features/scorecards/components/EmployeeInformationSection";
+import {
+  SUPERVISOR_COMMENT_FEATURES, SUPERVISOR_COMMENT_IMAGE_MESSAGES, SUPERVISOR_COMMENT_LIMITS,
+} from "@features/scorecards/lib/commentLimits";
 import { SignatureField } from "@features/scorecards/components/SignatureField";
 import { SummaryReportPreview } from "@features/scorecards/components/SummaryReportPreview";
 import { useScorecardEntryForm } from "@features/scorecards/hooks/useScorecardEntryForm";
@@ -22,8 +23,6 @@ export default function ScorecardEntryPage() {
   const entry = useScorecardEntryForm();
   const { user } = useAuth();
   const { form } = entry;
-  const { errors } = form.formState;
-  const commentsId = useId();
 
   return (
     <div className="min-w-0 space-y-2">
@@ -33,14 +32,19 @@ export default function ScorecardEntryPage() {
         <SummaryReportPreview entry={entry} />
 
         <FormSection title="Supervisor Comments" description="Your comments on the employee's attendance and performance for the period.">
-          <div className="space-y-1.5">
-            <Label htmlFor={commentsId}>Supervisor Comments<span aria-hidden className="text-destructive">*</span></Label>
-            <Textarea
-              id={commentsId} rows={4} placeholder="Enter supervisor comments..." aria-required
-              aria-invalid={errors.supervisorComments ? true : undefined} {...form.register("supervisorComments")}
-            />
-            {errors.supervisorComments ? <p role="alert" className="text-sm text-destructive">{errors.supervisorComments.message}</p> : null}
-          </div>
+          {/* BR-SCR-007: tables and images; the server sanitises and checks the limits again. */}
+          <Controller
+            control={form.control}
+            name="supervisorComments"
+            render={({ field, fieldState }) => (
+              <RichTextField
+                label="Supervisor Comments" required placeholder="Enter supervisor comments..." minHeight="12rem"
+                value={field.value} onChange={field.onChange} onBlur={field.onBlur} error={fieldState.error?.message}
+                features={SUPERVISOR_COMMENT_FEATURES} limits={SUPERVISOR_COMMENT_LIMITS}
+                imageMessages={SUPERVISOR_COMMENT_IMAGE_MESSAGES}
+              />
+            )}
+          />
         </FormSection>
 
         <FormSection title="Supervisor Signature" description="Sign to submit. The scorecard then waits for the employee's acknowledgement.">

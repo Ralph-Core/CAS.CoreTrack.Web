@@ -4,7 +4,7 @@ import type {
   AcknowledgeScorecardRequest, CreateScorecardRequest, ScorecardDashboardSummaryDto, ScorecardDashboardSummaryRequest,
   ScorecardDetailDto, ScorecardListItemDto, ScorecardSummaryReportDto, ScorecardTableRequest,
 } from "@features/scorecards/types";
-import { isValidPeriod, SCORECARD_MESSAGES } from "@features/scorecards/schema";
+import { isValidPeriod, SCORECARD_MESSAGES, supervisorCommentProblem } from "@features/scorecards/schema";
 import { signatureProblem } from "@shared/coretrack/lib/signatureImage";
 import { mockUser } from "./fixtures";
 
@@ -54,6 +54,24 @@ function report(employeeId: number, start: string): ScorecardSummaryReportDto {
   };
 }
 
+/**
+ * BR-SCR-007 comments for the record pages: a rich one with a table and a screenshot (29, which its own
+ * employee can acknowledge), legacy multi-line plain text (31) and a hostile row (28) that only a database
+ * edit could produce; RichTextView must show it without the image or the javascript: link.
+ */
+const TINY_PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAQCAIAAADfzGvmAAAAKklEQVR42mNYLG9KEpImEdwkETCMOmjUQaMOGnXQqINGHTTqoFEH0ddBAM6X0y5MCo2lAAAAAElFTkSuQmCC";
+const COMMENTS: Record<number, string> = {
+  29: "<p>Good month overall. <strong>Attendance</strong> still needs work:</p>"
+    + "<ul><li>Two late arrivals in week 2</li><li>One absence on the 3rd</li></ul>"
+    + "<table><thead><tr><th>Week</th><th>Shift date</th><th>Clock in</th><th>Clock out</th><th>Late</th><th>Absent</th><th>PPH</th><th>Remarks</th></tr></thead>"
+    + "<tbody><tr><td>1</td><td>2026-10-03</td><td>—</td><td>—</td><td>0</td><td>1</td><td>0.00</td><td>Absent, no call</td></tr>"
+    + "<tr><td>2</td><td>2026-10-10</td><td>08:12</td><td>17:00</td><td>1</td><td>0</td><td>1.42</td><td>Traffic</td></tr>"
+    + "<tr><td>3</td><td>2026-10-17</td><td>07:55</td><td>17:02</td><td>0</td><td>0</td><td>1.51</td><td>On time</td></tr></tbody></table>"
+    + "<p>Dashboard snapshot:</p><p><img src=\"" + TINY_PNG + "\"></p><p>See the <a href=\"https://example.com/attendance\">attendance policy</a>.</p>",
+  31: "Two absences this period.\nLet us work on attendance.\n\n- Arrive by 8:00\n- Call in before 7:30 when sick",
+  28: "<p>Hostile check: <img src=x onerror=alert(1)> and <a href=\"javascript:alert(1)\">a scripted link</a>.</p>",
+};
+
 function record(id: number, employeeId: number, evaluatorId: number, start: string, end: string, signedByEmployee: boolean): ScorecardDetailDto {
   const employee = person(employeeId)!;
   const evaluator = person(evaluatorId);
@@ -64,7 +82,7 @@ function record(id: number, employeeId: number, evaluatorId: number, start: stri
     businessUnit: TEAMS[employee.departmentId]?.find((t) => t.id === employee.teamId)?.name,
     evaluatorId, evaluatorName: evaluator ? nameOf(evaluator) : "Maria Santos",
     evaluationDate: end, periodStartDate: start, periodEndDate: end,
-    supervisorComments: "Two absences this period; let us work on attendance.",
+    supervisorComments: COMMENTS[id] ?? "Two absences this period; let us work on attendance.",
     agentComments: signedByEmployee ? "I will arrive on time." : undefined,
     status: signedByEmployee ? "Completed" : "Pending",
     isSignedByEmployee: signedByEmployee,
@@ -180,7 +198,8 @@ export const scorecardHandlers = [
     if (!(body.employeeId > 0)) errors.EmployeeId = [SCORECARD_MESSAGES.employeeRequired];
     if (!body.evaluationDate) errors.EvaluationDate = [SCORECARD_MESSAGES.evaluationDateRequired];
     if (!isValidPeriod(body.periodStartDate, body.periodEndDate)) errors.PeriodStartDate = [SCORECARD_MESSAGES.periodRequired];
-    if (!body.supervisorComments?.trim()) errors.SupervisorComments = [SCORECARD_MESSAGES.supervisorCommentsRequired];
+    const comments = supervisorCommentProblem(body.supervisorComments); // the editor sends rich HTML
+    if (comments) errors.SupervisorComments = [comments];
     const sig = body.supervisorSignature ? signatureProblem(body.supervisorSignature) : SCORECARD_MESSAGES.supervisorSignatureRequired;
     if (sig) errors.SupervisorSignature = [sig];
     if (Object.keys(errors).length > 0) return invalid(errors);

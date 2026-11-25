@@ -1,4 +1,5 @@
 import { useId, type ReactNode } from "react";
+import { RichTextView } from "@shared/coretrack/components/RichTextView";
 import { cn } from "@shared/lib/cn";
 import { longDate, periodLong } from "@features/scorecards/lib/format";
 import type { ScorecardDetailDto } from "@features/scorecards/types";
@@ -45,12 +46,19 @@ export function EmployeeInformationPanel({ record }: { record: ScorecardDetailDt
   );
 }
 
-/** One read-only comment (old: uppercase label over a grey, pre-wrapped block). */
-export function CommentBlock({ label, text }: { label: string; text: string | null | undefined }) {
+/**
+ * One read-only comment (old: uppercase label over a grey, pre-wrapped block). `rich` (Supervisor Comments,
+ * BR-SCR-007) shows the stored HTML through `RichTextView`, which sanitises it; legacy plain text keeps its lines.
+ */
+export function CommentBlock({ label, text, rich = false }: { label: string; text: string | null | undefined; rich?: boolean }) {
   return (
-    <div className="space-y-1.5">
+    <div className="min-w-0 space-y-1.5">
       <p className="text-sm font-medium">{label}</p>
-      <p className="rounded-lg bg-muted px-4 py-3 text-sm whitespace-pre-wrap">{text?.trim() ? text : "—"}</p>
+      {rich ? (
+        <RichTextView value={text} className="rounded-lg bg-muted px-4 py-3" />
+      ) : (
+        <p className="rounded-lg bg-muted px-4 py-3 text-sm whitespace-pre-wrap">{text?.trim() ? text : "—"}</p>
+      )}
     </div>
   );
 }

@@ -15,6 +15,7 @@ export interface RichTextEditorProps {
   onChange: (html: string) => void;
   onBlur?: () => void;
   placeholder?: string;
+  required?: boolean;
   readOnly?: boolean;
   labelId: string;
   describedBy?: string;
@@ -142,7 +143,7 @@ function insertTable(quill: Quill): void {
 }
 
 export default function RichTextEditor({
-  value, onChange, onBlur, placeholder, readOnly = false, labelId, describedBy, invalid = false,
+  value, onChange, onBlur, placeholder, required = false, readOnly = false, labelId, describedBy, invalid = false,
   features, limits, imageMessages, onNotice,
 }: RichTextEditorProps) {
   const ref = useRef<ReactQuill>(null);
@@ -170,6 +171,8 @@ export default function RichTextEditor({
     if (invalid) root.setAttribute("aria-invalid", "true");
     else root.removeAttribute("aria-invalid");
     root.setAttribute("aria-readonly", String(readOnly));
+    if (required) root.setAttribute("aria-required", "true");
+    else root.removeAttribute("aria-required");
     const toolbar = root.parentElement?.parentElement?.querySelector(".ql-toolbar");
     toolbar?.setAttribute("aria-label", "Formatting");
     toolbar?.querySelectorAll("button").forEach((button) => {
@@ -179,7 +182,7 @@ export default function RichTextEditor({
         button.setAttribute("aria-label", button.value === "ordered" ? "Numbered list" : "Bulleted list");
       }
     });
-  }, [labelId, describedBy, invalid, readOnly, tables, images]);
+  }, [labelId, describedBy, invalid, required, readOnly, tables, images]);
 
   // "Insert table" button.
   useEffect(() => {
