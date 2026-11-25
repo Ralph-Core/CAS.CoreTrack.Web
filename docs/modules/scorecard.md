@@ -163,6 +163,7 @@ caller's scope answers 404, a refused action on a visible record 409, a missing 
 | Method | Route | Permission | Behaviour |
 |--------|-------|------------|-----------|
 | POST | `/table` | `scorecard.view` | Server-side table of scorecards in scope. A read sent as POST, allowed during an Admin role preview. No-store. |
+| GET | `/dashboard-summary` | `scorecard.view` | Dashboard tiles, all-time, over the same rows as `/table` (scope plus the `departmentId` / `businessUnitId` query; not the search box): Records, Completed, Pending, and SFR3 Employees = distinct employees with a scorecard whose frozen SFR3 card flags are set (Ralph, 2026-11-25). No-store. |
 | GET | `/mine` | `scorecard.view` | The caller's own scorecards (My Records). No-store. |
 | GET | `/{id}` | `scorecard.view` | Detail from the stored snapshot. No-store. |
 | GET | `/summary-report` | `scorecard.create` | Live Summary Report for the entry form (employee, department, period as query); nothing is saved. No-store. |
@@ -235,19 +236,33 @@ All are Ralph's steps (the SQL under `references/database/` is his, ADR 0008 sec
 
 1. Run `Manual/scr_align_1_Sfr3CardFlags.sql` and `Manual/scr_align_2_SignatureRoleUnique.sql` on dev
    (the second stops and lists case-insensitive duplicate signatures if there are any).
-2. Refresh `Current/scr_tables.sql`. The EF mapping of the `scr.Signatures` (ScorecardId, Role)
-   unique index is added only after that (ADR 0008 section 3); until then the Status and
-   `IsDeleted` concurrency tokens guard the double-acknowledge and edit-versus-acknowledge races.
-   The code already maps the two flag columns, so step 1 must precede running this branch.
+   **Done on dev, 2026-11-25.** Still needed on every other database (UAT, production) before this
+   code reaches it.
+2. Refresh `Current/scr_tables.sql`. **Done 2026-11-25:** the two flag columns and
+   `UX_Signatures_ScorecardId_Role_Live` are in `Current/`, and the index is now mapped in
+   `ScorecardSignatureConfiguration.cs` (ADR 0008 section 3). The Status and `IsDeleted`
+   concurrency tokens stay as the app-side guard for the double-acknowledge and
+   edit-versus-acknowledge races; the index is the database's last line of defence.
 3. Add `HasSfr3MetricsCard` and `HasSfr3AggregateCard` to the INSERT in
    `Migration/06_Scorecard_Migration.sql` (value `CASE WHEN CurrentDepartmentId = 19`) before the next
    reset.
-4. Re-run `Sql/App_Menus_And_Grants.sql` for the My Records row.
+4. Re-run `Sql/App_Menus_And_Grants.sql`. It turns Scorecard into a sidebar group (`#scorecard`, not a
+   route) with three pages, as in the old portal: **Data Entry** (`/scorecards/new`, only the six types
+   with `scorecard.create`), **Dashboard** (`/scorecards`) and **My Records** (`/scorecards/my-records`;
+   HR sees only this one). An existing `/scorecards` row is renamed to Dashboard and moved under the
+   group on the same run. Performance Evaluation, Coaching and PIP should follow the same pattern in
+   their own plans.
 5. Fill `Email:*` per environment (`From`, `Smtp:*`, `AppUrl`); committed settings hold empty values.
 6. Run `npm run verify:templates` once the working tree is clean (it was skipped on a dirty tree).
 
 ## Known gotchas
 
+- **Dev note: run the align scripts before testing this module against a database.** Without
+  `scr_align_1`, the list page loads but opening any record fails with "Could not load the
+  scorecard. An unexpected error occurred. Reference: …". The server log (`Web.Server/logs/log-*.txt`,
+  search for the reference) shows `SqlException: Invalid column name 'HasSfr3MetricsCard'` /
+  `'HasSfr3AggregateCard'`. Create, edit, acknowledge, PDF and email fail the same way. Fix: run
+  precondition step 1 on that database; no API restart is needed. (Seen on dev 2026-11-25, record 61.)
 - The snapshot is frozen. `HasSfr3MetricsCard` and `HasSfr3AggregateCard` are stored columns written
   with the snapshot; no read path (detail, PDF, email) recomputes cards or rows from the live setting
   or views. Changing `scr.DepartmentScoreSourceMap` affects only scorecards submitted or edited
