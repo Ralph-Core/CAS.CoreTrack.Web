@@ -1,5 +1,6 @@
-import { lazy, Suspense, useId, type ReactNode } from "react";
+import { lazy, Suspense, useId, useState, type ReactNode } from "react";
 import { Skeleton } from "@shared/components/ui/skeleton";
+import type { RichTextFeatures, RichTextLimits } from "@shared/coretrack/lib/richText";
 import { cn } from "@shared/lib/cn";
 
 // The editor (react-quill-new + Quill + its CSS) is a separate chunk, loaded on first use.
@@ -20,11 +21,19 @@ export interface RichTextFieldProps {
   /** Editing area height. Default "8rem". */
   minHeight?: string;
   className?: string;
+  /** Opt-in tables and images. Default `{}`: today's minimal toolbar. */
+  features?: RichTextFeatures;
+  /** The module's limits (e.g. Scorecard's). Needed only when `features.images` is on. */
+  limits?: RichTextLimits;
 }
+
+const NO_FEATURES: RichTextFeatures = {};
 
 /**
  * D4 rich text: the old portal's editor (react-quill-new) with a minimal toolbar (bold,
- * italic, underline, lists, link). Value in, HTML out.
+ * italic, underline, lists, link). Value in, HTML out. `features` adds tables (Excel paste, "Insert
+ * table") and images (paste, drop, "Insert image"; shrunk in the browser, refused over `limits` with a
+ * message under the editor).
  *
  * HTML is sanitised on the server on save (module plans add the server sanitiser); never
  * render this HTML with dangerouslySetInnerHTML without the server-sanitised copy.
@@ -48,13 +57,16 @@ export interface RichTextFieldProps {
  */
 export function RichTextField({
   label, value, onChange, onBlur, description, placeholder, readOnly = false, error,
-  minHeight = "8rem", className,
+  minHeight = "8rem", className, features = NO_FEATURES, limits,
 }: RichTextFieldProps) {
   const baseId = useId();
   const labelId = `${baseId}-label`;
   const descriptionId = description ? `${baseId}-description` : "";
   const errorId = error ? `${baseId}-error` : "";
-  const describedBy = [descriptionId, errorId].filter(Boolean).join(" ") || undefined;
+  const noticeId = `${baseId}-notice`;
+  // An image the editor refused (too many, wrong type, too large); cleared on the next attempt.
+  const [notice, setNotice] = useState<string | null>(null);
+  const describedBy = [descriptionId, errorId, notice ? noticeId : ""].filter(Boolean).join(" ") || undefined;
 
   return (
     <div className={cn("min-w-0 space-y-1.5", className)}>
@@ -76,9 +88,13 @@ export function RichTextField({
             labelId={labelId}
             describedBy={describedBy}
             invalid={Boolean(error)}
+            features={features}
+            limits={limits}
+            onNotice={setNotice}
           />
         </Suspense>
       </div>
+      {notice ? <p id={noticeId} role="alert" className="text-sm text-destructive">{notice}</p> : null}
       {error ? <p id={errorId} className="text-sm text-destructive">{error}</p> : null}
     </div>
   );

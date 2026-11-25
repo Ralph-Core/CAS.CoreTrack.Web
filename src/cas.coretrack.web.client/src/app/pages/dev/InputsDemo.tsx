@@ -3,6 +3,7 @@ import { FileDropzone } from "@shared/coretrack/components/FileDropzone";
 import { FormSection } from "@shared/coretrack/components/FormSection";
 import { RichTextField } from "@shared/coretrack/components/RichTextField";
 import { formatBytes } from "@shared/coretrack/lib/filePurposes";
+import { analyzeRichText, type RichTextLimits } from "@shared/coretrack/lib/richText";
 import { ShowcaseSection } from "@app/pages/dev/ShowcaseSection";
 
 function FileList({ files }: { files: readonly File[] }) {
@@ -14,10 +15,27 @@ function FileList({ files }: { files: readonly File[] }) {
   );
 }
 
+// Scorecard Supervisor Comments' numbers (ScorecardRules.SupervisorCommentLimits).
+const DEMO_LIMITS: RichTextLimits = {
+  maxTextLength: 4000, maxImages: 6, maxImageBytes: 1_048_576, maxImageWidth: 2000, maxImageHeight: 4000,
+  maxTables: 10, maxCells: 600, maxTotalLength: 10_000_000,
+};
+
+function EvidenceSummary({ html }: { html: string }) {
+  const { textLength, images, tables, cells, totalLength } = analyzeRichText(html);
+  return (
+    <details className="text-xs text-muted-foreground">
+      <summary>{html ? `${textLength} characters, ${images} images, ${tables} tables, ${cells} cells, ${totalLength} HTML characters` : "(empty)"}</summary>
+      <pre data-testid="evidence-html" className="break-all whitespace-pre-wrap">{html}</pre>
+    </details>
+  );
+}
+
 /** The rich-text editor (lazy chunk) and the file dropzones per purpose. */
 export function InputsDemo({ readOnly }: { readOnly: boolean }) {
   const [concern, setConcern] = useState("<p>The agent was <strong>late</strong> three times.</p>");
   const [issue, setIssue] = useState("");
+  const [evidence, setEvidence] = useState("");
   const [pdfs, setPdfs] = useState<File[]>([]);
   const [docs, setDocs] = useState<File[]>([]);
 
@@ -39,6 +57,19 @@ export function InputsDemo({ readOnly }: { readOnly: boolean }) {
           minHeight="5rem"
         />
         <RichTextField label="Incident (read-only)" value={concern} onChange={() => undefined} readOnly />
+      </FormSection>
+
+      <FormSection title="Tables and images" description="Opt-in features: Excel paste and Insert table, pasted, dropped or picked PNG/JPEG images (shrunk, at most 6).">
+        <RichTextField
+          label="Evidence"
+          value={evidence}
+          onChange={setEvidence}
+          readOnly={readOnly}
+          features={{ tables: true, images: true }}
+          limits={DEMO_LIMITS}
+          minHeight="12rem"
+        />
+        <EvidenceSummary html={evidence} />
       </FormSection>
 
       <FormSection title="Supporting Documents" description="One PDF (coaching attachment), or several Word files (policy document).">

@@ -106,3 +106,29 @@
 .ct-rich-text .ql-snow .ql-tooltip a.ql-remove {
   color: var(--primary);
 }
+
+/*
+ * Tables and images (features on). Quill's table is a grid of single-line cells; on phones it
+ * scrolls sideways inside the editor instead of widening the page.
+ */
+.ct-rich-text .ql-editor table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  margin: 0.5rem 0;
+}
+
+.ct-rich-text .ql-editor td,
+.ct-rich-text .ql-editor th {
+  min-width: 4rem;
+  border: 1px solid var(--border);
+  padding: 2px 6px;
+  vertical-align: top;
+}
+
+.ct-rich-text .ql-editor img {
+  display: inline-block;
+  max-width: 100%;
+  height: auto;
+}

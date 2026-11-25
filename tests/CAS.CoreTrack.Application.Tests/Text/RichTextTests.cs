@@ -141,6 +141,22 @@ public class RichTextTests
 		Assert.Null(Pre(Repeat(paragraph + "\n" + list, 20) + table + "\n  " + Repeat(image, 3)));
 	}
 
+	// Task 6: what RichTextField's onChange delivered in Chromium (react-quill-new 3.8.3, Quill 2.0.3, tables and
+	// images on), captured on the /dev inputs demo. The first document: bold, italic and underline; a numbered and a
+	// bulleted list; a link; an empty line; a pasted Excel range (3 x 4); a pasted PNG; a pasted nested list
+	// (flattened: indent is off). The second: "Insert table" (3 x 3) after a line, with bold text in one cell.
+	// Quill writes <table style="border: 1px solid #000;">; the client's cleanEditorHtml removes the style.
+	private const string RealEditorDocument =
+		"""<p><strong>bold</strong> plain <em>italic</em> and <u>underline</u></p><ol><li>first</li><li>second</li></ol><ul><li>bullet</li></ul><p><a href="https://example.com/policy?a=1&amp;b=2" rel="noopener noreferrer" target="_blank">see the policy</a></p><p></p><p>after an empty line</p><table><tbody><tr><td data-row="1">Metric</td><td data-row="1">Week 1</td><td data-row="1">Week 2</td><td data-row="1">Target</td></tr><tr><td data-row="2">AHT</td><td data-row="2">312</td><td data-row="2">298</td><td data-row="2">300</td></tr><tr><td data-row="3">CSAT</td><td data-row="3">91%</td><td data-row="3">94%</td><td data-row="3">90%</td></tr></tbody></table><p><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAUCAYAAAD/Rn+7AAAAQUlEQVR4AezSwQ0AAAQEQdGIKlSsUIrYj8dKPC+RcTnV+3kzno8H0gcpqCAVoHk7qCAVoHk7qCAVoHk7qCAVoPkDAAD//97vId8AAAAGSURBVAMAJGVOmTAHE6cAAAAASUVORK5CYII="></p><ul><li>outer</li><li>inner</li></ul><ol><li>n1</li><li>n2</li></ol><p></p>""";
+
+	private const string RealEditorInsertedTable =
+		"""<p>Intro line</p><table><tbody><tr><td data-row="row-97pu"><strong>Cell</strong></td><td data-row="row-97pu"></td><td data-row="row-97pu"></td></tr><tr><td data-row="row-6amy"></td><td data-row="row-6amy"></td><td data-row="row-6amy"></td></tr><tr><td data-row="row-yhfd"></td><td data-row="row-yhfd"></td><td data-row="row-yhfd"></td></tr></tbody></table><p></p>""";
+
+	[Theory]
+	[InlineData(RealEditorDocument)]
+	[InlineData(RealEditorInsertedTable)]
+	public void R9_real_editor_output_passes_PreCheck(string raw) => Assert.Null(Pre(raw));
+
 	[Fact]
 	public void R9_PreCheck_allows_eight_distinct_attributes() =>
 		Assert.Null(Pre("<p a=\"1\" b=\"2\" c d=\"\" e-f=\"5\" g1=\"6\" h=\"7&gt;\" i=\"8\">x</p>"));

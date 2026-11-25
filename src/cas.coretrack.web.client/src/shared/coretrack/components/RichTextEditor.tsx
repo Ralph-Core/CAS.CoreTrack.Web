@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import ReactQuill from "react-quill-new";
-import { cleanEditorHtml } from "@shared/coretrack/lib/richText";
+import ReactQuill, { Quill, type DeltaStatic, type RangeStatic } from "react-quill-new";
+import { shrinkImage } from "@shared/coretrack/lib/imageShrink";
+import {
+  RICH_TEXT_IMAGE_MESSAGES, cleanEditorHtml, isBlankText, isEmptyRichText,
+  type RichTextFeatures, type RichTextLimits,
+} from "@shared/coretrack/lib/richText";
 // Quill's CSS lives only in this lazily loaded chunk, never in the main bundle.
 import "react-quill-new/dist/quill.snow.css";
 import "./RichTextEditor.css";
@@ -15,43 +19,141 @@ export interface RichTextEditorProps {
   labelId: string;
   describedBy?: string;
   invalid?: boolean;
+  features?: RichTextFeatures;
+  /** Required when `features.images` is on. */
+  limits?: RichTextLimits;
+  /** A message to show under the editor (an image refused), or null to clear it. */
+  onNotice?: (message: string | null) => void;
 }
+
+const Delta = Quill.import("delta");
+
+// No keyboard trap: Tab leaves the editor (WCAG 2.1.2) instead of inserting a tab or indenting.
+// Indent stays off in every mode: the server refuses nested lists, so a pasted one is flattened.
+const KEYBOARD = {
+  bindings: {
+    tab: false, "remove tab": false, indent: false, outdent: false,
+    "indent code-block": false, "outdent code-block": false,
+  },
+};
+const BASE_TOOLBAR = [["bold", "italic", "underline"], [{ list: "ordered" }, { list: "bullet" }], ["link"]];
+const BASE_FORMATS = ["bold", "italic", "underline", "list", "link"];
 
 // Stable module-level objects: react-quill-new deep-compares `modules` and rebuilds the
 // editor when they change.
-const MODULES = {
-  toolbar: [["bold", "italic", "underline"], [{ list: "ordered" }, { list: "bullet" }], ["link"]],
-  // No keyboard trap: Tab leaves the editor (WCAG 2.1.2) instead of inserting a tab or indenting.
-  keyboard: {
-    bindings: {
-      tab: false, "remove tab": false, indent: false, outdent: false,
-      "indent code-block": false, "outdent code-block": false,
-    },
-  },
-};
-const FORMATS = ["bold", "italic", "underline", "list", "link"];
+const MODULES = { toolbar: BASE_TOOLBAR, keyboard: KEYBOARD };
+const FORMATS = BASE_FORMATS;
+
+// Every image type a paste or drop may carry reaches the handler, so a GIF or WebP gets a message
+// instead of being ignored; shrinkImage accepts PNG and JPEG only.
+const IMAGE_MIMETYPES = [
+  "image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp", "image/svg+xml", "image/avif",
+  "image/tiff", "image/x-icon", "image/heic", "image/heif",
+];
+const DATA_IMAGE = /^data:image\/(?:png|jpeg);base64,/;
+
+/** Pasted HTML keeps an image only when it is a PNG or JPEG data URL: no remote pictures (tracking pixels). */
+function keepDataImages(_node: Node, delta: DeltaStatic): DeltaStatic {
+  return new Delta(delta.ops.filter((op) => {
+    const insert = op.insert;
+    if (typeof insert !== "object" || insert === null || !("image" in insert)) return true;
+    return typeof insert.image === "string" && DATA_IMAGE.test(insert.image);
+  }));
+}
+
+interface EditorConfig {
+  modules: Record<string, unknown>;
+  formats: string[];
+}
+
+const CONFIGS = new Map<string, EditorConfig>();
+
+/**
+ * The modules and formats for a feature set, one stable object per set. Formats stay limited to
+ * bold, italic, underline, list, link, table and image: no strike, colour, size, align, indent or code,
+ * so Quill never emits `<s>` or `style`, and the clipboard drops anything else on paste (server grammar,
+ * ruling R9).
+ */
+function editorConfig(features: RichTextFeatures | undefined): EditorConfig {
+  const tables = Boolean(features?.tables);
+  const images = Boolean(features?.images);
+  if (!tables && !images) return { modules: MODULES, formats: FORMATS };
+
+  const key = `${tables}-${images}`;
+  let config = CONFIGS.get(key);
+  if (!config) {
+    const extra = [...(tables ? ["table"] : []), ...(images ? ["image"] : [])];
+    config = {
+      modules: {
+        toolbar: [...BASE_TOOLBAR, extra],
+        keyboard: KEYBOARD,
+        ...(tables ? { table: true } : {}),
+        ...(images ? { uploader: { mimetypes: IMAGE_MIMETYPES }, clipboard: { matchers: [["img", keepDataImages]] } } : {}),
+      },
+      formats: [...BASE_FORMATS, ...extra],
+    };
+    CONFIGS.set(key, config);
+  }
+  return config;
+}
 
 const BUTTON_LABELS: Record<string, string> = {
   "ql-bold": "Bold",
   "ql-italic": "Italic",
   "ql-underline": "Underline",
   "ql-link": "Insert link",
+  "ql-table": "Insert table",
+  "ql-image": "Insert image",
 };
 
-/** Quill's empty document is reported as "" (so `required` works); otherwise the cleaned HTML. */
+/** The empty document is reported as "" (so `required` works); otherwise the cleaned HTML. */
 function normalise(html: string, text: string): string {
-  return text.trim().length === 0 ? "" : cleanEditorHtml(html);
+  // getText() has no images or tables, so text that is not blank settles it without parsing.
+  return isBlankText(text) && isEmptyRichText(html) ? "" : cleanEditorHtml(html);
+}
+
+// The parts of Quill's modules used here (getModule returns unknown).
+interface UploaderModule {
+  upload: (range: RangeStatic, files: FileList | File[]) => void;
+  options: { handler: (range: RangeStatic, files: File[]) => void };
+}
+interface ToolbarModule {
+  addHandler: (format: string, handler: () => void) => void;
+}
+interface TableModule {
+  insertTable: (rows: number, columns: number) => void;
+}
+
+/** "Insert table": a 3 x 3 table on a line of its own, never splitting the line the caret is on. */
+function insertTable(quill: Quill): void {
+  const range = quill.getSelection(true);
+  const [line] = quill.getLine(range.index);
+  if (!line || line.statics.blotName === "table") return; // no table inside a cell
+  let index = range.index;
+  if (line.length() > 1) {
+    index = quill.getIndex(line) + line.length() - 1;
+    quill.insertText(index, "\n", "user");
+    index += 1;
+  }
+  quill.setSelection(index, 0, "silent");
+  (quill.getModule("table") as TableModule).insertTable(3, 3);
 }
 
 export default function RichTextEditor({
   value, onChange, onBlur, placeholder, readOnly = false, labelId, describedBy, invalid = false,
+  features, limits, onNotice,
 }: RichTextEditorProps) {
   const ref = useRef<ReactQuill>(null);
+  // Images still being shrunk: they count toward the limit before they are inserted.
+  const pending = useRef(0);
   // What Quill last emitted and what the form received for it. While the form still holds that
   // value, Quill gets its own raw string back; handing it the cleaned one would make it reload
   // its contents (and lose the caret) on every keystroke.
   const [last, setLast] = useState({ raw: "", clean: "" });
   const quillValue = value === last.clean ? last.raw : value;
+  const config = editorConfig(features);
+  const tables = Boolean(features?.tables);
+  const images = Boolean(features?.images);
 
   // Quill owns its DOM: label the editable area and the toolbar buttons for screen readers.
   useEffect(() => {
@@ -75,7 +177,64 @@ export default function RichTextEditor({
         button.setAttribute("aria-label", button.value === "ordered" ? "Numbered list" : "Bulleted list");
       }
     });
-  }, [labelId, describedBy, invalid, readOnly]);
+  }, [labelId, describedBy, invalid, readOnly, tables, images]);
+
+  // "Insert table" button.
+  useEffect(() => {
+    const quill = ref.current?.getEditor();
+    if (!quill || !tables) return;
+    (quill.getModule("toolbar") as ToolbarModule | undefined)?.addHandler("table", () => insertTable(quill));
+  }, [tables]);
+
+  // Images: paste, drop and the "Insert image" picker all go through the uploader's handler.
+  useEffect(() => {
+    const quill = ref.current?.getEditor();
+    if (!quill || !images || !limits) return;
+    const uploader = quill.getModule("uploader") as UploaderModule;
+
+    uploader.options.handler = (range, files) => {
+      // The uploader's drop listener ignores read-only.
+      if (!range || !quill.isEnabled()) return;
+      onNotice?.(null);
+      // BR-SCR-007: images already in the editor (and still being shrunk) count toward the limit.
+      const present = quill.root.querySelectorAll("img").length + pending.current;
+      if (present + files.length > limits.maxImages) {
+        onNotice?.(RICH_TEXT_IMAGE_MESSAGES.tooManyImages);
+        return;
+      }
+      pending.current += files.length;
+      void (async () => {
+        const urls: string[] = [];
+        try {
+          for (const file of files) {
+            const result = await shrinkImage(file, limits);
+            if ("error" in result) onNotice?.(result.error);
+            else urls.push(result.dataUrl);
+          }
+        } finally {
+          pending.current -= files.length;
+        }
+        if (urls.length === 0) return;
+        const insert = urls.reduce(
+          (delta, image) => delta.insert({ image }),
+          new Delta().retain(range.index).delete(range.length),
+        );
+        quill.updateContents(insert, "user");
+        quill.setSelection(range.index + urls.length, 0, "silent");
+      })();
+    };
+
+    (quill.getModule("toolbar") as ToolbarModule | undefined)?.addHandler("image", () => {
+      const input = document.createElement("input");
+      input.type = "file";
+      input.accept = "image/png,image/jpeg";
+      input.multiple = true;
+      input.addEventListener("change", () => {
+        if (input.files?.length) uploader.upload(quill.getSelection(true), input.files);
+      });
+      input.click();
+    });
+  }, [images, limits, onNotice]);
 
   return (
     <ReactQuill
@@ -84,8 +243,8 @@ export default function RichTextEditor({
       value={quillValue}
       readOnly={readOnly}
       placeholder={placeholder}
-      modules={MODULES}
-      formats={FORMATS}
+      modules={config.modules}
+      formats={config.formats}
       onChange={(html, _delta, _source, editor) => {
         const clean = normalise(html, editor.getText());
         // Bail out when nothing changed: Quill also emits after it loads a new `value`, and HTML
