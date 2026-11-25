@@ -76,6 +76,16 @@ public class HomeServiceTests
 			return Task.FromResult(query.Where(x => visibleSubjects.Contains(subject(x))));
 		}
 
+		public Task<IQueryable<T>> ApplyAsync<T>(IQueryable<T> query, ScopePolicy policy,
+			Expression<Func<T, int>> subjectEmployeeId, Expression<Func<T, int?>> recordDepartmentId,
+			CancellationToken ct = default)
+		{
+			DepartmentCalls++;
+			return ApplyAsync(query, policy, subjectEmployeeId, ct);
+		}
+
+		public int DepartmentCalls { get; private set; }
+
 		public Task EnsureCanViewAsync(ScopePolicy policy, RecordRef reference, [NotNull] IScopedRecord? record, CancellationToken ct = default) => throw new NotSupportedException();
 		public Task EnsureCanCreateAboutAsync(ScopePolicy policy, int employeeId, CancellationToken ct = default) => throw new NotSupportedException();
 		public Task EnsureCanEditAsync(ScopePolicy policy, RecordRef reference, [NotNull] IScopedRecord? record, CancellationToken ct = default) => throw new NotSupportedException();
@@ -192,6 +202,34 @@ public class HomeServiceTests
 		Assert.All(result, r => Assert.Equal($"Employee {visible}", r.SubjectName));
 		Assert.Equal(1, scope.Calls);
 		Assert.Same(ScopePolicies.EmployeeRecord, scope.PolicySeen);
+		Assert.Equal(0, scope.DepartmentCalls);
+	}
+
+	/// <summary>A source over a department-narrowed policy (Performance Evaluation, BR-PEV-011).</summary>
+	private sealed class DepartmentRecentSource(IRecordScope scope, IQueryExecutor executor, IEnumerable<Row> rows)
+		: RecentActivitySource<Row>(scope, executor)
+	{
+		public override string ModuleKey => DashboardModuleKeys.PerformanceEvaluation;
+		protected override ScopePolicy Policy => ScopePolicies.PerformanceEvaluation;
+		protected override IQueryable<Row> Query() => rows.AsQueryable();
+		protected override Expression<Func<Row, int>> SubjectEmployeeId => r => r.Subject;
+		protected override Expression<Func<Row, int?>> RecordDepartmentId => r => 19;
+		protected override Expression<Func<Row, RecentActivityRow>> Project => r => new RecentActivityRow
+		{
+			RecordId = r.Id, SubjectName = "Employee " + r.Subject, Action = "created", At = r.At
+		};
+	}
+
+	[Fact]
+	public async Task BR_PEV_011_recent_activity_passes_the_department_column_when_the_source_names_one()
+	{
+		var scope = new SubjectScope(20);
+
+		await new DepartmentRecentSource(scope, new ListExecutor(), [new Row(1, 20, RecordStatus.Pending, false, Now)])
+			.GetRecentAsync(HomeService.RecentLimit);
+
+		Assert.Equal(1, scope.DepartmentCalls);
+		Assert.Same(ScopePolicies.PerformanceEvaluation, scope.PolicySeen);
 	}
 
 	[Fact]

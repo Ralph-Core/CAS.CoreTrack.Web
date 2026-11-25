@@ -22,6 +22,14 @@ public interface ISummaryReportBuilder
 	/// one place the setting is read, for a new report and for a stored one alike.
 	/// </summary>
 	Task<Sfr3Cards> Sfr3CardsAsync(int? departmentId, CancellationToken ct = default);
+
+	/// <summary>
+	/// BR-SCR-003 as a set, for the record scope (BR-PEV-011, <see cref="Common.Access.RecordDepartmentSet.Sfr3Metrics"/>):
+	/// every department the SFR3 Performance Metrics card applies to under the current setting, i.e.
+	/// exactly the departments for which <see cref="Sfr3CardsAsync"/> gives a metrics card. Empty when the
+	/// metrics source is missing or inactive.
+	/// </summary>
+	Task<IReadOnlySet<int>> Sfr3MetricsDepartmentIdsAsync(CancellationToken ct = default);
 }
 
 /// <summary>
@@ -55,25 +63,48 @@ public sealed class SummaryReportBuilder(IUnitOfWork unitOfWork, IQueryExecutor 
 	{
 		if (departmentId is null) return Sfr3Cards.None;
 
+		var setting = await Sfr3SettingAsync(ct);
+		if (setting.Count == 0) return Sfr3Cards.None;
+
+		// BR-SCR-003: each card only for departments mapped to its source; none mapped = department 19.
+		int? Applying(string code) =>
+			setting.TryGetValue(code, out var source) && Sfr3Rules.IsMapped(departmentId, source.Mapped)
+				? source.ScoreSourceId : null;
+
+		return new Sfr3Cards(Applying(ScoreSourceCodes.Sfr3PerformanceMetric), Applying(ScoreSourceCodes.Sfr3ScorecardAggregate));
+	}
+
+	public async Task<IReadOnlySet<int>> Sfr3MetricsDepartmentIdsAsync(CancellationToken ct = default)
+	{
+		var setting = await Sfr3SettingAsync(ct);
+		// BR-SCR-003: the same rule as Sfr3CardsAsync's metrics card, as a set.
+		return setting.TryGetValue(ScoreSourceCodes.Sfr3PerformanceMetric, out var source)
+			? Sfr3Rules.MappedDepartments(source.Mapped)
+			: new HashSet<int>();
+	}
+
+	private sealed record Sfr3Source(int ScoreSourceId, IReadOnlyCollection<int> Mapped);
+
+	/// <summary>The SFR3 setting: each ACTIVE SFR3 source by code, with the departments mapped to it. The one place it is read.</summary>
+	private async Task<Dictionary<string, Sfr3Source>> Sfr3SettingAsync(CancellationToken ct)
+	{
 		var codes = new[] { ScoreSourceCodes.Sfr3PerformanceMetric, ScoreSourceCodes.Sfr3ScorecardAggregate };
 		var sources = await executor.ToListAsync(
 			unitOfWork.Repository<ScoreSource>().Query().Where(s => s.IsActive && codes.Contains(s.SourceCode)), ct);
-		if (sources.Count == 0) return Sfr3Cards.None;
+		if (sources.Count == 0) return [];
 
 		var sourceIds = sources.Select(s => s.ScoreSourceId).ToList();
 		var maps = await executor.ToListAsync(
 			unitOfWork.Repository<DepartmentScoreSourceMap>().Query().Where(m => sourceIds.Contains(m.ScoreSourceId)), ct);
 
-		// BR-SCR-003: each card only for departments mapped to its source; none mapped = department 19.
-		int? Applying(string code)
-		{
-			var source = sources.FirstOrDefault(s => s.SourceCode == code);
-			if (source is null) return null;
-			var mapped = maps.Where(m => m.ScoreSourceId == source.ScoreSourceId).Select(m => m.DepartmentId).ToList();
-			return Sfr3Rules.IsMapped(departmentId, mapped) ? source.ScoreSourceId : null;
-		}
-
-		return new Sfr3Cards(Applying(ScoreSourceCodes.Sfr3PerformanceMetric), Applying(ScoreSourceCodes.Sfr3ScorecardAggregate));
+		return sources
+			.GroupBy(s => s.SourceCode)
+			.ToDictionary(g => g.Key, g =>
+			{
+				var source = g.First();
+				return new Sfr3Source(source.ScoreSourceId,
+					maps.Where(m => m.ScoreSourceId == source.ScoreSourceId).Select(m => m.DepartmentId).ToList());
+			});
 	}
 
 	private async Task<List<SummaryScoreRow>> BuildScoresAsync(int employeeId, DateOnly periodStart, DateOnly periodEnd,

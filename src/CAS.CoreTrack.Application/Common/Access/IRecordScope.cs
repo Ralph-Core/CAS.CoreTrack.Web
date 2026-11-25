@@ -68,8 +68,22 @@ public interface IRecordScope
 	/// translates to SQL.
 	/// </summary>
 	/// <param name="subjectEmployeeId">The mapped column holding the subject's employee id, e.g. <c>e =&gt; e.EmployeeId</c>.</param>
+	/// <exception cref="InvalidOperationException">The policy has <see cref="ScopePolicy.DepartmentLimits"/>:
+	/// use the overload that names the record's department column.</exception>
 	Task<IQueryable<T>> ApplyAsync<T>(IQueryable<T> query, ScopePolicy policy,
 		Expression<Func<T, int>> subjectEmployeeId, CancellationToken ct = default);
+
+	/// <summary>
+	/// The list/table filter for a policy with <see cref="ScopePolicy.DepartmentLimits"/> (e.g.
+	/// <see cref="ScopePolicies.PerformanceEvaluation"/>): as the other overload, and a narrowed type
+	/// reaches a row only when <paramref name="recordDepartmentId"/> is in its set. Pass the
+	/// department STORED on the record (the one <see cref="IScopedRecord.DepartmentId"/> carries for the
+	/// single-record checks), so the list and the checks agree. Works for any policy.
+	/// </summary>
+	/// <param name="recordDepartmentId">The mapped column holding the record's stored department, e.g. <c>e =&gt; e.DepartmentId</c>.</param>
+	Task<IQueryable<T>> ApplyAsync<T>(IQueryable<T> query, ScopePolicy policy,
+		Expression<Func<T, int>> subjectEmployeeId, Expression<Func<T, int?>> recordDepartmentId,
+		CancellationToken ct = default);
 
 	/// <summary>Throws <see cref="NotFoundException"/> when the record is missing or out of scope.</summary>
 	Task EnsureCanViewAsync(ScopePolicy policy, RecordRef reference, [NotNull] IScopedRecord? record,

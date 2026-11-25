@@ -1,5 +1,7 @@
+using System.Security.Claims;
 using CAS.CoreTrack.Application.Common.Access;
 using CAS.CoreTrack.Application.Common.Interfaces;
+using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.App;
 using CAS.CoreTrack.Infrastructure.Persistence.DbContexts;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -39,7 +41,10 @@ public sealed class CurrentUser(IHttpContextAccessor accessor, IServiceProvider 
 	public int? UserId =>
 		int.TryParse(accessor.HttpContext?.User.FindFirst("user_id")?.Value, out var id) ? id : null;
 
-	public string? Email => accessor.HttpContext?.User.FindFirst("email")?.Value;
+	// JwtBearer's MapInboundClaims (default true) renames the token's "email" claim to ClaimTypes.Email
+	// (SECURITY-NOTES: "ICurrentUser.Email is always null"), so both names are read.
+	public string? Email => (accessor.HttpContext?.User.FindFirst("email")
+		?? accessor.HttpContext?.User.FindFirst(ClaimTypes.Email))?.Value;
 
 	public bool IsAuthenticated => accessor.HttpContext?.User.Identity?.IsAuthenticated == true;
 
@@ -85,8 +90,9 @@ public sealed class CurrentUser(IHttpContextAccessor accessor, IServiceProvider 
 		return _access = new ResolvedAccess(real, preview, preview is null ? real : [preview]);
 	}
 
-	/// <summary>The caller's own access types from app.UserAccess (or the Agent fallback), ignoring
-	/// any preview. Only <see cref="AccessAsync"/> calls this.</summary>
+	/// <summary>The caller's own access types from app.UserAccess plus HR_PERSONNEL when their email is
+	/// on the HR access list (or else the Agent fallback), ignoring any preview. Only
+	/// <see cref="AccessAsync"/> calls this.</summary>
 	private async Task<IReadOnlyCollection<string>> ResolveRealAccessTypeCodesAsync(CancellationToken ct)
 	{
 		if (UserId is not { } userId) return [];
@@ -105,12 +111,38 @@ public sealed class CurrentUser(IHttpContextAccessor accessor, IServiceProvider 
 			select type.AccessTypeCode)
 			.ToListAsync(ct);
 
-		if (codes.Count > 0) return codes.Distinct().ToList();
+		// BR-PEV-011: an email on the live HR access list holds HR_PERSONNEL besides the UserAccess types
+		// (its grants, menus and record scope follow from the code like any other type's).
+		if (await IsOnHrAccessListAsync(db, ct)) codes.Add(AccessTypeCodes.HrPersonnel);
 
-		// App_Schema.sql 2.4: "A user with no row is treated as Agent". Only an employee login
+		if (codes.Count > 0) return codes.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+		// App_Schema.sql 2.4: "A user with no row is treated as Agent". Applies only when the
+		// UserAccess rows AND the HR list give nothing, so a list-only user is HR only. Only an employee login
 		// can be an Agent (it has an HRIS employee to own records); a client or unknown login
 		// with no active access gets nothing.
 		return await Directory.CurrentEmployeeIdAsync(ct) is not null ? [AccessTypeCodes.Agent] : [];
+	}
+
+	/// <summary>
+	/// BR-PEV-011: the caller's email is on a live (<c>IsDeleted = 0</c>) app.HrAccessEmails row of
+	/// scope SFR3_PEV and HR_PERSONNEL is an active type (ADR 0005: codes come from active types only).
+	/// Compared trimmed and case-insensitively on both sides in the query itself, so the answer never
+	/// depends on the column's collation; the list is a handful of rows. A missing or blank email
+	/// claim never matches.
+	/// </summary>
+	private async Task<bool> IsOnHrAccessListAsync(CurrentApplicationDbContext db, CancellationToken ct)
+	{
+		var email = Email?.Trim().ToLowerInvariant();
+		if (string.IsNullOrEmpty(email)) return false;
+
+		return await (
+			from type in db.UserAccessTypes.AsNoTracking()
+			where type.AccessTypeCode == AccessTypeCodes.HrPersonnel && type.IsActive
+			where db.HrAccessEmails.Any(h => !h.IsDeleted && h.Scope == HrAccessScopes.Sfr3Pev
+				&& h.Email.Trim().ToLower() == email)
+			select type.UserAccessTypeId)
+			.AnyAsync(ct);
 	}
 
 	public async ValueTask<IReadOnlyCollection<string>> GetPermissionsAsync(CancellationToken ct = default)

@@ -58,6 +58,8 @@ public sealed record ScopePolicy
 	private readonly FrozenSet<string> _editOwn = NoTypes;
 	private readonly FrozenSet<string> _deleteSigned = NoTypes;
 	private readonly FrozenSet<string> _deleteOwn = NoTypes;
+	private readonly FrozenDictionary<string, RecordDepartmentSet> _departmentLimits =
+		FrozenDictionary<string, RecordDepartmentSet>.Empty;
 
 	/// <summary>Reach per access type code. A code not listed reaches nothing.</summary>
 	public required IReadOnlyDictionary<string, RecordReach> Reach
@@ -98,7 +100,25 @@ public sealed record ScopePolicy
 	/// </summary>
 	public Func<IScopedRecord, RecordCaller, bool>? ExtraEditors { get; init; }
 
+	/// <summary>
+	/// Types whose reach is further narrowed to records whose STORED department
+	/// (<see cref="IScopedRecord.DepartmentId"/>; for lists, the department column passed to the
+	/// <c>IRecordScope.ApplyAsync</c> overload that takes one) is in the named set, e.g. HR in Performance Evaluation (BR-PEV-011). The narrowing applies to
+	/// that type only (BR-ACC-001: each type judged on its own); a record with no department is outside
+	/// every set; self-reach (BR-ACC-002) is never narrowed. A policy with any entry must be applied to
+	/// lists through the overload that names the department column.
+	/// </summary>
+	public IReadOnlyDictionary<string, RecordDepartmentSet> DepartmentLimits
+	{
+		get => _departmentLimits;
+		init => _departmentLimits = value.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
+	}
+
 	public RecordReach ReachOf(string code) => _reach.TryGetValue(code, out var reach) ? reach : RecordReach.None;
+
+	/// <summary>The department set narrowing <paramref name="code"/>'s reach, or null when it is not narrowed.</summary>
+	public RecordDepartmentSet? DepartmentLimitOf(string code) =>
+		_departmentLimits.TryGetValue(code, out var set) ? set : null;
 
 	public static IReadOnlySet<string> Types(params string[] codes) => Freeze(codes);
 

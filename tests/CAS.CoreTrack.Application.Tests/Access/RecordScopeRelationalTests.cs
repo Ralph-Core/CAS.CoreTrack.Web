@@ -20,6 +20,7 @@ public sealed class RecordScopeRelationalTests : IDisposable
 	{
 		public int RowId { get; set; }
 		public int EmployeeId { get; set; }
+		public int? DepartmentId { get; set; }
 	}
 
 	private sealed class ScopeDb(DbContextOptions<ScopeDb> options) : DbContext(options)
@@ -38,7 +39,9 @@ public sealed class RecordScopeRelationalTests : IDisposable
 		_connection.Open();
 		_db = new ScopeDb(new DbContextOptionsBuilder<ScopeDb>().UseSqlite(_connection).Options);
 		_db.Database.EnsureCreated();
-		for (var id = 1; id <= 8; id++) _db.Rows.Add(new ScopedRow { EmployeeId = id });
+		// Stored departments for the BR-PEV-011 tests: 19 is the SFR3 department; row 8 has none.
+		for (var id = 1; id <= 8; id++)
+			_db.Rows.Add(new ScopedRow { EmployeeId = id, DepartmentId = id == 8 ? null : id is 2 or 3 or 5 or 6 ? 19 : 20 });
 		_db.SaveChanges();
 		_db.ChangeTracker.Clear();
 	}
@@ -67,7 +70,9 @@ public sealed class RecordScopeRelationalTests : IDisposable
 		var user = Substitute.For<ICurrentUser>();
 		user.UserId.Returns(1001);
 		user.GetAccessTypeCodesAsync(Arg.Any<CancellationToken>()).Returns((IReadOnlyCollection<string>)codes);
-		return new RecordScope(user, directory);
+		var sets = Substitute.For<IRecordDepartmentSets>();
+		sets.GetAsync(RecordDepartmentSet.Sfr3Metrics, Arg.Any<CancellationToken>()).Returns(new HashSet<int> { 19 });
+		return new RecordScope(user, directory, sets);
 	}
 
 	private async Task<(List<int> Ids, string Sql)> Run(RecordScope scope)
@@ -130,5 +135,40 @@ public sealed class RecordScopeRelationalTests : IDisposable
 		var (ids, sql) = await Run(Scope([OperationsManager, DepartmentLead]));
 		Assert.Equal([1, 2, 3, 4, 5, 8], ids); // neither type outranks the OM (6) or BPM (7) peers
 		Assert.Contains("NOT", sql);
+	}
+
+	// ---- BR-PEV-011: HR narrowed to SFR3 departments, on the stored department column ------------
+
+	private async Task<(List<int> Ids, string Sql)> RunPev(RecordScope scope)
+	{
+		var query = await scope.ApplyAsync(_db.Rows.AsNoTracking(), ScopePolicies.PerformanceEvaluation,
+			r => r.EmployeeId, r => r.DepartmentId);
+		var sql = query.ToQueryString();
+		var ids = await query.Select(r => r.EmployeeId).OrderBy(x => x).ToListAsync();
+		return (ids, sql);
+	}
+
+	[Fact]
+	public async Task BR_PEV_011_HrOnly_TranslatesToTheStoredDepartmentFilter_PlusSelf()
+	{
+		var (ids, sql) = await RunPev(Scope([HrPersonnel]));
+		Assert.Equal([1, 2, 3, 5, 6], ids); // department 19 rows (the OM included), plus self (row 1, department 20)
+		Assert.Contains("DepartmentId", sql);
+	}
+
+	[Fact]
+	public async Task BR_PEV_011_DepartmentLeadPlusHr_TranslatesToTheUnion()
+	{
+		var (ids, _) = await RunPev(Scope([DepartmentLead, HrPersonnel]));
+		// DL: 1, 2, 3, 4, 8 (department 10, OM and BPM hidden); HR: 2, 3, 5, 6 (stored 19). BPM 7 (stored 20): neither.
+		Assert.Equal([1, 2, 3, 4, 5, 6, 8], ids);
+	}
+
+	[Fact]
+	public async Task BR_PEV_011_AdminPlusHr_StaysUnfiltered()
+	{
+		var (ids, sql) = await RunPev(Scope([Admin, HrPersonnel]));
+		Assert.Equal([1, 2, 3, 4, 5, 6, 7, 8], ids);
+		Assert.DoesNotContain("WHERE", sql);
 	}
 }

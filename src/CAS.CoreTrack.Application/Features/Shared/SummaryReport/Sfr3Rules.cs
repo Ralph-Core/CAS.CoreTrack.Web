@@ -13,7 +13,14 @@ public static class Sfr3Rules
 	/// <see cref="DefaultSfr3DepartmentId"/> qualifies.
 	/// </summary>
 	public static bool IsMapped(int? departmentId, IReadOnlyCollection<int> mappedDepartmentIds) =>
-		departmentId is { } id && (mappedDepartmentIds.Count == 0 ? id == DefaultSfr3DepartmentId : mappedDepartmentIds.Contains(id));
+		departmentId is { } id && MappedDepartments(mappedDepartmentIds).Contains(id);
+
+	/// <summary>
+	/// The departments <see cref="IsMapped"/> accepts for a source: the mapped ones, or only
+	/// <see cref="DefaultSfr3DepartmentId"/> when none is mapped (BR-SCR-003).
+	/// </summary>
+	public static IReadOnlySet<int> MappedDepartments(IReadOnlyCollection<int> mappedDepartmentIds) =>
+		mappedDepartmentIds.Count == 0 ? new HashSet<int> { DefaultSfr3DepartmentId } : mappedDepartmentIds.ToHashSet();
 
 	/// <summary>
 	/// Current metric rows of the employee with <c>StartOfPeriod</c> from the period start up to, but NOT

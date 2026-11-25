@@ -62,6 +62,9 @@ public sealed class AppSchemaDb : IDisposable
 				UserAccessTypeId INTEGER NOT NULL, MenuId INTEGER NOT NULL, IsActive INTEGER NOT NULL DEFAULT 1,
 				CreatedBy INTEGER, CreatedAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
 				UNIQUE (UserAccessTypeId, MenuId));
+			CREATE TABLE app.HrAccessEmails (HrAccessEmailId INTEGER PRIMARY KEY, Email TEXT NOT NULL,
+				Scope TEXT NOT NULL, IsDeleted INTEGER NOT NULL DEFAULT 0,
+				CreatedBy INTEGER, CreatedAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UpdatedBy INTEGER, UpdatedAt TEXT);
 			""");
 
 		var clock = Substitute.For<IDateTimeProvider>();
@@ -100,10 +103,21 @@ public sealed class AppSchemaDb : IDisposable
 	/// given method and, when <paramref name="preview"/> is not null, an <c>X-CoreTrack-Preview</c>
 	/// header carrying it (several values = the header sent several times).
 	/// </summary>
-	public AsyncServiceScope Request(int? userId, string? method = null, params string[]? preview)
+	public AsyncServiceScope Request(int? userId, string? method = null, params string[]? preview) =>
+		RequestWithClaims(userId, [], method, preview);
+
+	/// <summary>
+	/// <see cref="Request"/> with an email claim. <paramref name="claimType"/> defaults to the token's
+	/// own name; pass <see cref="ClaimTypes.Email"/> for the name JwtBearer maps it to by default.
+	/// </summary>
+	public AsyncServiceScope RequestWithEmail(int? userId, string email, string claimType = "email",
+		string? method = null, params string[]? preview) =>
+		RequestWithClaims(userId, [new Claim(claimType, email)], method, preview);
+
+	private AsyncServiceScope RequestWithClaims(int? userId, Claim[] extraClaims, string? method, string[]? preview)
 	{
 		var scope = _provider.CreateAsyncScope();
-		var claims = userId is { } id ? new[] { new Claim("user_id", id.ToString()) } : [];
+		Claim[] claims = userId is { } id ? [new Claim("user_id", id.ToString()), .. extraClaims] : extraClaims;
 		var context = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(claims, "test")) };
 		context.Request.Method = method ?? HttpMethods.Get;
 		context.Request.Path = "/api/test";
@@ -154,6 +168,10 @@ public sealed class AppSchemaDb : IDisposable
 
 	public void GrantMenu(int typeId, int menuId, bool active = true) =>
 		Exec($"INSERT INTO app.UserAccessTypeMenus (UserAccessTypeId, MenuId, IsActive) VALUES ({typeId}, {menuId}, {Bit(active)})");
+
+	/// <summary>An app.HrAccessEmails row (BR-PEV-011), stored exactly as given.</summary>
+	public void HrEmail(string email, bool deleted = false, string scope = "SFR3_PEV") =>
+		Exec($"INSERT INTO app.HrAccessEmails (Email, Scope, IsDeleted) VALUES ('{email}', '{scope}', {Bit(deleted)})");
 
 	/// <summary>An active employee login (user_type 1) for an HRIS employee.</summary>
 	public void EmployeeLogin(int userId, int employeeId)

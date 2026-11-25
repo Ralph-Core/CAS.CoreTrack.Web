@@ -13,29 +13,84 @@ namespace CAS.CoreTrack.Infrastructure.Records;
 /// </summary>
 /// <remarks>
 /// Every decision goes through <see cref="Context.Visible"/> and <see cref="Context.TypeCovers"/>,
-/// so the list filter (<see cref="ApplyAsync{T}"/>) and the single-record checks cannot disagree.
+/// so the list filter (<see cref="ApplyAsync{T}(IQueryable{T}, ScopePolicy, Expression{Func{T, int}}, Expression{Func{T, int?}}, CancellationToken)"/>)
+/// and the single-record checks cannot disagree.
 /// </remarks>
-public sealed class RecordScope(ICurrentUser currentUser, IEmployeeDirectory directory) : IRecordScope
+public sealed class RecordScope(ICurrentUser currentUser, IEmployeeDirectory directory, IRecordDepartmentSets departmentSets)
+	: IRecordScope
 {
 	private const string ViewOnly = "Your access is view-only.";
 
 	private Task<Caller>? _caller;
+	private readonly Dictionary<RecordDepartmentSet, Task<IReadOnlySet<int>>> _departmentSets = [];
 
-	public async Task<IQueryable<T>> ApplyAsync<T>(IQueryable<T> query, ScopePolicy policy,
+	public Task<IQueryable<T>> ApplyAsync<T>(IQueryable<T> query, ScopePolicy policy,
 		Expression<Func<T, int>> subjectEmployeeId, CancellationToken ct = default)
 	{
-		var ctx = await ContextAsync(policy, ct);
+		// Without the department column a narrowed type could only be dropped (silently hiding rows)
+		// or widened (leaking them); neither is acceptable, so the module must name the column.
+		if (policy.DepartmentLimits.Count > 0)
+			throw new InvalidOperationException(
+				"This scope policy narrows access types by the record's department: use the ApplyAsync overload that takes the department column.");
+		return ApplyCoreAsync(query, policy, subjectEmployeeId, recordDepartmentId: null, ct);
+	}
 
-		if (ctx.HasAllReach)
+	public Task<IQueryable<T>> ApplyAsync<T>(IQueryable<T> query, ScopePolicy policy,
+		Expression<Func<T, int>> subjectEmployeeId, Expression<Func<T, int?>> recordDepartmentId,
+		CancellationToken ct = default) =>
+		ApplyCoreAsync(query, policy, subjectEmployeeId, recordDepartmentId, ct);
+
+	/// <summary>
+	/// The list filter as one OR of per-type terms (BR-ACC-001: a row is listed when any type reaches
+	/// it): the caller's un-narrowed types and self-reach give a subject-only term, exactly as for a
+	/// policy without department limits; each narrowed type adds "its subjects AND the stored
+	/// department is in its set". With no narrowed type held, the result is the subject-only filter.
+	/// </summary>
+	private async Task<IQueryable<T>> ApplyCoreAsync<T>(IQueryable<T> query, ScopePolicy policy,
+		Expression<Func<T, int>> subjectEmployeeId, Expression<Func<T, int?>>? recordDepartmentId, CancellationToken ct)
+	{
+		var ctx = await ContextAsync(policy, ct);
+		var subject = subjectEmployeeId.Body;
+
+		var unlimited = ctx.Codes.Where(code => !ctx.IsNarrowed(code)).ToList();
+		var body = SubjectTerm(ctx, unlimited, includeSelf: true, subject);
+		// An un-narrowed All-reach type with nobody to exclude: every row, whatever the narrowed types add.
+		if (body is null) return query;
+
+		if (recordDepartmentId is not null)
+		{
+			var department = new ReplaceParameter(recordDepartmentId.Parameters[0], subjectEmployeeId.Parameters[0])
+				.Visit(recordDepartmentId.Body);
+			foreach (var code in ctx.Codes.Where(ctx.IsNarrowed))
+			{
+				var inSet = InDepartments(department, ctx.DepartmentsOf(code));
+				var term = SubjectTerm(ctx, [code], includeSelf: false, subject) is { } subjects
+					? Expression.AndAlso(subjects, inSet)
+					: inSet;
+				body = Expression.OrElse(body, term);
+			}
+		}
+
+		return query.Where(Expression.Lambda<Func<T, bool>>(body, subjectEmployeeId.Parameters));
+	}
+
+	/// <summary>
+	/// Which subjects <paramref name="codes"/> (and self, when <paramref name="includeSelf"/>) reach,
+	/// ignoring department limits, as <c>subject IN (ids)</c> / <c>subject NOT IN (ids)</c>; null = every subject.
+	/// </summary>
+	private static Expression? SubjectTerm(Context ctx, IReadOnlyList<string> codes, bool includeSelf, Expression subject)
+	{
+		bool Covers(int id) => (includeSelf && ctx.IsSelf(id)) || codes.Any(code => ctx.TypeReaches(code, id));
+
+		if (codes.Any(code => ctx.ReachOf(code) == RecordReach.All))
 		{
 			// An All-reach type covers every subject except overlay subjects its rank may not see,
 			// so only those (minus anyone another type or self-reach still shows) are excluded.
-			var excluded = ctx.OverlayCandidates.Where(id => !ctx.Visible(id)).ToList();
-			return excluded.Count == 0 ? query : Filter(query, subjectEmployeeId, excluded, include: false);
+			var excluded = ctx.OverlayCandidates.Where(id => !Covers(id)).ToList();
+			return excluded.Count == 0 ? null : InSubjects(subject, excluded, include: false);
 		}
 
-		var allowed = ctx.StructuralCandidates.Where(ctx.Visible).ToList();
-		return Filter(query, subjectEmployeeId, allowed, include: true);
+		return InSubjects(subject, ctx.StructuralCandidates.Where(Covers).ToList(), include: true);
 	}
 
 	public async Task EnsureCanViewAsync(ScopePolicy policy, RecordRef reference, [NotNull] IScopedRecord? record,
@@ -44,7 +99,7 @@ public sealed class RecordScope(ICurrentUser currentUser, IEmployeeDirectory dir
 		if (record is null) throw reference.NotFound();
 		var ctx = await ContextAsync(policy, ct);
 		// BR-ACC-005: hidden answers exactly as missing.
-		if (!ctx.Visible(record.SubjectEmployeeId)) throw reference.NotFound();
+		if (!ctx.Visible(record.SubjectEmployeeId, record.DepartmentId)) throw reference.NotFound();
 	}
 
 	public async Task EnsureCanCreateAboutAsync(ScopePolicy policy, int employeeId, CancellationToken ct = default)
@@ -57,14 +112,18 @@ public sealed class RecordScope(ICurrentUser currentUser, IEmployeeDirectory dir
 
 		// BR-ACC-005: an unknown employee and an out-of-scope one answer the same 404.
 		// BR-ACC-006: the overlay never hides anyone from Admin, so Admin creates about OMs and BPMs.
+		// A department-narrowed type (BR-PEV-011) is judged on the employee's current department: the
+		// one a new record stores.
 		var reference = RecordRef.Employee(employeeId);
-		if (await directory.GetAsync(employeeId, ct) is null || !ctx.Visible(employeeId))
+		var employee = await directory.GetAsync(employeeId, ct);
+		var department = employee?.DepartmentId;
+		if (employee is null || !ctx.Visible(employeeId, department))
 			throw reference.NotFound();
 
 		// BR-ACC-001: create needs a create type that itself reaches the subject.
-		if (ctx.Writers(employeeId).Any(policy.CreateTypes.Contains)) return;
+		if (ctx.Writers(employeeId, department).Any(policy.CreateTypes.Contains)) return;
 
-		throw new ConflictException(ctx.AllReadOnly ? ViewOnly
+		throw new ConflictException(ctx.ReadOnlyFor(employeeId, department) ? ViewOnly
 			: "Your access does not allow creating a record about this employee.");
 	}
 
@@ -74,13 +133,14 @@ public sealed class RecordScope(ICurrentUser currentUser, IEmployeeDirectory dir
 		if (record is null) throw reference.NotFound();
 		var ctx = await ContextAsync(policy, ct);
 		var subject = record.SubjectEmployeeId;
-		if (!ctx.Visible(subject)) throw reference.NotFound();
+		var department = record.DepartmentId;
+		if (!ctx.Visible(subject, department)) throw reference.NotFound();
 
 		// BR-ACC-004: the subject never edits a record about themselves.
 		if (policy.NoSelfRecords && ctx.IsSelf(subject))
 			throw new ConflictException("You cannot edit a record about yourself.");
 
-		var writers = ctx.Writers(subject);
+		var writers = ctx.Writers(subject, department);
 		var own = ctx.IsOwn(record);
 
 		// BR-SIG-002: Admin/OM/BPM any record, DL/STL/TL their own; ExtraEditors may add editors.
@@ -97,7 +157,7 @@ public sealed class RecordScope(ICurrentUser currentUser, IEmployeeDirectory dir
 		}
 
 		throw new ConflictException(
-			ctx.AllReadOnly ? ViewOnly
+			ctx.ReadOnlyFor(subject, department) ? ViewOnly
 			: writers.Any(policy.EditOwnUntilSignedTypes.Contains) ? "You can only edit records you created."
 			: "Your access does not allow editing this record.");
 	}
@@ -108,13 +168,14 @@ public sealed class RecordScope(ICurrentUser currentUser, IEmployeeDirectory dir
 		if (record is null) throw reference.NotFound();
 		var ctx = await ContextAsync(policy, ct);
 		var subject = record.SubjectEmployeeId;
-		if (!ctx.Visible(subject)) throw reference.NotFound();
+		var department = record.DepartmentId;
+		if (!ctx.Visible(subject, department)) throw reference.NotFound();
 
 		// BR-ACC-004: the subject never deletes a record about themselves.
 		if (policy.NoSelfRecords && ctx.IsSelf(subject))
 			throw new ConflictException("You cannot delete a record about yourself.");
 
-		var writers = ctx.Writers(subject);
+		var writers = ctx.Writers(subject, department);
 
 		// BR-SIG-002: Admin/OM/BPM delete any record, even signed.
 		if (writers.Any(policy.DeleteSignedTypes.Contains)) return;
@@ -129,7 +190,7 @@ public sealed class RecordScope(ICurrentUser currentUser, IEmployeeDirectory dir
 		}
 
 		throw new ConflictException(
-			ctx.AllReadOnly ? ViewOnly
+			ctx.ReadOnlyFor(subject, department) ? ViewOnly
 			: ownTypes.Count > 0 ? "You can only delete records you created."
 			: "Your access does not allow deleting this record.");
 	}
@@ -140,7 +201,8 @@ public sealed class RecordScope(ICurrentUser currentUser, IEmployeeDirectory dir
 		if (record is null) throw reference.NotFound();
 		var ctx = await ContextAsync(policy, ct);
 		var subject = record.SubjectEmployeeId;
-		if (!ctx.Visible(subject)) throw reference.NotFound();
+		var department = record.DepartmentId;
+		if (!ctx.Visible(subject, department)) throw reference.NotFound();
 
 		if (role == SignerRole.Employee)
 		{
@@ -152,8 +214,8 @@ public sealed class RecordScope(ICurrentUser currentUser, IEmployeeDirectory dir
 
 		if (ctx.IsSelf(subject))
 			throw new ConflictException("You cannot sign as the supervisor on a record about yourself.");
-		if (ctx.Writers(subject).Count == 0)
-			throw new ConflictException(ctx.AllReadOnly ? ViewOnly
+		if (ctx.Writers(subject, department).Count == 0)
+			throw new ConflictException(ctx.ReadOnlyFor(subject, department) ? ViewOnly
 				: "Your access does not allow signing this record as the supervisor.");
 	}
 
@@ -170,6 +232,14 @@ public sealed class RecordScope(ICurrentUser currentUser, IEmployeeDirectory dir
 		var codes = await currentUser.GetAccessTypeCodesAsync(ct);
 		var employeeId = await directory.CurrentEmployeeIdAsync(ct);
 		return new Caller(employeeId, codes.Distinct(StringComparer.OrdinalIgnoreCase).ToList());
+	}
+
+	/// <summary>One department set, read at most once per request, and only when a held type is narrowed by it.</summary>
+	private Task<IReadOnlySet<int>> DepartmentSetAsync(RecordDepartmentSet set, CancellationToken ct)
+	{
+		if (!_departmentSets.TryGetValue(set, out var task))
+			_departmentSets[set] = task = departmentSets.GetAsync(set, ct);
+		return task;
 	}
 
 	private async Task<Context> ContextAsync(ScopePolicy policy, CancellationToken ct)
@@ -198,7 +268,13 @@ public sealed class RecordScope(ICurrentUser currentUser, IEmployeeDirectory dir
 			? await directory.SeniorStaffCodesAsync(ct)
 			: new Dictionary<int, IReadOnlyList<string>>();
 
-		return new Context(policy, caller, team, teamAndSub, department, senior);
+		// BR-PEV-011 (ScopePolicy.DepartmentLimits): the department set of each narrowed type the caller holds.
+		var limits = new Dictionary<string, IReadOnlySet<int>>(StringComparer.OrdinalIgnoreCase);
+		foreach (var code in caller.Codes)
+			if (policy.DepartmentLimitOf(code) is { } set)
+				limits[code] = await DepartmentSetAsync(set, ct);
+
+		return new Context(policy, caller, team, teamAndSub, department, senior, limits);
 	}
 
 	private sealed class Context(
@@ -207,11 +283,14 @@ public sealed class RecordScope(ICurrentUser currentUser, IEmployeeDirectory dir
 		IReadOnlySet<int> team,
 		IReadOnlySet<int> teamAndSub,
 		IReadOnlySet<int> department,
-		IReadOnlyDictionary<int, IReadOnlyList<string>> seniorCodes)
+		IReadOnlyDictionary<int, IReadOnlyList<string>> seniorCodes,
+		IReadOnlyDictionary<string, IReadOnlySet<int>> departmentLimits)
 	{
 		public RecordCaller RecordCaller { get; } = new(caller.EmployeeId, caller.Codes);
 
-		public bool HasAllReach => caller.Codes.Any(code => policy.ReachOf(code) == RecordReach.All);
+		public IReadOnlyList<string> Codes => caller.Codes;
+
+		public RecordReach ReachOf(string code) => policy.ReachOf(code);
 
 		/// <summary>BR-ACC-001: a caller is read-only only when every type they hold is read-only.</summary>
 		public bool AllReadOnly => caller.Codes.Count > 0 && caller.Codes.All(policy.ReadOnlyTypes.Contains);
@@ -234,25 +313,51 @@ public sealed class RecordScope(ICurrentUser currentUser, IEmployeeDirectory dir
 
 		public bool IsSelf(int subject) => caller.EmployeeId == subject;
 
+		/// <summary>The type's reach is narrowed to a department set (<see cref="ScopePolicy.DepartmentLimits"/>).</summary>
+		public bool IsNarrowed(string code) => departmentLimits.ContainsKey(code);
+
+		/// <summary>The department set of a narrowed type.</summary>
+		public IReadOnlySet<int> DepartmentsOf(string code) => departmentLimits[code];
+
 		/// <summary>BR-SIG-002: "own" = created by this employee. CreatedBy holds the creator's HRIS
 		/// EmployeeId (ADR 0010), so it is compared with the caller's EmployeeId, never the login id.
 		/// A caller with no EmployeeId owns nothing.</summary>
 		public bool IsOwn(IScopedRecord record) =>
 			record.CreatedBy is { } by && caller.EmployeeId is { } me && by == me;
 
-		/// <summary>BR-ACC-002 self-reach, or any of the caller's types covering the subject.</summary>
-		public bool Visible(int subject) => IsSelf(subject) || caller.Codes.Any(code => TypeCovers(code, subject));
+		/// <summary>BR-ACC-002 self-reach, or any of the caller's types covering the record.</summary>
+		public bool Visible(int subject, int? recordDepartment) =>
+			IsSelf(subject) || caller.Codes.Any(code => TypeCovers(code, subject, recordDepartment));
 
-		/// <summary>The caller's non-read-only types that themselves cover the subject.</summary>
-		public IReadOnlyList<string> Writers(int subject) =>
-			caller.Codes.Where(code => !policy.ReadOnlyTypes.Contains(code) && TypeCovers(code, subject)).ToList();
+		/// <summary>The caller's non-read-only types that themselves cover the record.</summary>
+		public IReadOnlyList<string> Writers(int subject, int? recordDepartment) =>
+			caller.Codes.Where(code => !policy.ReadOnlyTypes.Contains(code) && TypeCovers(code, subject, recordDepartment)).ToList();
+
+		/// <summary>
+		/// BR-ACC-001 / BR-PEV-011: the record is visible to the caller only through read-only types (every
+		/// type read-only, or no writing type covers this record while a read-only one does). Refusals of a
+		/// write on such a record say "view-only".
+		/// </summary>
+		public bool ReadOnlyFor(int subject, int? recordDepartment) =>
+			AllReadOnly
+			|| (Writers(subject, recordDepartment).Count == 0
+				&& caller.Codes.Any(code => policy.ReadOnlyTypes.Contains(code) && TypeCovers(code, subject, recordDepartment)));
+
+		/// <summary>
+		/// One access type covers the record: it reaches the subject (<see cref="TypeReaches"/>) and, when
+		/// the policy narrows it, the record's stored department is in its set (BR-PEV-011). A record with
+		/// no department is in no set.
+		/// </summary>
+		public bool TypeCovers(string code, int subject, int? recordDepartment) =>
+			TypeReaches(code, subject)
+			&& (!departmentLimits.TryGetValue(code, out var set) || (recordDepartment is { } d && set.Contains(d)));
 
 		/// <summary>
 		/// One access type reaches the subject (BR-ACC-001) and, for an overlay subject, outranks
 		/// them (BR-ACC-003). Each type is judged on its own rank, so a second type never lends its
 		/// reach or rank to another; a multi-type caller gets the union of the per-type answers.
 		/// </summary>
-		public bool TypeCovers(string code, int subject)
+		public bool TypeReaches(string code, int subject)
 		{
 			var reaches = policy.ReachOf(code) switch
 			{
@@ -288,12 +393,18 @@ public sealed class RecordScope(ICurrentUser currentUser, IEmployeeDirectory dir
 	/// <c>subject IN (ids)</c> / <c>subject NOT IN (ids)</c>: the ids are an in-memory list captured
 	/// as a query parameter, the subject is the module's own column, and nothing else is called.
 	/// </summary>
-	private static IQueryable<T> Filter<T>(IQueryable<T> query, Expression<Func<T, int>> subject,
-		List<int> ids, bool include)
+	private static Expression InSubjects(Expression subject, List<int> ids, bool include)
 	{
 		Expression<Func<int, bool>> test = include ? id => ids.Contains(id) : id => !ids.Contains(id);
-		var body = new ReplaceParameter(test.Parameters[0], subject.Body).Visit(test.Body);
-		return query.Where(Expression.Lambda<Func<T, bool>>(body, subject.Parameters));
+		return new ReplaceParameter(test.Parameters[0], subject).Visit(test.Body);
+	}
+
+	/// <summary><c>department IN (ids)</c> over the record's stored department; NULL is in no set.</summary>
+	private static Expression InDepartments(Expression department, IReadOnlySet<int> set)
+	{
+		var ids = set.Select(id => (int?)id).ToList();
+		Expression<Func<int?, bool>> test = d => ids.Contains(d);
+		return new ReplaceParameter(test.Parameters[0], department).Visit(test.Body);
 	}
 
 	private sealed class ReplaceParameter(ParameterExpression from, Expression to) : ExpressionVisitor

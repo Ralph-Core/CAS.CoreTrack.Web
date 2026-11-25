@@ -1,3 +1,4 @@
+using CAS.CoreTrack.Application.Common.Access;
 using CAS.CoreTrack.Application.Common.Interfaces;
 using CAS.CoreTrack.Application.Features.Shared.SummaryReport;
 using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.Scr;
@@ -191,5 +192,64 @@ public class SummaryReportBuilderTests
 		var report = await f.Build().BuildAsync(Emp, f.DepartmentId, Start, End);
 
 		Assert.Equal([2], report.Scores.Select(s => s.ScoreSourceId)); // metrics source inactive: no card
+	}
+
+	// ---- BR-PEV-011: the same setting as a department set (HR's reach in Performance Evaluation) ----
+
+	[Fact]
+	public async Task BR_PEV_011_sfr3_set_is_the_departments_mapped_to_the_metrics_source()
+	{
+		var f = new Fixture();
+		f.Maps.Add(new() { MapId = 1, DepartmentId = 30, ScoreSourceId = 1 });
+		f.Maps.Add(new() { MapId = 2, DepartmentId = 31, ScoreSourceId = 1 });
+		f.Maps.Add(new() { MapId = 3, DepartmentId = 32, ScoreSourceId = 2 }); // aggregate card only: not in the set
+
+		var set = await f.Build().Sfr3MetricsDepartmentIdsAsync();
+
+		Assert.Equal([30, 31], set.Order());
+	}
+
+	[Fact]
+	public async Task BR_PEV_011_sfr3_set_defaults_to_department_19_when_nothing_is_mapped()
+	{
+		var f = new Fixture();
+		f.Maps.Add(new() { MapId = 1, DepartmentId = 32, ScoreSourceId = 2 }); // only the aggregate source is mapped
+
+		Assert.Equal([Sfr3Rules.DefaultSfr3DepartmentId], await f.Build().Sfr3MetricsDepartmentIdsAsync());
+	}
+
+	[Fact]
+	public async Task BR_PEV_011_sfr3_set_is_empty_when_the_metrics_source_is_inactive()
+	{
+		var f = new Fixture();
+		f.Sources[0].IsActive = false;
+
+		Assert.Empty(await f.Build().Sfr3MetricsDepartmentIdsAsync());
+	}
+
+	[Theory]
+	[InlineData(new int[0], 19, true)]
+	[InlineData(new int[0], 20, false)]
+	[InlineData(new[] { 30 }, 30, true)]
+	[InlineData(new[] { 30 }, 19, false)]
+	public async Task BR_PEV_011_sfr3_set_agrees_with_the_metrics_card(int[] mapped, int department, bool expected)
+	{
+		var f = new Fixture();
+		foreach (var (d, i) in mapped.Select((d, i) => (d, i))) f.Maps.Add(new() { MapId = i + 1, DepartmentId = d, ScoreSourceId = 1 });
+		var builder = f.Build();
+
+		Assert.Equal(expected, (await builder.Sfr3MetricsDepartmentIdsAsync()).Contains(department));
+		Assert.Equal(expected, (await builder.Sfr3CardsAsync(department)).MetricsSourceId is not null);
+	}
+
+	[Fact]
+	public async Task BR_PEV_011_record_department_sets_read_the_sfr3_set_from_the_summary_report()
+	{
+		var f = new Fixture();
+		f.Maps.Add(new() { MapId = 1, DepartmentId = 30, ScoreSourceId = 1 });
+
+		var set = await new RecordDepartmentSets(f.Build()).GetAsync(RecordDepartmentSet.Sfr3Metrics);
+
+		Assert.Equal([30], set);
 	}
 }

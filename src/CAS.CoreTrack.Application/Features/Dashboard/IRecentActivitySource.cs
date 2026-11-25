@@ -62,6 +62,13 @@ public abstract class RecentActivitySource<T>(IRecordScope scope, IQueryExecutor
 	protected abstract Expression<Func<T, int>> SubjectEmployeeId { get; }
 
 	/// <summary>
+	/// The mapped column holding the record's STORED department. Required when <see cref="Policy"/> has
+	/// <see cref="ScopePolicy.DepartmentLimits"/> (e.g. <see cref="ScopePolicies.PerformanceEvaluation"/>,
+	/// BR-PEV-011); null (the default) for a policy without them.
+	/// </summary>
+	protected virtual Expression<Func<T, int?>>? RecordDepartmentId => null;
+
+	/// <summary>
 	/// Translatable member-init projection to the row, e.g.
 	/// <c>e =&gt; new RecentActivityRow { RecordId = e.ScorecardId, ..., At = e.UpdatedAt ?? e.CreatedAt }</c>.
 	/// Its <see cref="RecentActivityRow.At"/> is the ONLY timestamp: the rows are ordered by it,
@@ -76,7 +83,9 @@ public abstract class RecentActivitySource<T>(IRecordScope scope, IQueryExecutor
 
 		// BR-ACC-008: scope first (ADR 0006), then order and limit, so hidden rows take no slot.
 		// Ordering on the projected At stays in SQL: EF maps r.At back to the column it was set from.
-		var scoped = await scope.ApplyAsync(Query(), Policy, SubjectEmployeeId, ct);
+		var scoped = RecordDepartmentId is { } department
+			? await scope.ApplyAsync(Query(), Policy, SubjectEmployeeId, department, ct)
+			: await scope.ApplyAsync(Query(), Policy, SubjectEmployeeId, ct);
 		// RecordId breaks ties on At, so equal timestamps list in the same order on every load.
 		var ordered = scoped.Select(Project).OrderByDescending(r => r.At).ThenByDescending(r => r.RecordId);
 		return await executor.ToListAsync(ordered.Take(take), ct);

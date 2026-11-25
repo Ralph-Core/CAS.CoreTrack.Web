@@ -18,10 +18,11 @@ public interface IScopedRecord
 	int? CreatedBy { get; }
 
 	/// <summary>
-	/// The subject's department as snapshotted on the record. It is NOT used for reach: Department
-	/// reach compares the subject's CURRENT department from the employee directory with the
-	/// caller's (BR-ACC-001, as the Ops Portal's PipVisibility did). It stays here for modules that
-	/// display or report on the department the record was written in.
+	/// The subject's department as stored on the record. It is NOT used for Department reach: that
+	/// compares the subject's CURRENT department from the employee directory with the caller's
+	/// (BR-ACC-001, as the Ops Portal's PipVisibility did). It IS what a policy's
+	/// <c>ScopePolicy.DepartmentLimits</c> test (BR-PEV-011: HR sees Performance Evaluations stored
+	/// under an SFR3 department), so a module with such a policy must fill it with the stored value.
 	/// </summary>
 	int? DepartmentId { get; }
 

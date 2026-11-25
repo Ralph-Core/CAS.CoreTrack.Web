@@ -35,6 +35,9 @@ public static class DependencyInjection
 		// Summary Report builder shared by Scorecard and Performance Evaluation (name does not end in "Service").
 		services.AddScoped<Features.Shared.SummaryReport.ISummaryReportBuilder, Features.Shared.SummaryReport.SummaryReportBuilder>();
 
+		// The record scope's department sets (BR-PEV-011: HR's SFR3 departments); read from the Summary Report setting.
+		services.AddScoped<Common.Access.IRecordDepartmentSets, Features.Shared.SummaryReport.RecordDepartmentSets>();
+
 		// Shared signature lifecycle (BR-SIG-005/006); lives in Common, so the scan above misses it.
 		services.AddScoped<Common.Records.IRecordLifecycle, Common.Records.RecordLifecycle>();
 

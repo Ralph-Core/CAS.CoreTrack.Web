@@ -79,7 +79,7 @@ public class ScopePolicyTests
 		user.UserId.Returns(CallerUserId);
 		user.GetAccessTypeCodesAsync(Arg.Any<CancellationToken>()).Returns((IReadOnlyCollection<string>)callerCodes);
 
-		return new Org(directory, user, new RecordScope(user, directory));
+		return new Org(directory, user, new RecordScope(user, directory, Substitute.For<IRecordDepartmentSets>()));
 	}
 
 	/// <summary>A record about <paramref name="subject"/>, created by the caller unless it is about the caller.</summary>

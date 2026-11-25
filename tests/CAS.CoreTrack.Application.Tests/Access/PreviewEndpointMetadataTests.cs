@@ -164,4 +164,24 @@ public sealed class PreviewScopePolicyTests
 			Assert.True(Covers(admin, policy.ReachOf(code)),
 				$"{policyName}: ADMIN reach {admin} does not cover {code} reach {policy.ReachOf(code)}.");
 	}
+
+	/// <summary>
+	/// A department limit only narrows, so a previewable type may carry one ADMIN lacks (HR in
+	/// Performance Evaluation, BR-PEV-011); ADMIN carrying one the previewable type lacks would widen.
+	/// </summary>
+	[Theory]
+	[MemberData(nameof(Policies))]
+	public void ADR0006_Preview_AdminDepartmentLimit_IsNoNarrowerThanAnyPreviewableTypes(string policyName)
+	{
+		var policy = PolicyMembers().Single(p => p.Name == policyName).Policy;
+		if (policy.DepartmentLimitOf(AccessTypeCodes.Admin) is not { } adminLimit) return;
+
+		foreach (var code in AccessPreview.PreviewableCodes)
+			Assert.True(policy.ReachOf(code) is RecordReach.None or RecordReach.Own || policy.DepartmentLimitOf(code) == adminLimit,
+				$"{policyName}: ADMIN is limited to {adminLimit} but {code} is not.");
+	}
+
+	[Fact]
+	public void Preview_TheScanFindsThePerformanceEvaluationPolicy() =>
+		Assert.Contains(PolicyMembers(), p => p.Name == nameof(ScopePolicies.PerformanceEvaluation));
 }

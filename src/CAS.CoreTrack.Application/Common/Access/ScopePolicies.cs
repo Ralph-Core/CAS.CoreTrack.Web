@@ -39,4 +39,21 @@ public static class ScopePolicies
 		DeleteSignedTypes = ScopePolicy.Types(Admin, OperationsManager, BusinessProcessManager),
 		DeleteOwnUnsignedTypes = ScopePolicy.Types(DepartmentLead, SeniorTeamLead, TeamLead)
 	};
+
+	/// <summary>
+	/// Performance Evaluation: <see cref="EmployeeRecord"/>'s matrix, except that HR Personnel reaches
+	/// only evaluations whose STORED department is SFR3-mapped (BR-PEV-011; decision #2 / design D2),
+	/// read-only, Pending included (decision #5). One policy with the HR narrowing inside (the plan's
+	/// <c>PerformanceEvaluationHr</c>): a real HR_PERSONNEL holder, an HR-list email and an Admin
+	/// previewing HR all hold the same code, so they all get it. Lists must name the department column
+	/// (<c>ApplyAsync(query, policy, e =&gt; e.EmployeeId, e =&gt; e.DepartmentId)</c>).
+	/// </summary>
+	public static readonly ScopePolicy PerformanceEvaluation = EmployeeRecord with
+	{
+		DepartmentLimits = new Dictionary<string, RecordDepartmentSet>
+		{
+			// BR-PEV-011: HR sees SFR3 evaluations only.
+			[HrPersonnel] = RecordDepartmentSet.Sfr3Metrics
+		}
+	};
 }
