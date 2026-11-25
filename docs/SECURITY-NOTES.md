@@ -245,8 +245,10 @@ access-control endpoints onto their own permission codes remains a possible late
   sanitising refused them. So the same PreCheck pass also bounds the escaped, serialised size and refuses
   "too large" when the bound is over 10,000,000 (ruling R19), before anything escapes or parses the value.
   The bound is the raw length plus, for plain text, `&` +4, `<` `>` +3, `"` `'` +5, U+00A0 +5 and each
-  line +7 (an empty line +11); for HTML, `&` +4 (no entity grows by more), `>` +3 and U+00A0 +5. It may
-  count high, never low. Measured on the 10,000,000 U+00A0 HTML input: before, PreCheck passed and the
+  line +7 (an empty line +11); for HTML, `&` +4 (no entity grows by more), `>` +3 and U+00A0 +5. For
+  plain text it never counts low. For HTML it can count low by the `rel`/`target` the sanitiser adds to
+  links (42 characters per `<a>`, at most about 210 KB under the 5,000-tag cap); the total-length check
+  after sanitising still refuses anything over 10,000,000. Measured on the 10,000,000 U+00A0 HTML input: before, PreCheck passed and the
   sanitiser took 3.2 s and 872 MB; now PreCheck refuses it in under 10 ms with no allocation.
 
   The sanitiser keeps a guard for callers that skip PreCheck (`RichText.ExceedsStructure`). The guard
@@ -299,6 +301,20 @@ access-control endpoints onto their own permission codes remains a possible late
 - **L7: dependency advisories.** A High advisory on SQLitePCLRaw (test projects only) and the
   pre-existing npm advisories are not introduced by this branch and are not fixed on it; tracked
   separately.
+- **OPEN (R21, 2026-11-26): a hostile Supervisor Comment can make its PDF slow and print raw markup.**
+  `RichTextPdf.RendersAsHtml` reuses `RichText.PreCheck`, including the escaped-size bound (R19). Stored
+  HTML is already escaped (`&nbsp;` is 6 characters but bounded at +5, `&amp;` 5 at +4), so a comment the
+  service accepted near 10 MB that is mostly entities or no-break spaces fails the PDF's check and prints
+  as its raw stored string. Measured: about 3 s for 10 M spaces or `&`, and over 9 minutes for
+  `<p>a` + 1,666,000 no-break spaces (1.67 MB request); QuestPDF cannot be cancelled, so each PDF
+  download of that record holds a CPU core. Even before R19 the HTML path took 51 s on that input
+  (QuestPDF lays out very long non-breaking runs slowly). Only a deliberately built comment reaches it:
+  real comments (at most 6 × 1 MB images and 4,000 visible characters) cannot. Who can trigger it: any
+  holder of `scorecard.create`; who pays: anyone in scope who downloads that record's PDF.
+  Fix (not yet done): give the PDF a PreCheck mode without the R19 growth term (it parses stored HTML
+  and never re-serialises it), add a test that every value the service accepts gives
+  `RendersAsHtml == true`, and cap whitespace runs or the PDF's text size (next to R14, the fallback
+  log).
 
 ---
 

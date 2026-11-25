@@ -277,9 +277,11 @@ All are Ralph's steps (the SQL under `references/database/` is his, ADR 0008 sec
   escapes or parses it, so a comment near 10 MB that is heavy in entities is refused.
 
 - **Supervisor Comments in the PDF.** Only a stored value that is HTML by the legacy rule AND passes
-  `RichText.PreCheck` is drawn as formatted text (ruling R12). An unchecked legacy or migrated row that
-  fails PreCheck (comments, `style`, unbalanced tags, or over the size bound) prints as its stored
-  string, tags and all; it is never parsed. A table too wide to draw (more than about 17 columns on A4)
+  `RichText.PreCheck` is drawn as formatted text (ruling R12). A row that fails PreCheck prints as its
+  stored string, tags and all; it is never parsed. That covers unchecked legacy or migrated rows
+  (comments, `style`, unbalanced tags) and, until open item R21 is fixed, also a comment saved through
+  the service that sits near 10 MB and is mostly entities or no-break spaces: the escaped-size bound
+  counts its stored `&nbsp;`/`&amp;` again (see "Open items" below). A table too wide to draw (more than about 17 columns on A4)
   prints each row as one `a | b | c` text line, with that row's images below the line. A tall image is
   scaled to one page and moves whole to the next page when it does not fit in the space left, leaving
   white space at the bottom of the previous page (ruling R13).
@@ -333,3 +335,22 @@ All are Ralph's steps (the SQL under `references/database/` is his, ADR 0008 sec
   before and after a re-upload must expect no difference (BR-SCR-005).
 - "Signed" means the EMPLOYEE signed (glossary); a supervisor-signed scorecard is Pending and still
   editable.
+
+## Open items
+
+- **R21: the PDF can print a hostile Supervisor Comment as raw markup, and render it slowly (open,
+  2026-11-26).** `RichTextPdf.RendersAsHtml` reuses `RichText.PreCheck`, including the escaped-size bound
+  (R19). Stored HTML is already escaped, so a comment the service accepted near 10 MB that is mostly
+  entities or no-break spaces fails the PDF's check and prints as its stored string. The worst measured
+  case (`<p>a` + 1,666,000 no-break spaces, a 1.67 MB request) rendered for over 9 minutes. Real comments
+  cannot reach it (at most 6 × 1 MB images, 4,000 visible characters); a deliberately built one can.
+  Fix: a PreCheck mode for the PDF without the R19 growth term; a test that every value the service
+  accepts gives `RendersAsHtml == true`; cap whitespace runs or the PDF's text size. Details and
+  measurements: `docs/SECURITY-NOTES.md`, "Plan 02 residuals".
+- **Deferred minors from the rich-comments review (2026-11-26):**
+  - Data-URL images inside pasted HTML skip the editor's size and count checks; the server refuses them on
+    submit.
+  - `RichTextPdf` keeps its own copy of the Scorecard limits.
+  - The PDF's plain-text fallback logs no warning (R14).
+  - The comment is parsed twice per form validation, and after a failed submit it is re-parsed on every
+    keystroke (laggy with large screenshots).
