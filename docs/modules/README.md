@@ -6,3 +6,4 @@ One file per module, named `<module>.md` (lowercase, kebab-case). Copy `_TEMPLAT
 |--------|-----|-------|--------|
 | Dashboard (Portal Home) | [dashboard.md](dashboard.md) | Business analyst | Plan 01 |
 | Scorecard | [scorecard.md](scorecard.md) | Business analyst | Plan 02 |
+| Performance Evaluation | [performance-evaluation.md](performance-evaluation.md) | Business analyst | Plan 03 |
