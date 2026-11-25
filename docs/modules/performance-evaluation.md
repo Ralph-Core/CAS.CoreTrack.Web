@@ -21,7 +21,7 @@ It differs from the Scorecard (`docs/modules/scorecard.md`), the lean record wit
 Old portal paths are under `C:\Users\Ralph.Magat\repos\core-ops-portal` (read only), server in
 `Core.Agile.OpsPortal.Web.Server`, client in `cas.opsportal.web.client/src/features/performance_evaluation`.
 
-Carried over (each verified in the old code):
+Carried over (verified in the old code, except as noted in BR-PEV-007):
 
 | Behaviour | Rule | Old code |
 |-----------|------|----------|
@@ -138,8 +138,11 @@ Test names use the rule ID, e.g. `BR_PEV_003_OverallOnBoundary_GetsHigherBand`.
   detail is opened, then it opens read-only.
 - BR-PEV-011: Given an HR caller and an evaluation whose stored department is not SFR3-mapped, when
   its id is opened, then the API answers 404 and the client shows "Not available".
-- BR-PEV-011: Given an HR caller on a visible evaluation, when create, edit, delete, sign or email is
-  attempted, then each answers 409 "View-only access".
+- BR-PEV-011: Given an HR-only caller (only `performanceevaluation.view`) on a visible evaluation, when
+  create, edit, delete, sign or email is attempted, then each answers 403 (missing permission).
+- BR-PEV-011: Given a caller who holds the write permission through another access type (e.g. Team
+  Lead) but reaches the evaluation only through HR reach, when a write is attempted, then it answers
+  409 "View-only access" (BR-ACC-001: each access type judged on its own).
 - BR-PEV-011: Given an HR caller, then no other module and no Administration page is reachable
   (beyond their own My Records, open question (d)).
 - BR-PEV-011: Given two HR emails in active rows, then both callers hold HR_PERSONNEL.
@@ -161,7 +164,7 @@ BR-ACC-001; the table shows the action permissions only.
 | HR Personnel | `performanceevaluation.view` | SFR3 evaluations only, read-only (BR-PEV-011) |
 
 HR Personnel holds `performanceevaluation.view` and nothing else for this module (decision #2), so
-every write is refused (409 "View-only access" once the caller can see the record) and an HR user
+every write is refused: 403 for an HR-only caller (missing permission, design §3.5), 409 "View-only access" for a caller who holds the write permission through another access type but reaches the record only through HR reach; an HR user
 cannot sign an evaluation about themselves unless they also hold another access type. The My Records
 row is granted to all 8 access types including HR (BR-ACC-002); that deviates from the prototype's HR
 sidebar (open question (d)).
