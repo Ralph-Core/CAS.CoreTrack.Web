@@ -235,7 +235,8 @@ public sealed partial class ScorecardDocument(ScorecardDetailDto scorecard) : ID
 			column.Spacing(4);
 			column.Item().Text("COMMENTS AND COMMITMENTS").Bold().FontSize(12);
 			column.Item().Text("Supervisor Comments").Bold();
-			column.Item().Text(string.IsNullOrWhiteSpace(scorecard.SupervisorComments) ? "N/A" : scorecard.SupervisorComments);
+			// BR-SCR-007: rich text (lists, tables, images) as on screen; legacy plain text prints as before.
+			column.Item().Element(c => RichTextPdf.Compose(c, scorecard.SupervisorComments));
 			column.Item().PaddingTop(4).Text("Employee Comments and Commitments").Bold();
 			column.Item().Text(string.IsNullOrWhiteSpace(scorecard.AgentComments) ? "N/A" : scorecard.AgentComments);
 		});
