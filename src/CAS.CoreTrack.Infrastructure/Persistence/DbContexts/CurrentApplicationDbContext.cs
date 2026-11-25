@@ -1,4 +1,5 @@
 using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.App;
+using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.Pev;
 using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.Scr;
 using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.Sfr3;
 using CAS.CoreTrack.Domain.Entities.CurrentApplication.Views;
@@ -26,6 +27,7 @@ public class CurrentApplicationDbContext(DbContextOptions<CurrentApplicationDbCo
 	public DbSet<EmployeeSavedSignature> EmployeeSavedSignatures => Set<EmployeeSavedSignature>();
 	public DbSet<RosterTeam> RosterTeams => Set<RosterTeam>();
 	public DbSet<EmployeeRoster> EmployeeRosters => Set<EmployeeRoster>();
+	public DbSet<HrAccessEmail> HrAccessEmails => Set<HrAccessEmail>();
 
 	// Scorecard (scr schema, references/database/Current/scr_tables.sql).
 	public DbSet<ScoreSource> ScoreSources => Set<ScoreSource>();
@@ -34,6 +36,18 @@ public class CurrentApplicationDbContext(DbContextOptions<CurrentApplicationDbCo
 	public DbSet<ScorecardSignature> ScorecardSignatures => Set<ScorecardSignature>();
 	public DbSet<ScorecardAttendanceRecord> ScorecardAttendanceRecords => Set<ScorecardAttendanceRecord>();
 	public DbSet<ScorecardScoreRecord> ScorecardScoreRecords => Set<ScorecardScoreRecord>();
+
+	// Performance Evaluation (pev schema, references/database/Current/pev_tables.sql). Reuses scr.ScoreSources.
+	public DbSet<EvaluationTemplate> EvaluationTemplates => Set<EvaluationTemplate>();
+	public DbSet<EvaluationSection> EvaluationSections => Set<EvaluationSection>();
+	public DbSet<EvaluationCriterion> EvaluationCriteria => Set<EvaluationCriterion>();
+	public DbSet<EvaluationRatingScale> EvaluationRatingScales => Set<EvaluationRatingScale>();
+	public DbSet<DepartmentTemplateMap> DepartmentTemplateMaps => Set<DepartmentTemplateMap>();
+	public DbSet<Evaluation> Evaluations => Set<Evaluation>();
+	public DbSet<EvaluationResponse> EvaluationResponses => Set<EvaluationResponse>();
+	public DbSet<EvaluationSignature> EvaluationSignatures => Set<EvaluationSignature>();
+	public DbSet<EvaluationAttendanceRecord> EvaluationAttendanceRecords => Set<EvaluationAttendanceRecord>();
+	public DbSet<EvaluationScoreRecord> EvaluationScoreRecords => Set<EvaluationScoreRecord>();
 
 	// SFR3 score tables the summary report reads (sfr3 schema, references/database/Current/sfr3_tables.sql).
 	// Plan 08 (SFR3 module) extends these.
