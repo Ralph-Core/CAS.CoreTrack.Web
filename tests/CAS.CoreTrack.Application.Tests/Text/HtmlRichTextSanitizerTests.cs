@@ -261,6 +261,41 @@ public sealed class HtmlRichTextSanitizerTests
 	}
 
 	[Fact]
+	public void R8_too_many_tags_is_refused()
+	{
+		var atCap = "<p>" + string.Concat(Enumerable.Repeat("<b>x</b>", HtmlRichTextSanitizer.MaxTags - 1)) + "</p>";
+
+		Assert.Equal(HtmlRichTextSanitizer.MaxTags - 1, Sanitizer.Sanitize(atCap).TextLength);
+		Assert.Throws<ArgumentException>(() => Sanitizer.Sanitize(atCap + "<p>y</p>"));
+		Assert.Throws<ArgumentException>(() => Sanitizer.Sanitize("<p>" + string.Concat(Enumerable.Repeat("<br>", HtmlRichTextSanitizer.MaxTags)) + "</p>"));
+		Assert.Throws<ArgumentException>(() =>
+			Sanitizer.Sanitize(string.Concat(Enumerable.Repeat("a\n", HtmlRichTextSanitizer.MaxTags)) + "a"));
+	}
+
+	// R8: unbalanced input still reaches the library (balance is PreCheck's job), and whatever the parser throws on it
+	// comes back as an ArgumentException. This input made AngleSharp throw a NullReferenceException.
+	private const string ParserFailureInput =
+		"<p>x</p></form></i> <!-->--!><!--</><template>><!</em><!--></em>=<select></h1><dt></h1><b id=1><!</div></table" +
+		"></ul><p><p></u><dt><a href=x><b id=3><font></div><br></template><option><b id=3><font><dt><?<li></><nobr><br>" +
+		"<p></a><u></nobr><h1><caption><thead></li> </li><li>'--!><em><u>--!></tr>=</x><td></p><template>--!></li><b id" +
+		"=3><strong><dd><b></div></a></template><p><select></br></p><button><table> </i></i><br><div/><td><table><tr><t" +
+		"d>\"--!>><!-- <div> --></template></br><!--<option><div><div a=\"><math><thead><i><u><strong></template></p></" +
+		"li>'</div><option></form></br><b></li><dt><!-->\"</template><nobr></><div a=<caption></a></ <dd><!--</br><!-- " +
+		"<div> --></div></i></td><li></template></u>=></ul><ul><th><!<p></><!</em></ </x><option>\"</x>></em><template>" +
+		"</template><button></br></div><form><!--></p> <b id=3><ul>>x<div/></nobr><form></p></template></x></ul></td><m" +
+		"ath>-->'x'<font><div><!<b id=2></li></br><nobr><div/><img src=x>'<h1>'\"<b id=1><dd><b>--!><caption>x</p>'</ul" +
+		"><table><tr><td><select><b id=3><nobr><div><tr>\"<caption>=</x><b id=1><em></li><!--><th><dt></x></em>";
+
+	[Fact]
+	public void R8_parser_failure_is_wrapped()
+	{
+		var error = Assert.Throws<ArgumentException>(() => Sanitizer.Sanitize(ParserFailureInput));
+
+		Assert.StartsWith("Rich text could not be processed.", error.Message);
+		Assert.IsType<NullReferenceException>(error.InnerException);
+	}
+
+	[Fact]
 	public void Text_length_counts_visible_text() =>
 		Assert.Equal(4, Sanitizer.Sanitize("<p>ab</p><p> c </p>").TextLength);
 

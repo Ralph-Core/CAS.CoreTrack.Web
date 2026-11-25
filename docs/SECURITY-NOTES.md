@@ -218,14 +218,22 @@ access-control endpoints onto their own permission codes remains a possible late
   comments. A removed element keeps its text, except `script style template iframe object embed svg math
   noscript`, which go with their content. A value that does not start with `<p`, `<ol`, `<ul`, `<table` or
   `<img` is plain text: escaped into paragraphs, then sanitised. Counts (visible text, tables, cells, images)
-  are read from the sanitised output, never the input. Parsing costs time quadratic in nesting depth, so
-  the raw value is capped before anything parses it: `RichText.PreCheck` (Application) refuses more than
-  10,000,000 characters or HTML nested deeper than 100 levels, and the sanitiser itself throws for the
-  same input as a guard. The depth scan (`RichText.ExceedsNesting`) is linear and may over-count but never
-  under-counts: an end tag closes a level only when it names the innermost open element, `<div/>` still
-  opens one, tags, quoted attribute values and comments end where the HTML tokenizer ends them (so an end
-  tag hidden in a comment or attribute does not count), and after a raw-text, script, svg or math tag every
-  later tag counts as a level.
+  are read from the sanitised output, never the input. Parsing deep, large or amplifying HTML costs far
+  more than its length suggests, so the raw value is checked before anything parses it, in one linear,
+  forward-only scan. `RichText.PreCheck` (Application) refuses (as "too large"):
+  - more than 10,000,000 characters;
+  - HTML nested deeper than 100 levels;
+  - more than 5,000 start tags, void ones such as `<br>` included (for plain text, more than 5,000 lines);
+  - HTML that is not balanced. Every end tag must name the innermost open element and nothing may be left
+    open. No start tag may make the parser close elements itself: a block inside a `p`, an `li`, `dd` or
+    `dt` outside its list, or a nested `a`, `nobr` or `button`. Otherwise a few formatting tags get
+    re-opened thousands of times.
+  - `svg`, `math`, `select`, `template`, `frameset`, `plaintext` and `noscript`.
+
+  Tags, quoted attribute values, comments and raw text end where the HTML tokenizer ends them. Names
+  fold ASCII only. The sanitiser checks length, depth and tag count again as a guard
+  (`RichText.ExceedsStructure`; it does not check balance). Its depth count may run high but never low.
+  It also wraps any exception the parser throws in an `ArgumentException`.
 - ~~Signature images are checked by prefix and length, never decoded (audit L1, deferred)~~ —
   **resolved in Plan 02 (2026-11-24).** `SignatureImage.Validate` now requires the PNG data-URL prefix,
   at most 500,000 characters, valid base64, the PNG magic bytes and an IHDR header of at most

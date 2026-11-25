@@ -18,9 +18,11 @@ namespace CAS.CoreTrack.Infrastructure.Text;
 /// Configured once in the constructor and never changed, so one instance is safe to share (registered as a
 /// singleton). The event handlers are static and keep no state.
 /// <para>
-/// R7: parsing costs time quadratic in nesting depth, so <see cref="Sanitize"/> refuses (ArgumentException) input
-/// longer than <see cref="MaxInputLength"/> or HTML nested deeper than <see cref="MaxNestingDepth"/> before
-/// parsing it. That is a guard only: callers run <see cref="RichText.PreCheck"/> first and answer the user from it.
+/// R7/R8: parsing costs time quadratic in nesting depth and linear in tags with a large constant, so
+/// <see cref="Sanitize"/> refuses (ArgumentException) input longer than <see cref="MaxInputLength"/>, nested deeper
+/// than <see cref="MaxNestingDepth"/> or holding more than <see cref="MaxTags"/> tags, before parsing it. Balance is
+/// not checked here. Any exception the parser or the library throws is wrapped in an ArgumentException too. This is
+/// a guard only: callers run <see cref="RichText.PreCheck"/> first and answer the user from it.
 /// </para>
 /// </remarks>
 public sealed class HtmlRichTextSanitizer : IRichTextSanitizer
@@ -28,8 +30,11 @@ public sealed class HtmlRichTextSanitizer : IRichTextSanitizer
 	/// <summary>The longest input parsed at all (the spec's whole-comment cap).</summary>
 	public const int MaxInputLength = 10_000_000;
 
-	/// <summary>The deepest HTML parsed at all, counted by <see cref="RichText.ExceedsNesting"/>.</summary>
+	/// <summary>The deepest HTML parsed at all, counted by <see cref="RichText.ExceedsStructure"/>.</summary>
 	public const int MaxNestingDepth = 100;
+
+	/// <summary>The most start tags, void ones included (paragraphs, for plain text), parsed at all.</summary>
+	public const int MaxTags = 5_000;
 
 	private const string PngPrefix = "data:image/png;base64,";
 	private const string JpegPrefix = "data:image/jpeg;base64,";
@@ -69,15 +74,24 @@ public sealed class HtmlRichTextSanitizer : IRichTextSanitizer
 	{
 		if (string.IsNullOrEmpty(input)) return new RichTextContent(string.Empty, 0, 0, 0, []);
 
-		// R7 guard, before any parse. Plain text needs no depth check: it is escaped, so it never nests.
+		// R7/R8 guard, before any parse.
 		if (input.Length > MaxInputLength)
 			throw new ArgumentException($"Rich text longer than {MaxInputLength} characters is not sanitised.", nameof(input));
-		var isHtml = RichText.IsHtml(input);
-		if (isHtml && RichText.ExceedsNesting(input, MaxNestingDepth))
-			throw new ArgumentException($"Rich text nested deeper than {MaxNestingDepth} levels is not sanitised.", nameof(input));
+		if (RichText.ExceedsStructure(input, MaxNestingDepth, MaxTags))
+			throw new ArgumentException(
+				$"Rich text nested deeper than {MaxNestingDepth} levels or holding more than {MaxTags} tags is not sanitised.",
+				nameof(input));
 
-		var html = _sanitizer.Sanitize(isHtml ? input : RichText.PlainTextToHtml(input));
-		return Measure(html);
+		try
+		{
+			var html = _sanitizer.Sanitize(RichText.IsHtml(input) ? input : RichText.PlainTextToHtml(input));
+			return Measure(html);
+		}
+		catch (Exception e)
+		{
+			// R8: malformed input can make the parser itself fail (an AngleSharp NullReferenceException was found).
+			throw new ArgumentException("Rich text could not be processed.", nameof(input), e);
+		}
 	}
 
 	/// <summary>Measures the stored string by parsing it again, as a browser or the PDF renderer will.</summary>
