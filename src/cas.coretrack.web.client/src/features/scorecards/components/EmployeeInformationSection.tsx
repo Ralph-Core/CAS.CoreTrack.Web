@@ -89,21 +89,25 @@ export function EmployeeInformationSection({ entry }: { entry: ScorecardEntry })
           />
         )}
       />
-      <div className="space-y-1.5 md:max-w-xs">
-        <Label htmlFor={dateId}>Evaluation Date<span aria-hidden className="text-destructive">*</span></Label>
-        <Input
-          id={dateId} type="date" aria-required aria-invalid={errors.evaluationDate ? true : undefined}
-          {...form.register("evaluationDate")}
+      {/* Side by side as in the prototype: the date on the left, the period (dates, then shortcuts) on the right. */}
+      <div className="grid gap-4 md:grid-cols-2">
+        <div className="space-y-1.5">
+          <Label htmlFor={dateId}>Evaluation Date<span aria-hidden className="text-destructive">*</span></Label>
+          <Input
+            id={dateId} type="date" aria-required aria-invalid={errors.evaluationDate ? true : undefined}
+            {...form.register("evaluationDate")}
+          />
+          {errors.evaluationDate ? <p role="alert" className="text-sm text-destructive">{errors.evaluationDate.message}</p> : null}
+        </div>
+        <PeriodPicker
+          label="Evaluation Period"
+          layout="inline"
+          required
+          value={entry.period}
+          onChange={entry.changePeriod}
+          error={errors.periodStartDate?.message ?? errors.periodEndDate?.message}
         />
-        {errors.evaluationDate ? <p role="alert" className="text-sm text-destructive">{errors.evaluationDate.message}</p> : null}
       </div>
-      <PeriodPicker
-        label="Evaluation Period"
-        required
-        value={entry.period}
-        onChange={entry.changePeriod}
-        error={errors.periodStartDate?.message ?? errors.periodEndDate?.message}
-      />
     </FormSection>
   );
 }
