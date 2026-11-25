@@ -33,6 +33,15 @@ export interface RichTextFeatures {
 }
 
 /**
+ * What RichTextField's `ref` exposes, e.g. to react-hook-form's `field.ref`, which calls `focus()` on the
+ * first invalid field after a failed submit.
+ */
+export interface RichTextFieldHandle {
+  /** Focuses the editable area. Does nothing while the editor chunk is still loading. */
+  focus: () => void;
+}
+
+/**
  * What the editor says when it refuses an image. A module passes its server's wording through
  * RichTextField's `imageMessages`; otherwise `defaultImageMessages(limits)` applies.
  */

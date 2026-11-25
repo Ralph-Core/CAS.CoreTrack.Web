@@ -1,6 +1,8 @@
-import { lazy, Suspense, useId, useState, type ReactNode } from "react";
+import { lazy, Suspense, useId, useState, type ReactNode, type Ref } from "react";
 import { Skeleton } from "@shared/components/ui/skeleton";
-import type { RichTextFeatures, RichTextImageMessages, RichTextLimits } from "@shared/coretrack/lib/richText";
+import type {
+  RichTextFeatures, RichTextFieldHandle, RichTextImageMessages, RichTextLimits,
+} from "@shared/coretrack/lib/richText";
 import { cn } from "@shared/lib/cn";
 
 // The editor (react-quill-new + Quill + its CSS) is a separate chunk, loaded on first use.
@@ -32,6 +34,11 @@ export interface RichTextFieldProps {
    * neutral wording built from `limits` ("This field can hold at most 6 images.").
    */
   imageMessages?: RichTextImageMessages;
+  /**
+   * Optional: `focus()` focuses the editable area. Pass react-hook-form's `field.ref` so a failed submit
+   * focuses the editor, as it does a plain input.
+   */
+  ref?: Ref<RichTextFieldHandle>;
 }
 
 const NO_FEATURES: RichTextFeatures = {};
@@ -57,6 +64,7 @@ const NO_FEATURES: RichTextFeatures = {};
  *       value={field.value ?? ""}
  *       onChange={field.onChange}
  *       onBlur={field.onBlur}
+ *       ref={field.ref}
  *       error={fieldState.error?.message}
  *     />
  *   )}
@@ -64,7 +72,7 @@ const NO_FEATURES: RichTextFeatures = {};
  */
 export function RichTextField({
   label, value, onChange, onBlur, description, placeholder, required = false, readOnly = false, error,
-  minHeight = "8rem", className, features = NO_FEATURES, limits, imageMessages,
+  minHeight = "8rem", className, features = NO_FEATURES, limits, imageMessages, ref,
 }: RichTextFieldProps) {
   const baseId = useId();
   const labelId = `${baseId}-label`;
@@ -103,11 +111,12 @@ export function RichTextField({
             limits={limits}
             imageMessages={imageMessages}
             onNotice={setNotice}
+            ref={ref}
           />
         </Suspense>
       </div>
       {notice ? <p id={noticeId} role="alert" className="text-sm text-destructive">{notice}</p> : null}
-      {error ? <p id={errorId} className="text-sm text-destructive">{error}</p> : null}
+      {error ? <p id={errorId} role="alert" className="text-sm text-destructive">{error}</p> : null}
     </div>
   );
 }

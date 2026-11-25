@@ -39,7 +39,7 @@ export default function ScorecardEntryPage() {
             render={({ field, fieldState }) => (
               <RichTextField
                 label="Supervisor Comments" required placeholder="Enter supervisor comments..." minHeight="12rem"
-                value={field.value} onChange={field.onChange} onBlur={field.onBlur} error={fieldState.error?.message}
+                value={field.value} onChange={field.onChange} onBlur={field.onBlur} ref={field.ref} error={fieldState.error?.message}
                 features={SUPERVISOR_COMMENT_FEATURES} limits={SUPERVISOR_COMMENT_LIMITS}
                 imageMessages={SUPERVISOR_COMMENT_IMAGE_MESSAGES}
               />

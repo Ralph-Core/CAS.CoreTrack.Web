@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import ReactQuill, { Quill, type DeltaStatic, type RangeStatic } from "react-quill-new";
 import { shrinkImage } from "@shared/coretrack/lib/imageShrink";
 import {
   cleanEditorHtml, defaultImageMessages, isBlankText, isEmptyRichText,
-  type RichTextFeatures, type RichTextImageMessages, type RichTextLimits,
+  type RichTextFeatures, type RichTextFieldHandle, type RichTextImageMessages, type RichTextLimits,
 } from "@shared/coretrack/lib/richText";
 // Quill's CSS lives only in this lazily loaded chunk, never in the main bundle.
 import "react-quill-new/dist/quill.snow.css";
@@ -27,6 +27,8 @@ export interface RichTextEditorProps {
   imageMessages?: RichTextImageMessages;
   /** A message to show under the editor (an image refused), or null to clear it. */
   onNotice?: (message: string | null) => void;
+  /** RichTextField's ref: `focus()` focuses Quill's editable root. */
+  ref?: Ref<RichTextFieldHandle>;
 }
 
 const Delta = Quill.import("delta");
@@ -144,9 +146,10 @@ function insertTable(quill: Quill): void {
 
 export default function RichTextEditor({
   value, onChange, onBlur, placeholder, required = false, readOnly = false, labelId, describedBy, invalid = false,
-  features, limits, imageMessages, onNotice,
+  features, limits, imageMessages, onNotice, ref: handleRef,
 }: RichTextEditorProps) {
   const ref = useRef<ReactQuill>(null);
+  useImperativeHandle(handleRef, () => ({ focus: () => ref.current?.getEditor().root.focus() }), []);
   // Images still being shrunk: they count toward the limit before they are inserted.
   const pending = useRef(0);
   // What Quill last emitted and what the form received for it. While the form still holds that
