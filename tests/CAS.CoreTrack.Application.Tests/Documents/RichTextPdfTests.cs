@@ -157,13 +157,99 @@ public sealed class RichTextPdfTests
 		AssertPdf(await Render(html));
 	}
 
-	[Fact]
-	public async Task Image_larger_than_the_limit_is_not_decoded()
-	{
-		// SEC H1: the 40000 x 40000 bomb is refused from its header, before any decoder sees it.
-		var html = $"<p><img src=\"{TestPngs.Bomb}\"></p>";
+	// ---- which images are decoded (SEC H1: size and bytes checked from the data URL and header first) ----
 
-		AssertPdf(await Render(html));
+	private const int MaxImageBytes = 1_048_576;
+
+	/// <summary>A PNG whose header says 10 x 10, padded with zeros to <paramref name="length"/> bytes.</summary>
+	private static string PaddedPng(int length)
+	{
+		var header = TestPngs.Header(10, 10);
+		return TestPngs.ToDataUrl([.. header, .. new byte[length - header.Length]]);
+	}
+
+	/// <summary>A JPEG that is only SOI and a SOF0 declaring 10 x 10, padded with zeros to <paramref name="length"/> bytes.</summary>
+	private static string PaddedJpeg(int length)
+	{
+		byte[] header = [0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x0B, 0x08, 0x00, 0x0A, 0x00, 0x0A, 0x01, 0x01, 0x11, 0x00];
+		return "data:image/jpeg;base64," + Convert.ToBase64String([.. header, .. new byte[length - header.Length]]);
+	}
+
+	private static string RefusedImage(string name) => name switch
+	{
+		"bomb" => TestPngs.Bomb,                                          // 40000 x 40000 declared
+		"png one byte over 1 MB" => PaddedPng(MaxImageBytes + 1),         // base64 length at the cap; decoded length over
+		"jpeg one byte over 1 MB" => PaddedJpeg(MaxImageBytes + 1),
+		"png 3 MB" => PaddedPng(3 * MaxImageBytes),                       // refused by the base64 length, never decoded
+		"bad base64 data" => "data:image/png;base64,AAAA",
+		"empty payload" => "data:image/png;base64,",
+		"remote url" => "https://t.test/p.gif",
+		"webp behind the png prefix" => TestPngs.WebpBehindPngPrefix,
+		_ => throw new ArgumentOutOfRangeException(nameof(name)),
+	};
+
+	public static TheoryData<string> RefusedImages =>
+	[
+		"bomb", "png one byte over 1 MB", "jpeg one byte over 1 MB", "png 3 MB", "bad base64 data", "empty payload", "remote url",
+		"webp behind the png prefix",
+	];
+
+	private static (List<RichTextPdf.Block> Blocks, int Decodes) ConvertCounting(string html)
+	{
+		var decodes = 0;
+		var blocks = RichTextPdf.Convert(html, RichTextPdf.A4Content, _ =>
+		{
+			decodes++;
+			return new MemoryStream();
+		});
+		return (blocks, decodes);
+	}
+
+	[Theory]
+	[MemberData(nameof(RefusedImages))]
+	public void Refused_image_is_never_decoded_and_shows_the_placeholder(string name)
+	{
+		var (blocks, decodes) = ConvertCounting($"<p><img src=\"{RefusedImage(name)}\"></p>");
+
+		Assert.Equal(0, decodes);
+		var picture = Assert.IsType<RichTextPdf.Picture>(Assert.Single(blocks));
+		Assert.True(picture.CannotBeShown); // drawn as RichTextPdf.ImageFailed
+	}
+
+	[Theory]
+	[MemberData(nameof(RefusedImages))]
+	public async Task Refused_image_renders(string name)
+	{
+		AssertPdf(await Render($"<p>Before <img src=\"{RefusedImage(name)}\"> after</p>"));
+	}
+
+	[Fact]
+	public void Image_of_exactly_1_MB_with_a_small_header_reaches_the_decoder()
+	{
+		var (blocks, decodes) = ConvertCounting($"<p><img src=\"{PaddedPng(MaxImageBytes)}\"></p>");
+
+		Assert.Equal(1, decodes);
+		Assert.False(Assert.IsType<RichTextPdf.Picture>(Assert.Single(blocks)).CannotBeShown);
+	}
+
+	[Fact]
+	public void Image_the_decoder_rejects_shows_the_placeholder()
+	{
+		var blocks = RichTextPdf.Convert($"<p><img src=\"{SmallPng.Value}\"></p>", RichTextPdf.A4Content,
+			_ => throw new InvalidOperationException("not an image"));
+
+		Assert.True(Assert.IsType<RichTextPdf.Picture>(Assert.Single(blocks)).CannotBeShown);
+	}
+
+	[Fact]
+	public void Real_image_is_decoded_once_and_shown()
+	{
+		var (blocks, decodes) = ConvertCounting($"<p><img src=\"{SmallPng.Value}\"></p>");
+
+		Assert.Equal(1, decodes);
+		var picture = Assert.IsType<RichTextPdf.Picture>(Assert.Single(blocks));
+		Assert.False(picture.CannotBeShown);
+		Assert.Equal((360f, 120f), (picture.Width, picture.Height)); // 480 x 160 px at 0.75 pt/px
 	}
 
 	[Theory]

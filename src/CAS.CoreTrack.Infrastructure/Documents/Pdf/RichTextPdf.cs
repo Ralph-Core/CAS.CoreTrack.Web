@@ -23,8 +23,9 @@ namespace CAS.CoreTrack.Infrastructure.Documents.Pdf;
 /// them that fails it prints as the stored string, tags and all, so no unchecked markup reaches the parser.
 /// </para>
 /// <para>
-/// The work is in two phases. <see cref="Convert"/> parses the HTML, validates each image (data URL, declared size,
-/// a trial decode) and sizes it; anything it throws makes the comment print as its text. Drawing the converted
+/// The work is in two phases. <see cref="Convert(string, Size, Func{byte[], IDisposable})"/> parses the HTML,
+/// validates each image (data URL, at most 1 MB, declared size, a trial decode) and sizes it; anything it throws
+/// makes the comment print as its text. Drawing the converted
 /// blocks then cannot fail: every image box is at most one page high and is placed with an exact height, so it moves
 /// to the next page whole instead of being squeezed or split, and QuestPDF never meets an item larger than a page.
 /// </para>
@@ -168,41 +169,56 @@ internal static class RichTextPdf
 
 	// ---- phase 1: HTML to blocks (may throw; the caller falls back to text) ----
 
-	private abstract record Block;
+	internal abstract record Block;
 
-	private sealed record Paragraph(IReadOnlyList<Run> Runs) : Block;
+	internal sealed record Paragraph(IReadOnlyList<Run> Runs) : Block;
 
-	/// <summary><see cref="Bytes"/> is null when the image cannot be shown.</summary>
-	private sealed record Picture(byte[]? Bytes, float Width, float Height) : Block;
-
-	private sealed record ListBlock(bool Ordered, IReadOnlyList<IReadOnlyList<Block>> Items) : Block;
-
-	private sealed record TableBlock(int Columns, IReadOnlyList<IReadOnlyList<Cell>> Rows) : Block;
-
-	private sealed record Cell(IReadOnlyList<Block> Content);
-
-	private sealed record Run(string Text, Style Style);
-
-	private readonly record struct Style(bool Bold, bool Italic, bool Underline);
-
-	private sealed class Budget
+	/// <summary>
+	/// <see cref="Bytes"/> is null when the image cannot be shown; <see cref="DrawImage"/> draws such a picture as the
+	/// <see cref="ImageFailed"/> line.
+	/// </summary>
+	internal sealed record Picture(byte[]? Bytes, float Width, float Height) : Block
 	{
-		public long Pixels = PixelBudget;
+		public bool CannotBeShown => Bytes is null;
 	}
 
-	private static List<Block> Convert(string html, Size content)
+	internal sealed record ListBlock(bool Ordered, IReadOnlyList<IReadOnlyList<Block>> Items) : Block;
+
+	internal sealed record TableBlock(int Columns, IReadOnlyList<IReadOnlyList<Cell>> Rows) : Block;
+
+	internal sealed record Cell(IReadOnlyList<Block> Content);
+
+	internal sealed record Run(string Text, Style Style);
+
+	internal readonly record struct Style(bool Bold, bool Italic, bool Underline);
+
+	/// <summary>One conversion's settings and running pixel budget. <see cref="Decode"/> is the trial decoder.</summary>
+	private sealed class Context(float maxHeight, Func<byte[], IDisposable> decode)
+	{
+		public float MaxHeight { get; } = maxHeight;
+		public Func<byte[], IDisposable> Decode { get; } = decode;
+		public long Pixels { get; set; } = PixelBudget;
+	}
+
+	private static List<Block> Convert(string html, Size content) =>
+		Convert(html, content, bytes => QuestPDF.Infrastructure.Image.FromBinaryData(bytes));
+
+	/// <summary>
+	/// The blocks <paramref name="html"/> is drawn from. <paramref name="decode"/> is the trial image decoder; tests pass
+	/// one that records whether it ran.
+	/// </summary>
+	internal static List<Block> Convert(string html, Size content, Func<byte[], IDisposable> decode)
 	{
 		var parser = new HtmlParser();
 		using var document = parser.ParseDocument("<!doctype html><html><body>" + html);
-		var maxHeight = Math.Max(1, content.Height - PageReserve);
-		var budget = new Budget();
+		var context = new Context(Math.Max(1, content.Height - PageReserve), decode);
 		var blocks = new List<Block>();
-		BlockFlow(document.Body!.ChildNodes, content.Width, maxHeight, budget, blocks);
+		BlockFlow(document.Body!.ChildNodes, content.Width, context, blocks);
 		return blocks;
 	}
 
 	/// <summary>Block content (the top level): p, ol, ul, table, img; anything else is gathered as inline content.</summary>
-	private static void BlockFlow(INodeList nodes, float width, float maxHeight, Budget budget, List<Block> output)
+	private static void BlockFlow(INodeList nodes, float width, Context context, List<Block> output)
 	{
 		var pending = new List<INode>();
 		foreach (var node in nodes)
@@ -211,9 +227,9 @@ internal static class RichTextPdf
 			if (name is "p" or "ol" or "ul" or "table")
 			{
 				Flush();
-				if (name == "p") InlineFlow(node.ChildNodes, default, width, maxHeight, budget, output);
-				else if (name == "table") output.Add(Table((IElement)node, width, maxHeight, budget));
-				else output.Add(List((IElement)node, width, maxHeight, budget));
+				if (name == "p") InlineFlow(node.ChildNodes, default, width, context, output);
+				else if (name == "table") output.Add(Table((IElement)node, width, context));
+				else output.Add(List((IElement)node, width, context));
 			}
 			else if (node is IText text && string.IsNullOrWhiteSpace(text.Data) && pending.Count == 0)
 			{
@@ -230,26 +246,26 @@ internal static class RichTextPdf
 		void Flush()
 		{
 			if (pending.Count == 0) return;
-			InlineFlow(pending, default, width, maxHeight, budget, output);
+			InlineFlow(pending, default, width, context, output);
 			pending.Clear();
 		}
 	}
 
-	private static ListBlock List(IElement list, float width, float maxHeight, Budget budget)
+	private static ListBlock List(IElement list, float width, Context context)
 	{
 		var itemWidth = Math.Max(1, width - ListIndent - MarkerWidth - MarkerGap);
 		var items = new List<IReadOnlyList<Block>>();
 		foreach (var li in list.Children)
 		{
 			var blocks = new List<Block>();
-			InlineFlow(li.ChildNodes, default, itemWidth, maxHeight, budget, blocks);
+			InlineFlow(li.ChildNodes, default, itemWidth, context, blocks);
 			items.Add(blocks);
 		}
 
 		return new ListBlock(list.LocalName == "ol", items);
 	}
 
-	private static Block Table(IElement table, float width, float maxHeight, Budget budget)
+	private static Block Table(IElement table, float width, Context context)
 	{
 		// The grammar allows table > thead|tbody > tr > td|th and no table inside a cell.
 		var rows = table.Children.SelectMany(section => section.Children).Where(e => e.LocalName == "tr").ToList();
@@ -277,7 +293,7 @@ internal static class RichTextPdf
 			foreach (var cell in row.Children)
 			{
 				var blocks = new List<Block>();
-				InlineFlow(cell.ChildNodes, new Style(Bold: cell.LocalName == "th", false, false), cellWidth, maxHeight, budget, blocks);
+				InlineFlow(cell.ChildNodes, new Style(Bold: cell.LocalName == "th", false, false), cellWidth, context, blocks);
 				cells.Add(new Cell(blocks));
 			}
 
@@ -293,7 +309,7 @@ internal static class RichTextPdf
 	/// Inline content (a paragraph, list item or cell): text runs with their style, br as a line break. An image ends
 	/// the text before it and becomes its own block. An empty flow is one blank line, as the editor's <c>&lt;p&gt;&lt;br&gt;&lt;/p&gt;</c>.
 	/// </summary>
-	private static void InlineFlow(IEnumerable<INode> nodes, Style style, float width, float maxHeight, Budget budget, List<Block> output)
+	private static void InlineFlow(IEnumerable<INode> nodes, Style style, float width, Context context, List<Block> output)
 	{
 		var runs = new List<Run>();
 		var emitted = false;
@@ -315,7 +331,7 @@ internal static class RichTextPdf
 							return;
 						case "img":
 							EndText(final: false);
-							output.Add(Image(element.GetAttribute("src"), width, maxHeight, budget));
+							output.Add(Image(element.GetAttribute("src"), width, context));
 							emitted = true;
 							return;
 						case "strong" or "b":
@@ -358,13 +374,19 @@ internal static class RichTextPdf
 	}
 
 	/// <summary>
-	/// An image block: a PNG or JPEG data URL whose header declares at most 2000 x 4000 (SEC H1: checked before any
-	/// decoder runs), within the pixel budget, and that decodes. Anything else is <see cref="ImageFailed"/>.
+	/// An image block: a PNG or JPEG data URL of at most 1 MB whose header declares at most 2000 x 4000 (SEC H1: both
+	/// checked before any decoder runs), within the pixel budget, and that decodes. Anything else is
+	/// <see cref="ImageFailed"/>.
 	/// </summary>
-	private static Picture Image(string? src, float width, float maxHeight, Budget budget)
+	private static Picture Image(string? src, float width, Context context)
 	{
 		var failed = new Picture(null, 0, 0);
+
+		// The base64 length first, so an oversized payload is not even base64-decoded; then the decoded length
+		// (padding lets a payload just over the limit through the first check).
+		if (src is null || src.Length > MaxDataUrlLength(src)) return failed;
 		if (!ImageHeaders.TryParseDataUrl(src, out var mime, out var bytes) || bytes.Length == 0) return failed;
+		if (bytes.Length > Limits.MaxImageBytes) return failed;
 
 		int pixelWidth, pixelHeight;
 		var sized = mime == ImageHeaders.PngMime
@@ -373,21 +395,33 @@ internal static class RichTextPdf
 		if (!sized || pixelWidth > Limits.MaxImageWidth || pixelHeight > Limits.MaxImageHeight) return failed;
 
 		var pixels = (long)pixelWidth * pixelHeight;
-		if (pixels > budget.Pixels) return failed;
+		if (pixels > context.Pixels) return failed;
 
 		try
 		{
 			// A trial decode, so a bad file is found here and not while the PDF is laid out.
-			using var _ = QuestPDF.Infrastructure.Image.FromBinaryData(bytes);
+			using var _ = context.Decode(bytes);
 		}
 		catch (Exception)
 		{
 			return failed;
 		}
 
-		budget.Pixels -= pixels;
-		var (boxWidth, boxHeight) = ImageBox(pixelWidth, pixelHeight, width, maxHeight);
+		context.Pixels -= pixels;
+		var (boxWidth, boxHeight) = ImageBox(pixelWidth, pixelHeight, width, context.MaxHeight);
 		return new Picture(bytes, boxWidth, boxHeight);
+	}
+
+	/// <summary>
+	/// The longest data URL that can hold <see cref="RichTextLimits.MaxImageBytes"/>: its prefix plus the padded base64
+	/// length of that many bytes. Any other src is answered by TryParseDataUrl's prefix check.
+	/// </summary>
+	private static int MaxDataUrlLength(string src)
+	{
+		// "data:" + MIME type + ";base64,", the two forms TryParseDataUrl accepts.
+		var mime = src.StartsWith("data:" + ImageHeaders.JpegMime, StringComparison.Ordinal) ? ImageHeaders.JpegMime : ImageHeaders.PngMime;
+		var prefix = "data:".Length + mime.Length + ";base64,".Length;
+		return prefix + (Limits.MaxImageBytes + 2) / 3 * 4;
 	}
 
 	/// <summary>HTML whitespace (space, tab, CR, LF, FF) runs become one space; a no-break space stays.</summary>
