@@ -22,6 +22,9 @@ public class ScorecardSignatureConfiguration : IEntityTypeConfiguration<Scorecar
 
 		// Serves "a scorecard's signatures" and the FK to Scorecards.
 		builder.HasIndex(e => e.ScorecardId).HasDatabaseName("IX_Signatures_ScorecardId");
+		// One live signature per role per scorecard (BR-SIG-006; Manual/scr_align_2_SignatureRoleUnique.sql).
+		builder.HasIndex(e => new { e.ScorecardId, e.Role }).IsUnique()
+			.HasFilter("([IsDeleted]=(0))").HasDatabaseName("UX_Signatures_ScorecardId_Role_Live");
 
 		builder.HasOne(d => d.Scorecard).WithMany(p => p.Signatures)
 			.HasForeignKey(d => d.ScorecardId)
