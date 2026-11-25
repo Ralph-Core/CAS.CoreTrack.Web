@@ -1,4 +1,4 @@
-using System.Buffers.Binary;
+using CAS.CoreTrack.Application.Common.Images;
 
 namespace CAS.CoreTrack.Application.Common.Records;
 
@@ -30,8 +30,6 @@ public static class SignatureImage
 	public const string UnreadableMessage = "The signature could not be read. Clear it and sign again.";
 	public const string TooLargeMessage = "The signature is too large. Clear it and sign again.";
 
-	private static ReadOnlySpan<byte> PngSignature => [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
-
 	/// <summary>Null when the image is acceptable, otherwise the message to show.</summary>
 	public static string? Validate(string? value)
 	{
@@ -62,23 +60,8 @@ public static class SignatureImage
 	/// first (data length 13, type "IHDR", then width and height as big-endian 32-bit values, each 1 to
 	/// 2^31-1). False for anything else.
 	/// </summary>
-	public static bool TryReadPngSize(ReadOnlySpan<byte> bytes, out int width, out int height)
-	{
-		width = height = 0;
-		if (bytes.Length < 24
-			|| !bytes[..8].SequenceEqual(PngSignature)
-			|| BinaryPrimitives.ReadUInt32BigEndian(bytes[8..12]) != 13
-			|| !bytes[12..16].SequenceEqual("IHDR"u8))
-			return false;
-
-		var w = BinaryPrimitives.ReadUInt32BigEndian(bytes[16..20]);
-		var h = BinaryPrimitives.ReadUInt32BigEndian(bytes[20..24]);
-		if (w is 0 or > int.MaxValue || h is 0 or > int.MaxValue)
-			return false;
-
-		(width, height) = ((int)w, (int)h);
-		return true;
-	}
+	public static bool TryReadPngSize(ReadOnlySpan<byte> bytes, out int width, out int height) =>
+		ImageHeaders.TryReadPngSize(bytes, out width, out height);
 
 	private static bool IsWithinSize(int width, int height) => width <= MaxWidth && height <= MaxHeight;
 }
