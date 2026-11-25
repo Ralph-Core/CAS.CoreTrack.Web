@@ -67,8 +67,11 @@ public class RichTextTests
 		{ "total", Content(total: 10_000_001) },
 		{ "required", Content(text: 0) },
 		{ "text", Content(text: 4001, images: Enumerable.Repeat(TestPngs.DataUrl, 7).ToArray()) },
-		// An oversized src is refused before it is decoded.
-		{ "large", Content(images: "data:image/png;base64," + new string('A', 1_398_104 + 4)) },
+		// The length cap runs before decoding: '!' is not base64, so only the cap can answer "large".
+		{ "bad", Content(images: "data:image/png;base64," + new string('!', 1_398_104)) },
+		{ "large", Content(images: "data:image/png;base64," + new string('!', 1_398_104 + 1)) },
+		{ "bad", Content(images: "data:image/jpeg;base64," + new string('!', 1_398_104)) },
+		{ "large", Content(images: "data:image/jpeg;base64," + new string('!', 1_398_104 + 1)) },
 		// An empty payload is not an image.
 		{ "bad", Content(images: "data:image/png;base64,") },
 	};
