@@ -1,6 +1,7 @@
 using CAS.CoreTrack.Application.Common.Access;
 using CAS.CoreTrack.Application.Common.Documents;
 using CAS.CoreTrack.Application.Common.Interfaces;
+using CAS.CoreTrack.Application.Common.Text;
 using CAS.CoreTrack.Application.Tests.Access;
 using CAS.CoreTrack.Infrastructure.Documents;
 using CAS.CoreTrack.Infrastructure.Persistence;
@@ -8,6 +9,7 @@ using CAS.CoreTrack.Infrastructure.Persistence.DbContexts;
 using CAS.CoreTrack.Infrastructure.Persistence.Interceptors;
 using CAS.CoreTrack.Infrastructure.Persistence.UnitOfWork;
 using CAS.CoreTrack.Infrastructure.Records;
+using CAS.CoreTrack.Infrastructure.Text;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -155,6 +157,7 @@ public sealed class ScorecardDb : IDisposable
 		services.AddScoped(_ => Substitute.For<IUserAccessRepository>());
 		services.AddScoped<IUnitOfWork, UnitOfWork>();
 		services.AddScoped<IRecordScope, RecordScope>();
+		services.AddSingleton<IRichTextSanitizer, HtmlRichTextSanitizer>();
 		services.AddSingleton<IPdfRenderer>(Pdf);
 		services.AddSingleton<IEmailSender>(Email);
 		services.AddSingleton<IEmailTemplate, HtmlEmailTemplate>();

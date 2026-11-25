@@ -4,6 +4,7 @@ using CAS.CoreTrack.Application.Common.Exceptions;
 using CAS.CoreTrack.Application.Common.Interfaces;
 using CAS.CoreTrack.Application.Common.Models;
 using CAS.CoreTrack.Application.Common.Records;
+using CAS.CoreTrack.Application.Common.Text;
 using CAS.CoreTrack.Application.Features.Shared.SummaryReport;
 using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.Scr;
 using Mapster;
@@ -29,6 +30,7 @@ public sealed class ScorecardService(
 	IEmailTemplate emailTemplate,
 	IEmailLinks emailLinks,
 	IDateTimeProvider clock,
+	IRichTextSanitizer sanitizer,
 	ILogger<ScorecardService> logger) : IScorecardService
 {
 	private static readonly ScopePolicy Policy = ScorecardReader.Policy;
@@ -146,6 +148,8 @@ public sealed class ScorecardService(
 		// once; the snapshot below decides the SFR3 cards from this same stored value.
 		var placement = await _reader.PlacementAsync(request.EmployeeId, ct);
 
+		var comments = CleanSupervisorComments(request.SupervisorComments);
+
 		var scorecard = new Scorecard
 		{
 			EmployeeId = request.EmployeeId,
@@ -156,7 +160,7 @@ public sealed class ScorecardService(
 			EvaluationDate = request.EvaluationDate!.Value,
 			PeriodStartDate = request.PeriodStartDate!.Value,
 			PeriodEndDate = request.PeriodEndDate!.Value,
-			SupervisorComments = request.SupervisorComments,
+			SupervisorComments = comments,
 			Status = RecordStatus.Pending,
 			IsDeleted = false
 		};
@@ -182,11 +186,14 @@ public sealed class ScorecardService(
 		// BR-SIG-002: Admin/OM/BPM any, DL/STL/TL their own, only until the employee signs (409 after).
 		await scope.EnsureCanEditAsync(Policy, ScorecardReader.Ref(id), ScorecardSignedRecord.Of(scorecard), ct);
 
+		// BR-SCR-007: after the scope and signed checks, so a 404 or 409 wins over a 400.
+		var comments = CleanSupervisorComments(request.SupervisorComments);
+
 		// Not null past the scope check (a null record is its 404).
 		scorecard!.EvaluationDate = request.EvaluationDate!.Value;
 		scorecard.PeriodStartDate = request.PeriodStartDate!.Value;
 		scorecard.PeriodEndDate = request.PeriodEndDate!.Value;
-		scorecard.SupervisorComments = request.SupervisorComments;
+		scorecard.SupervisorComments = comments;
 
 		// BR-SCR-005: refreshed on each edit while unsigned (the edit check above guarantees unsigned).
 		// The snapshot rows are derived data with no IsDeleted: they are replaced, not soft-deleted.
@@ -254,6 +261,35 @@ public sealed class ScorecardService(
 	}
 
 	// ---- helpers ------------------------------------------------------------------------------
+
+	/// <summary>
+	/// BR-SCR-007: the stored Supervisor Comments. Order (rulings R7-R9): PreCheck the raw value (size, depth, grammar),
+	/// sanitise (an <see cref="ArgumentException"/> is the guard refusing it, so the TooLarge message), then the limits.
+	/// </summary>
+	private string CleanSupervisorComments(string? raw)
+	{
+		var limits = ScorecardRules.SupervisorCommentLimits;
+		var messages = ScorecardRules.SupervisorCommentMessages;
+
+		if (RichText.PreCheck(raw, limits, messages) is { } refused) throw Refused(refused);
+
+		RichTextContent content;
+		try
+		{
+			content = sanitizer.Sanitize(raw);
+		}
+		catch (ArgumentException)
+		{
+			throw Refused(messages.TooLarge);
+		}
+
+		if (RichText.Check(content, limits, messages) is { } message) throw Refused(message);
+
+		return content.Html;
+	}
+
+	private static ValidationException Refused(string message) =>
+		new(new Dictionary<string, string[]> { ["SupervisorComments"] = [message] });
 
 	/// <summary>Tracked with the given children; null when missing or deleted (ADR 0002), passed straight to the scope.</summary>
 	private Task<Scorecard?> LoadTrackedAsync(int id, CancellationToken ct,

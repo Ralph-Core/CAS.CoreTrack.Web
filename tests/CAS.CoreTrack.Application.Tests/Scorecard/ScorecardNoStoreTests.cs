@@ -2,6 +2,7 @@ using System.Reflection;
 using CAS.CoreTrack.Web.Server.Controllers;
 using CAS.CoreTrack.Web.Server.Filters;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Abstractions;
 using Microsoft.AspNetCore.Mvc.Filters;
@@ -21,6 +22,13 @@ public sealed class ScorecardNoStoreTests
 	[InlineData(nameof(ScorecardsController.GetSummaryReport))] // attendance and SFR3 data about a person
 	public void SEC_L1_record_reads_and_the_pdf_are_no_store(string action) =>
 		Assert.NotNull(typeof(ScorecardsController).GetMethod(action)!.GetCustomAttribute<NoStoreAttribute>());
+
+	[Theory]
+	[InlineData(nameof(ScorecardsController.Create))]
+	[InlineData(nameof(ScorecardsController.Update))]
+	public void BR_SCR_007_create_and_update_carry_the_request_size_limit(string action) =>
+		Assert.Equal(16_000_000, ((IRequestSizeLimitMetadata)typeof(ScorecardsController).GetMethod(action)!
+			.GetCustomAttribute<RequestSizeLimitAttribute>()!).MaxRequestBodySize);
 
 	[Fact]
 	public void SEC_L1_no_store_sets_cache_control_and_pragma()

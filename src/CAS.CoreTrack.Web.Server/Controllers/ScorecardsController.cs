@@ -53,12 +53,14 @@ public class ScorecardsController(
 		Ok(await service.GetSummaryReportAsync(request, ct));
 
 	[HttpPost]
+	[RequestSizeLimit(16_000_000)] // BR-SCR-007: rich comments carry screenshots; IIS maxAllowedContentLength must stay above 12 MB
 	[HasPermission("scorecard.create")]
 	public async Task<ActionResult<ApiResponse<ScorecardDetailDto>>> Create(
 		[FromBody] CreateScorecardRequest request, CancellationToken ct) =>
 		Ok(await service.CreateAsync(request, ct));
 
 	[HttpPut("{id:int}")]
+	[RequestSizeLimit(16_000_000)] // BR-SCR-007
 	[HasPermission("scorecard.edit")]
 	public async Task<ActionResult<ApiResponse<ScorecardDetailDto>>> Update(
 		int id, [FromBody] UpdateScorecardRequest request, CancellationToken ct) =>

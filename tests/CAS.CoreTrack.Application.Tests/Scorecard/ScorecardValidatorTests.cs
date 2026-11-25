@@ -75,21 +75,32 @@ public class ScorecardValidatorTests
 	// ---- SEC L5: bounded comments and period ----
 
 	[Fact]
-	public void BR_SCR_001_supervisor_comments_are_at_most_4000_characters_on_create_and_edit()
+	public void BR_SCR_007_validator_leaves_the_4000_text_cap_to_the_service()
 	{
-		var max = new string('x', 4000);
-		var over = max + "x";
+		// The cap counts visible text of the sanitised value, so it moved to ScorecardService.
+		var over = new string('x', 4001);
 		var edit = new UpdateScorecardRequest
 		{
 			EvaluationDate = Valid.EvaluationDate, PeriodStartDate = Valid.PeriodStartDate, PeriodEndDate = Valid.PeriodEndDate
 		};
 
-		Assert.Empty(Errors(Valid with { SupervisorComments = max }));
-		Assert.Equal([ScorecardMessages.SupervisorCommentsTooLong], Errors(Valid with { SupervisorComments = over }));
-		Assert.True(new UpdateScorecardRequestValidator().Validate(edit with { SupervisorComments = max }).IsValid);
-		Assert.Equal([ScorecardMessages.SupervisorCommentsTooLong],
-			new UpdateScorecardRequestValidator().Validate(edit with { SupervisorComments = over }).Errors.Select(e => e.ErrorMessage));
+		Assert.Empty(Errors(Valid with { SupervisorComments = over }));
+		Assert.True(new UpdateScorecardRequestValidator().Validate(edit with { SupervisorComments = over }).IsValid);
 		Assert.Equal("Supervisor comments must be 4,000 characters or fewer.", ScorecardMessages.SupervisorCommentsTooLong);
+	}
+
+	[Fact]
+	public void Raw_supervisor_comments_over_the_ceiling_are_refused()
+	{
+		var over = new string('x', 12_000_001);
+		var edit = new UpdateScorecardRequest
+		{
+			EvaluationDate = Valid.EvaluationDate, PeriodStartDate = Valid.PeriodStartDate, PeriodEndDate = Valid.PeriodEndDate
+		};
+
+		Assert.Equal([ScorecardMessages.SupervisorCommentsTooLarge], Errors(Valid with { SupervisorComments = over }));
+		Assert.Equal([ScorecardMessages.SupervisorCommentsTooLarge],
+			new UpdateScorecardRequestValidator().Validate(edit with { SupervisorComments = over }).Errors.Select(e => e.ErrorMessage));
 	}
 
 	[Fact]

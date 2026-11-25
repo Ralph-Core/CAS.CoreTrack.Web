@@ -254,8 +254,23 @@ All are Ralph's steps (the SQL under `references/database/` is his, ADR 0008 sec
    their own plans.
 5. Fill `Email:*` per environment (`From`, `Smtp:*`, `AppUrl`); committed settings hold empty values.
 6. Run `npm run verify:templates` once the working tree is clean (it was skipped on a dirty tree).
+7. Production IIS `maxAllowedContentLength` must stay above 12 MB (rich Supervisor Comments with
+   screenshots; the API accepts 16,000,000 bytes on create and update).
 
 ## Known gotchas
+
+- **Supervisor Comments are rich text (BR-SCR-007).** Limits: visible text at most 4,000 characters; 6
+  images (PNG or JPEG, 1 MB and 2,000 x 4,000 pixels each); 10 tables and 600 cells; 10,000,000
+  characters of HTML in total; nesting depth 100 and 5,000 tags. On create and edit the service runs
+  `RichText.PreCheck` on the raw value first, then the sanitiser, then `RichText.Check`; the validators
+  only keep "required" and a 12,000,000-character raw ceiling. In `UpdateAsync` the comments are cleaned
+  after the scope and signed checks, so 404 and 409 win over 400. Only editor-style HTML is accepted:
+  every other markup (scripts, event attributes, comments, `style`, unknown tags) is refused as
+  "Supervisor comments contain formatting that cannot be saved". Size, depth and tag-count refusals say
+  "too large". The legacy rule: a value that does not start with p, ol, ul, table or img is plain text,
+  and is stored escaped, one paragraph per line (migrated comments are saved this way on their next
+  edit). Create and update take up to 16,000,000 bytes (`[RequestSizeLimit]`). Tall images are scaled
+  to fit the page in the PDF.
 
 - **Dev note: run the align scripts before testing this module against a database.** Without
   `scr_align_1`, the list page loads but opening any record fails with "Could not load the

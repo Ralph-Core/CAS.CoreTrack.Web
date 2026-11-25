@@ -1,4 +1,5 @@
 using CAS.CoreTrack.Application.Common.Records;
+using CAS.CoreTrack.Application.Common.Text;
 using FluentValidation;
 
 namespace CAS.CoreTrack.Application.Features.Scorecards;
@@ -20,6 +21,13 @@ public static class ScorecardMessages
 
 	// SEC L5: bounds the old form did not have.
 	public const string SupervisorCommentsTooLong = "Supervisor comments must be 4,000 characters or fewer.";
+	// BR-SCR-007: rich Supervisor Comments. Task 7 copies these strings to the client.
+	public const string SupervisorCommentsTooManyImages = "Supervisor comments can hold at most 6 images.";
+	public const string SupervisorCommentsBadImage = "Images in supervisor comments must be PNG or JPEG.";
+	public const string SupervisorCommentsImageTooLarge = "Each image in supervisor comments must be at most 1 MB and 2,000 × 4,000 pixels.";
+	public const string SupervisorCommentsTooManyTables = "Supervisor comments can hold at most 10 tables and 600 cells.";
+	public const string SupervisorCommentsTooLarge = "Supervisor comments are too large. Remove some images or tables.";
+	public const string SupervisorCommentsUnsupported = "Supervisor comments contain formatting that cannot be saved. Paste the content again.";
 	public const string AgentCommentsTooLong = "Agent comments/commitments must be 4,000 characters or fewer.";
 	public const string PeriodTooLong = "Evaluation period must be 366 days or fewer.";
 }
@@ -28,6 +36,27 @@ internal static class ScorecardRules
 {
 	/// <summary>SEC L5: each comment field holds at most this many characters.</summary>
 	public const int MaxCommentLength = 4000;
+
+	/// <summary>
+	/// BR-SCR-007: the raw Supervisor Comments ceiling, checked by the validators before anything parses the value.
+	/// Above the 10,000,000-character sanitised limit so the service's own message answers first for real content.
+	/// </summary>
+	public const int MaxRawSupervisorCommentsLength = 12_000_000;
+
+	/// <summary>BR-SCR-007: nesting and start-tag caps are within the sanitiser guard's (depth 100, 5,000 tags).</summary>
+	public static readonly RichTextLimits SupervisorCommentLimits = new(
+		MaxTextLength: MaxCommentLength, MaxImages: 6, MaxImageBytes: 1_048_576, MaxImageWidth: 2000, MaxImageHeight: 4000,
+		MaxTables: 10, MaxCells: 600, MaxTotalLength: 10_000_000, MaxNestingDepth: 100, MaxTags: 5000);
+
+	public static readonly RichTextMessages SupervisorCommentMessages = new(
+		Required: ScorecardMessages.SupervisorCommentsRequired,
+		TextTooLong: ScorecardMessages.SupervisorCommentsTooLong,
+		TooManyImages: ScorecardMessages.SupervisorCommentsTooManyImages,
+		BadImage: ScorecardMessages.SupervisorCommentsBadImage,
+		ImageTooLarge: ScorecardMessages.SupervisorCommentsImageTooLarge,
+		TooManyTables: ScorecardMessages.SupervisorCommentsTooManyTables,
+		TooLarge: ScorecardMessages.SupervisorCommentsTooLarge,
+		Unsupported: ScorecardMessages.SupervisorCommentsUnsupported);
 
 	/// <summary>SEC L5: a period spans at most this many days, both ends included (a leap year fits).</summary>
 	public const int MaxPeriodDays = 366;
@@ -77,8 +106,8 @@ public sealed class CreateScorecardRequestValidator : AbstractValidator<CreateSc
 		// formSchema.js:59 trims first: comments of spaces are missing.
 		RuleFor(x => x.SupervisorComments).Must(c => !string.IsNullOrWhiteSpace(c))
 			.WithMessage(ScorecardMessages.SupervisorCommentsRequired);
-		RuleFor(x => x.SupervisorComments).MaximumLength(ScorecardRules.MaxCommentLength)
-			.WithMessage(ScorecardMessages.SupervisorCommentsTooLong); // SEC L5
+		RuleFor(x => x.SupervisorComments).MaximumLength(ScorecardRules.MaxRawSupervisorCommentsLength)
+			.WithMessage(ScorecardMessages.SupervisorCommentsTooLarge); // BR-SCR-007; the 4,000 text cap is the service's
 		ScorecardRules.Signature(RuleFor(x => x.SupervisorSignature), ScorecardMessages.SupervisorSignatureRequired);
 	}
 }
@@ -92,8 +121,8 @@ public sealed class UpdateScorecardRequestValidator : AbstractValidator<UpdateSc
 		ScorecardRules.Period(this, x => x.PeriodStartDate, x => x.PeriodEndDate);
 		RuleFor(x => x.SupervisorComments).Must(c => !string.IsNullOrWhiteSpace(c))
 			.WithMessage(ScorecardMessages.SupervisorCommentsRequired);
-		RuleFor(x => x.SupervisorComments).MaximumLength(ScorecardRules.MaxCommentLength)
-			.WithMessage(ScorecardMessages.SupervisorCommentsTooLong); // SEC L5
+		RuleFor(x => x.SupervisorComments).MaximumLength(ScorecardRules.MaxRawSupervisorCommentsLength)
+			.WithMessage(ScorecardMessages.SupervisorCommentsTooLarge); // BR-SCR-007; the 4,000 text cap is the service's
 	}
 }
 

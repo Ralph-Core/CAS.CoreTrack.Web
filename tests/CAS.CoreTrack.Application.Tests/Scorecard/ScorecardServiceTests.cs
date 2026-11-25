@@ -66,6 +66,104 @@ public sealed class ScorecardServiceTests : IDisposable
 		SupervisorComments = comments
 	};
 
+	// ---- BR-SCR-007: rich Supervisor Comments ----------------------------------------------
+
+	private static string Img => $"<img src=\"{Png}\">";
+
+	private async Task<ValidationException> RefusedAsync(string comments)
+	{
+		var ex = await Assert.ThrowsAsync<ValidationException>(
+			() => As(TlA, s => s.CreateAsync(NewScorecard(Agent10) with { SupervisorComments = comments })));
+		Assert.Equal(0, _db.Scalar("SELECT COUNT(*) FROM scr.Scorecards"));
+		return ex;
+	}
+
+	private string? Stored(int id) => _db.Text($"SELECT SupervisorComments FROM scr.Scorecards WHERE ScorecardId = {id}");
+
+	[Fact]
+	public async Task BR_SCR_007_create_stores_the_sanitised_comment()
+	{
+		var id = (await As(TlA, s => s.CreateAsync(NewScorecard(Agent10) with
+		{
+			SupervisorComments = "<p>Keep <span class=\"x\">it</span> up</p>"
+		}))).Data!.Id;
+
+		Assert.Equal("<p>Keep it up</p>", Stored(id));
+	}
+
+	[Fact]
+	public async Task BR_SCR_007_hostile_markup_is_refused_as_unsupported()
+	{
+		var ex = await RefusedAsync("<p onclick=x>Keep <script>x</script>it up</p>");
+
+		Assert.Equal([ScorecardMessages.SupervisorCommentsUnsupported], ex.Errors["SupervisorComments"]);
+	}
+
+	[Fact]
+	public async Task BR_SCR_007_too_deep_markup_is_refused_quickly()
+	{
+		var deep = "<p>" + string.Concat(Enumerable.Repeat("<span>", 101)) + "x" + string.Concat(Enumerable.Repeat("</span>", 101)) + "</p>";
+
+		var ex = await RefusedAsync(deep);
+
+		Assert.Equal([ScorecardMessages.SupervisorCommentsTooLarge], ex.Errors["SupervisorComments"]);
+	}
+
+	[Fact]
+	public async Task BR_SCR_007_image_only_comment_is_accepted()
+	{
+		var id = (await As(TlA, s => s.CreateAsync(NewScorecard(Agent10) with { SupervisorComments = $"<p>{Img}</p>" }))).Data!.Id;
+
+		Assert.Contains("<img", Stored(id));
+	}
+
+	[Fact]
+	public async Task Table_only_comment_is_accepted()
+	{
+		var id = (await As(TlA, s => s.CreateAsync(NewScorecard(Agent10) with
+		{
+			SupervisorComments = "<table><tbody><tr><td>a</td></tr></tbody></table>"
+		}))).Data!.Id;
+
+		Assert.Contains("<table", Stored(id));
+	}
+
+	[Fact]
+	public async Task BR_SCR_007_seven_images_are_refused()
+	{
+		var ex = await RefusedAsync("<p>" + string.Concat(Enumerable.Repeat(Img, 7)) + "</p>");
+
+		Assert.Equal([ScorecardMessages.SupervisorCommentsTooManyImages], ex.Errors["SupervisorComments"]);
+	}
+
+	[Fact]
+	public async Task BR_SCR_007_comment_that_sanitises_to_nothing_is_required()
+	{
+		var ex = await RefusedAsync("<p><span></span></p>");
+
+		Assert.Equal([ScorecardMessages.SupervisorCommentsRequired], ex.Errors["SupervisorComments"]);
+	}
+
+	[Fact]
+	public async Task BR_SCR_007_legacy_plain_text_edit_is_stored_as_escaped_html()
+	{
+		var id = await CreateAsync(TlA, Agent10);
+
+		await As(TlA, s => s.UpdateAsync(id, Edit("Score < 80\nok")));
+
+		Assert.Equal("<p>Score &lt; 80</p><p>ok</p>", Stored(id));
+	}
+
+	[Fact]
+	public async Task BR_SIG_002_edit_after_signing_is_409_even_with_bad_comments()
+	{
+		var id = await CreateAsync(TlA, Agent10);
+		await AcknowledgeAsync(Agent10, id);
+
+		await Assert.ThrowsAsync<ConflictException>(() =>
+			As(TlA, s => s.UpdateAsync(id, Edit("<p>" + string.Concat(Enumerable.Repeat(Img, 7)) + "</p>"))));
+	}
+
 	// ---- the seven named tests (Task 4 brief) -----------------------------------------------
 
 	[Fact]
@@ -78,7 +176,7 @@ public sealed class ScorecardServiceTests : IDisposable
 		await Assert.ThrowsAsync<ConflictException>(() => As(TlA, s => s.UpdateAsync(id, Edit())));
 		await Assert.ThrowsAsync<ConflictException>(() => As(Admin, s => s.UpdateAsync(id, Edit())));
 
-		Assert.Equal("Keep it up.", _db.Text($"SELECT SupervisorComments FROM scr.Scorecards WHERE ScorecardId = {id}"));
+		Assert.Equal("<p>Keep it up.</p>", _db.Text($"SELECT SupervisorComments FROM scr.Scorecards WHERE ScorecardId = {id}"));
 	}
 
 	[Fact]
@@ -314,7 +412,7 @@ public sealed class ScorecardServiceTests : IDisposable
 		var error = await Assert.ThrowsAsync<ConflictException>(() => As(TlA, s => s.UpdateAsync(id, Edit("Too late."))));
 
 		Assert.Equal(Infrastructure.Persistence.UnitOfWork.UnitOfWork.ConcurrencyMessage, error.Message);
-		Assert.Equal("Keep it up.", _db.Text($"SELECT SupervisorComments FROM scr.Scorecards WHERE ScorecardId = {id}"));
+		Assert.Equal("<p>Keep it up.</p>", _db.Text($"SELECT SupervisorComments FROM scr.Scorecards WHERE ScorecardId = {id}"));
 		Assert.Equal(1, _db.Scalar($"SELECT COUNT(*) FROM scr.AttendanceRecords WHERE ScorecardId = {id}"));
 		Assert.Equal(snapshotAt, _db.Text($"SELECT SnapshotAt FROM scr.Scorecards WHERE ScorecardId = {id}"));
 		Assert.Equal("Completed", _db.Text($"SELECT Status FROM scr.Scorecards WHERE ScorecardId = {id}"));
@@ -513,7 +611,7 @@ public sealed class ScorecardServiceTests : IDisposable
 
 		Assert.Equal(5, edited.SummaryReport.AbsenceCount);
 		Assert.Equal(5, _db.Scalar($"SELECT COUNT(*) FROM scr.AttendanceRecords WHERE ScorecardId = {id}"));
-		Assert.Equal("Edited.", edited.SupervisorComments);
+		Assert.Equal("<p>Edited.</p>", edited.SupervisorComments);
 		Assert.Equal(new DateOnly(2026, 12, 4), edited.EvaluationDate);
 		Assert.Equal(RecordStatus.Pending, edited.Status);
 		Assert.Equal(TlA, edited.CreatedBy); // kept on update
@@ -528,7 +626,7 @@ public sealed class ScorecardServiceTests : IDisposable
 		await Assert.ThrowsAsync<ConflictException>(() => As(TlA, s => s.DeleteAsync(id)));
 
 		var edited = (await As(Admin, s => s.UpdateAsync(id, Edit("By admin.")))).Data!;
-		Assert.Equal("By admin.", edited.SupervisorComments);
+		Assert.Equal("<p>By admin.</p>", edited.SupervisorComments);
 	}
 
 	[Fact]
