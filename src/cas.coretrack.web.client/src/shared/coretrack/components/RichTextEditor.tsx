@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import ReactQuill, { Quill, type DeltaStatic, type RangeStatic } from "react-quill-new";
 import { shrinkImage } from "@shared/coretrack/lib/imageShrink";
 import {
-  RICH_TEXT_IMAGE_MESSAGES, cleanEditorHtml, isBlankText, isEmptyRichText,
-  type RichTextFeatures, type RichTextLimits,
+  cleanEditorHtml, defaultImageMessages, isBlankText, isEmptyRichText,
+  type RichTextFeatures, type RichTextImageMessages, type RichTextLimits,
 } from "@shared/coretrack/lib/richText";
 // Quill's CSS lives only in this lazily loaded chunk, never in the main bundle.
 import "react-quill-new/dist/quill.snow.css";
@@ -22,6 +22,8 @@ export interface RichTextEditorProps {
   features?: RichTextFeatures;
   /** Required when `features.images` is on. */
   limits?: RichTextLimits;
+  /** Image refusal messages (the module's server wording). Default: neutral wording from `limits`. */
+  imageMessages?: RichTextImageMessages;
   /** A message to show under the editor (an image refused), or null to clear it. */
   onNotice?: (message: string | null) => void;
 }
@@ -141,7 +143,7 @@ function insertTable(quill: Quill): void {
 
 export default function RichTextEditor({
   value, onChange, onBlur, placeholder, readOnly = false, labelId, describedBy, invalid = false,
-  features, limits, onNotice,
+  features, limits, imageMessages, onNotice,
 }: RichTextEditorProps) {
   const ref = useRef<ReactQuill>(null);
   // Images still being shrunk: they count toward the limit before they are inserted.
@@ -191,6 +193,7 @@ export default function RichTextEditor({
     const quill = ref.current?.getEditor();
     if (!quill || !images || !limits) return;
     const uploader = quill.getModule("uploader") as UploaderModule;
+    const messages = imageMessages ?? defaultImageMessages(limits);
 
     uploader.options.handler = (range, files) => {
       // The uploader's drop listener ignores read-only.
@@ -199,28 +202,42 @@ export default function RichTextEditor({
       // BR-SCR-007: images already in the editor (and still being shrunk) count toward the limit.
       const present = quill.root.querySelectorAll("img").length + pending.current;
       if (present + files.length > limits.maxImages) {
-        onNotice?.(RICH_TEXT_IMAGE_MESSAGES.tooManyImages);
+        onNotice?.(messages.tooManyImages);
         return;
       }
+
+      // A paste over a selection replaces it now, while `range` still describes that text; the
+      // images arrive after the shrink, when the document may have changed.
+      if (range.length > 0) {
+        quill.deleteText(range.index, range.length, "user");
+        quill.setSelection(range.index, 0, "silent");
+      }
+      // The insertion point follows every edit made while the images shrink (typing before it moves
+      // it on, deleting around it pulls it back), so it never lands at a stale index.
+      let at = range.index;
+      const follow = (delta: DeltaStatic) => { at = delta.transformPosition(at); };
+      quill.on("text-change", follow);
+
       pending.current += files.length;
       void (async () => {
         const urls: string[] = [];
         try {
           for (const file of files) {
-            const result = await shrinkImage(file, limits);
+            const result = await shrinkImage(file, limits, messages);
             if ("error" in result) onNotice?.(result.error);
             else urls.push(result.dataUrl);
           }
         } finally {
           pending.current -= files.length;
+          quill.off("text-change", follow);
         }
-        if (urls.length === 0) return;
-        const insert = urls.reduce(
-          (delta, image) => delta.insert({ image }),
-          new Delta().retain(range.index).delete(range.length),
-        );
-        quill.updateContents(insert, "user");
-        quill.setSelection(range.index + urls.length, 0, "silent");
+        // Unmounted, or locked (e.g. signed) while shrinking: nothing to insert into.
+        if (urls.length === 0 || !quill.root.isConnected || !quill.isEnabled()) return;
+        const index = Math.min(at, quill.getLength() - 1);
+        const caretHere = quill.hasFocus() && quill.getSelection()?.index === index;
+        quill.updateContents(urls.reduce((delta, image) => delta.insert({ image }), new Delta().retain(index)), "user");
+        // Move the caret past the images only if it was waiting at that spot.
+        if (caretHere) quill.setSelection(index + urls.length, 0, "silent");
       })();
     };
 
@@ -234,7 +251,7 @@ export default function RichTextEditor({
       });
       input.click();
     });
-  }, [images, limits, onNotice]);
+  }, [images, limits, imageMessages, onNotice]);
 
   return (
     <ReactQuill

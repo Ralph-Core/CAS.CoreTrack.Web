@@ -1,6 +1,6 @@
 import { lazy, Suspense, useId, useState, type ReactNode } from "react";
 import { Skeleton } from "@shared/components/ui/skeleton";
-import type { RichTextFeatures, RichTextLimits } from "@shared/coretrack/lib/richText";
+import type { RichTextFeatures, RichTextImageMessages, RichTextLimits } from "@shared/coretrack/lib/richText";
 import { cn } from "@shared/lib/cn";
 
 // The editor (react-quill-new + Quill + its CSS) is a separate chunk, loaded on first use.
@@ -25,6 +25,11 @@ export interface RichTextFieldProps {
   features?: RichTextFeatures;
   /** The module's limits (e.g. Scorecard's). Needed only when `features.images` is on. */
   limits?: RichTextLimits;
+  /**
+   * The messages for a refused image, normally the module's server wording (e.g. Scorecard's). Default:
+   * neutral wording built from `limits` ("This field can hold at most 6 images.").
+   */
+  imageMessages?: RichTextImageMessages;
 }
 
 const NO_FEATURES: RichTextFeatures = {};
@@ -57,7 +62,7 @@ const NO_FEATURES: RichTextFeatures = {};
  */
 export function RichTextField({
   label, value, onChange, onBlur, description, placeholder, readOnly = false, error,
-  minHeight = "8rem", className, features = NO_FEATURES, limits,
+  minHeight = "8rem", className, features = NO_FEATURES, limits, imageMessages,
 }: RichTextFieldProps) {
   const baseId = useId();
   const labelId = `${baseId}-label`;
@@ -90,6 +95,7 @@ export function RichTextField({
             invalid={Boolean(error)}
             features={features}
             limits={limits}
+            imageMessages={imageMessages}
             onNotice={setNotice}
           />
         </Suspense>

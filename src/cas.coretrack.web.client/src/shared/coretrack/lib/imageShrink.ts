@@ -1,4 +1,4 @@
-import { RICH_TEXT_IMAGE_MESSAGES, type RichTextLimits } from "@shared/coretrack/lib/richText";
+import { defaultImageMessages, type RichTextImageMessages, type RichTextLimits } from "@shared/coretrack/lib/richText";
 
 /** The widest image the editor inserts; the server allows up to `maxImageWidth`. */
 export const SHRINK_MAX_WIDTH = 1600;
@@ -40,19 +40,21 @@ function toDataUrl(blob: Blob): Promise<string> {
  * Prepares a pasted, dropped or picked image for the editor (BR-SCR-007). Accepts `image/png` and
  * `image/jpeg` only; scales down to at most 1,600 px wide and the limit's height, keeping the aspect
  * ratio; encodes PNG, then JPEG at quality 0.85 when the PNG is over `maxImageBytes`. Still too large,
- * or unreadable: an error with the server's wording, and nothing to insert. Browser only.
+ * or unreadable: an error from `messages` (the module's server wording, or the neutral defaults built
+ * from `limits`), and nothing to insert. Browser only.
  */
 export async function shrinkImage(
   file: File,
   limits: RichTextLimits,
+  messages: RichTextImageMessages = defaultImageMessages(limits),
 ): Promise<{ dataUrl: string } | { error: string }> {
-  if (!ACCEPTED_TYPES.includes(file.type)) return { error: RICH_TEXT_IMAGE_MESSAGES.badImage };
+  if (!ACCEPTED_TYPES.includes(file.type)) return { error: messages.badImage };
 
   let bitmap: ImageBitmap;
   try {
     bitmap = await createImageBitmap(file);
   } catch {
-    return { error: RICH_TEXT_IMAGE_MESSAGES.badImage };
+    return { error: messages.badImage };
   }
 
   try {
@@ -61,7 +63,7 @@ export async function shrinkImage(
     canvas.width = size.width;
     canvas.height = size.height;
     const ctx = canvas.getContext("2d");
-    if (!ctx) return { error: RICH_TEXT_IMAGE_MESSAGES.badImage };
+    if (!ctx) return { error: messages.badImage };
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(bitmap, 0, 0, size.width, size.height);
 
@@ -74,11 +76,11 @@ export async function shrinkImage(
       blob = await toBlob(canvas, "image/jpeg", SHRINK_JPEG_QUALITY);
     }
     // A browser that cannot encode the type falls back to PNG; anything else is not insertable.
-    if (!blob || !ACCEPTED_TYPES.includes(blob.type)) return { error: RICH_TEXT_IMAGE_MESSAGES.badImage };
-    if (blob.size > limits.maxImageBytes) return { error: RICH_TEXT_IMAGE_MESSAGES.imageTooLarge };
+    if (!blob || !ACCEPTED_TYPES.includes(blob.type)) return { error: messages.badImage };
+    if (blob.size > limits.maxImageBytes) return { error: messages.imageTooLarge };
     return { dataUrl: await toDataUrl(blob) };
   } catch {
-    return { error: RICH_TEXT_IMAGE_MESSAGES.badImage };
+    return { error: messages.badImage };
   } finally {
     bitmap.close();
   }

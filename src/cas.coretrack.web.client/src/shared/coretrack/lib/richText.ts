@@ -33,14 +33,34 @@ export interface RichTextFeatures {
 }
 
 /**
- * The image messages, word for word from the server's `ScorecardMessages` (BR-SCR-007; Scorecard
- * Supervisor Comments is the only field with images today). `shrinkImage` and the editor show them.
+ * What the editor says when it refuses an image. A module passes its server's wording through
+ * RichTextField's `imageMessages`; otherwise `defaultImageMessages(limits)` applies.
  */
-export const RICH_TEXT_IMAGE_MESSAGES = {
-  tooManyImages: "Supervisor comments can hold at most 6 images.",
-  badImage: "Images in supervisor comments must be PNG or JPEG.",
-  imageTooLarge: "Each image in supervisor comments must be at most 1 MB and 2,000 × 4,000 pixels.",
-} as const;
+export interface RichTextImageMessages {
+  tooManyImages: string;
+  badImage: string;
+  imageTooLarge: string;
+}
+
+const formatCount = (n: number) => n.toLocaleString("en-US");
+
+/**
+ * Neutral image messages built from `limits`, for a field whose module supplies none.
+ *
+ * @example
+ * defaultImageMessages(limits).tooManyImages // → "This field can hold at most 6 images."
+ * defaultImageMessages(limits).imageTooLarge // → "Each image must be at most 1 MB and 2,000 × 4,000 pixels."
+ */
+export function defaultImageMessages(limits: RichTextLimits): RichTextImageMessages {
+  const mb = Number((limits.maxImageBytes / 1_048_576).toFixed(1));
+  return {
+    tooManyImages: `This field can hold at most ${formatCount(limits.maxImages)} ${limits.maxImages === 1 ? "image" : "images"}.`,
+    badImage: "Images must be PNG or JPEG.",
+    imageTooLarge:
+      `Each image must be at most ${formatCount(mb)} MB and ` +
+      `${formatCount(limits.maxImageWidth)} × ${formatCount(limits.maxImageHeight)} pixels.`,
+  };
+}
 
 // .NET's whitespace (char.IsWhiteSpace, and Regex \s): JS's \s differs at U+0085 and U+FEFF.
 const WS = "\\t-\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";

@@ -15,9 +15,9 @@ function FileList({ files }: { files: readonly File[] }) {
   );
 }
 
-// Scorecard Supervisor Comments' numbers (ScorecardRules.SupervisorCommentLimits).
+// Not Scorecard's numbers: no imageMessages is passed, so the neutral messages show these.
 const DEMO_LIMITS: RichTextLimits = {
-  maxTextLength: 4000, maxImages: 6, maxImageBytes: 1_048_576, maxImageWidth: 2000, maxImageHeight: 4000,
+  maxTextLength: 4000, maxImages: 3, maxImageBytes: 1_572_864, maxImageWidth: 1800, maxImageHeight: 3000,
   maxTables: 10, maxCells: 600, maxTotalLength: 10_000_000,
 };
 
@@ -59,7 +59,7 @@ export function InputsDemo({ readOnly }: { readOnly: boolean }) {
         <RichTextField label="Incident (read-only)" value={concern} onChange={() => undefined} readOnly />
       </FormSection>
 
-      <FormSection title="Tables and images" description="Opt-in features: Excel paste and Insert table, pasted, dropped or picked PNG/JPEG images (shrunk, at most 6).">
+      <FormSection title="Tables and images" description="Opt-in features: Excel paste and Insert table, pasted, dropped or picked PNG/JPEG images (shrunk, at most 3; neutral messages from the limits).">
         <RichTextField
           label="Evidence"
           value={evidence}
