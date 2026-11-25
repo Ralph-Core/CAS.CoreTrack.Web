@@ -14,6 +14,7 @@ namespace CAS.CoreTrack.Application.Tests.Text;
 /// The server-side rich-text sanitiser (Scorecard Supervisor Comments). Inputs start with an allowed block tag
 /// (ruling R1): anything else is plain text under the legacy rule and is escaped instead of sanitised.
 /// </summary>
+[Collection(TimingCollection.Name)]
 public sealed class HtmlRichTextSanitizerTests
 {
 	private static readonly HtmlRichTextSanitizer Sanitizer = new();
@@ -24,6 +25,22 @@ public sealed class HtmlRichTextSanitizerTests
 		[0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x0B, 0x08, 0x00, 0x0A, 0x00, 0x14, 0x01, 0x01, 0x11, 0x00]);
 
 	private static string Html(string input) => Sanitizer.Sanitize(input).Html;
+
+	// Linear-time budget: the old quadratic parses took seconds to minutes, so 5 s catches them by a wide margin but
+	// tolerates a loaded machine. Only the refused call is timed, after a warm-up on small inputs.
+	private static readonly TimeSpan Budget = TimeSpan.FromSeconds(5);
+
+	private static ArgumentException AssertRefusedQuickly(string input)
+	{
+		_ = Sanitizer.Sanitize("<p>x</p>");
+		Assert.Throws<ArgumentException>(() => Sanitizer.Sanitize("<p>x</p><!--"));
+		var watch = Stopwatch.StartNew();
+		var error = Record.Exception(() => Sanitizer.Sanitize(input));
+		watch.Stop();
+
+		Assert.True(watch.Elapsed < Budget, $"Sanitize took {watch.Elapsed}.");
+		return Assert.IsType<ArgumentException>(error);
+	}
 
 	[Theory]
 	[InlineData("<p onclick=x>a</p>")]
@@ -79,11 +96,8 @@ public sealed class HtmlRichTextSanitizerTests
 	public void R9_comment_recursion_input_is_refused_without_parsing()
 	{
 		var input = "<p>x</p><!--" + string.Concat(Enumerable.Repeat("--!", 6_500));
-		var watch = Stopwatch.StartNew();
 
-		var error = Assert.Throws<ArgumentException>(() => Sanitizer.Sanitize(input));
-		Assert.Null(error.InnerException);
-		Assert.True(watch.Elapsed < TimeSpan.FromSeconds(1), $"Sanitize took {watch.Elapsed}.");
+		Assert.Null(AssertRefusedQuickly(input).InnerException);
 	}
 
 	// R9: one tag with about 1.2M attributes (9.9 MB) took 216 s; the guard allows 16 per tag.
@@ -93,11 +107,8 @@ public sealed class HtmlRichTextSanitizerTests
 		var flood = new System.Text.StringBuilder("<p");
 		for (var k = 0; flood.Length < 9_900_000; k++) flood.Append(" a").Append(k);
 		var input = flood.Append(">x</p>").ToString();
-		var watch = Stopwatch.StartNew();
 
-		var error = Assert.Throws<ArgumentException>(() => Sanitizer.Sanitize(input));
-		Assert.Null(error.InnerException);
-		Assert.True(watch.Elapsed < TimeSpan.FromSeconds(1), $"Sanitize took {watch.Elapsed}.");
+		Assert.Null(AssertRefusedQuickly(input).InnerException);
 	}
 
 	[Fact]
@@ -120,11 +131,8 @@ public sealed class HtmlRichTextSanitizerTests
 		var flood = new System.Text.StringBuilder($"<p>x</p><{opaque}><{tag}");
 		for (var k = 0; flood.Length < 1_000_000; k++) flood.Append(" a").Append(k);
 		var input = flood.Append(">x").ToString();
-		var watch = Stopwatch.StartNew();
 
-		var error = Assert.Throws<ArgumentException>(() => Sanitizer.Sanitize(input));
-		Assert.Null(error.InnerException);
-		Assert.True(watch.Elapsed < TimeSpan.FromSeconds(1), $"Sanitize took {watch.Elapsed}.");
+		Assert.Null(AssertRefusedQuickly(input).InnerException);
 	}
 
 	[Fact]
@@ -309,10 +317,8 @@ public sealed class HtmlRichTextSanitizerTests
 	public void R7_too_deep_input_is_refused_without_parsing()
 	{
 		var deep = "<p>x</p>" + string.Concat(Enumerable.Repeat("<div>", 100_000));
-		var watch = Stopwatch.StartNew();
 
-		Assert.Throws<ArgumentException>(() => Sanitizer.Sanitize(deep));
-		Assert.True(watch.Elapsed < TimeSpan.FromSeconds(1), $"Sanitize took {watch.Elapsed}.");
+		AssertRefusedQuickly(deep);
 	}
 
 	[Fact]

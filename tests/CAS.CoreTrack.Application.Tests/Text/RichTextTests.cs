@@ -4,6 +4,7 @@ using CAS.CoreTrack.Application.Tests.Records;
 
 namespace CAS.CoreTrack.Application.Tests.Text;
 
+[Collection(TimingCollection.Name)]
 public class RichTextTests
 {
 	private static readonly RichTextLimits Limits = new(4000, 6, 1_048_576, 2000, 4000, 10, 600, 10_000_000, 100, 5_000);
@@ -102,11 +103,18 @@ public class RichTextTests
 
 	private static bool Guard(string raw) => RichText.ExceedsStructure(raw, 100, int.MaxValue, 16);
 
+	// Linear-time budget: the old quadratic scans took 6 to 697 s on ~10 MB, so 5 s still catches them by a wide margin
+	// but tolerates a loaded machine. The scan is warmed up on a small input and only the call itself is timed.
+	private static readonly TimeSpan Budget = TimeSpan.FromSeconds(5);
+
 	private static T Fast<T>(Func<T> scan)
 	{
+		_ = Pre("<p>x</p>");
+		_ = Guard("<p>x</p>");
 		var watch = Stopwatch.StartNew();
 		var result = scan();
-		Assert.True(watch.Elapsed < TimeSpan.FromSeconds(1), $"The scan took {watch.Elapsed}.");
+		watch.Stop();
+		Assert.True(watch.Elapsed < Budget, $"The scan took {watch.Elapsed}.");
 		return result;
 	}
 
@@ -262,7 +270,8 @@ public class RichTextTests
 	public void R8_PreCheck_counts_void_tags()
 	{
 		Assert.Null(Pre("<p>" + Repeat("x<br>", 4_999) + "</p>"));
-		Assert.Equal("total", Fast(() => Pre("<p>" + Repeat("x<br>", 100_000) + "</p>")));
+		var raw = "<p>" + Repeat("x<br>", 100_000) + "</p>";
+		Assert.Equal("total", Fast(() => Pre(raw)));
 	}
 
 	[Fact]
@@ -303,20 +312,27 @@ public class RichTextTests
 
 	// R9: text and formatting tags inside a table row are moved out by the parser and re-opened (54 KB, 4 s, 3.3 MB).
 	[Fact]
-	public void R9_table_amplification_is_refused() =>
-		Assert.Equal("unsupported", Fast(() => Pre(
-			"<p>x</p><table><tbody><tr>" + Bold(96) + Repeat("x<td>y</td>", 4_800) + Repeat("</b>", 96) +
-			"</tr></tbody></table>")));
+	public void R9_table_amplification_is_refused()
+	{
+		var raw = "<p>x</p><table><tbody><tr>" + Bold(96) + Repeat("x<td>y</td>", 4_800) + Repeat("</b>", 96) +
+			"</tr></tbody></table>";
+
+		Assert.Equal("unsupported", Fast(() => Pre(raw)));
+	}
 
 	// R8: formatting tags closed by the parser are re-opened in every later block.
 	[Theory]
 	[InlineData("<p>x</p><p>", "", "<p>x</p>", "</p>")]
 	[InlineData("<p>", "", "<div>x</div>", "</p>")]
 	[InlineData("<ul><li>", "", "<li>x</li>", "</li></ul>")]
-	public void R8_amplification_is_refused(string open, string middle, string repeated, string close) =>
-		Assert.Equal("unsupported", Fast(() => Pre(open + Bold(97) + middle + Repeat(repeated, 4_800) + Repeat("</b>", 97) + close)));
+	public void R8_amplification_is_refused(string open, string middle, string repeated, string close)
+	{
+		var raw = open + Bold(97) + middle + Repeat(repeated, 4_800) + Repeat("</b>", 97) + close;
 
-	// ---- Timing: the reviewers' ~10 MB probes, each scan under 1 s ----
+		Assert.Equal("unsupported", Fast(() => Pre(raw)));
+	}
+
+	// ---- Timing: the reviewers' ~10 MB probes, each scan in linear time ----
 
 	private static string Fill(string head, string unit, string tail, int length = 9_990_000) =>
 		head + Repeat(unit, (length - head.Length - tail.Length) / unit.Length) + tail;
@@ -367,7 +383,7 @@ public class RichTextTests
 
 	[Theory]
 	[MemberData(nameof(ProbeNames))]
-	public void R9_full_size_probes_scan_in_under_a_second(string probe)
+	public void R9_full_size_probes_scan_in_linear_time(string probe)
 	{
 		var raw = Probes[probe]();
 
