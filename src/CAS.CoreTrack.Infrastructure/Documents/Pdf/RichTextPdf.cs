@@ -274,15 +274,20 @@ internal static class RichTextPdf
 
 		if (columnWidth < MinColumnWidth)
 		{
-			// Too many columns to place a readable cell: each row prints as one line, cells separated by " | ".
-			var lines = new List<Block>();
+			// Too many columns to place a readable cell: each row prints as one line, cells separated by " | ", and the
+			// row's images follow its line in document order, checked and budgeted like any other image (spec
+			// anti-goal: a screenshot never vanishes from the PDF).
+			var lineWidth = Math.Max(1, width - 2 * CellPadding - 2 * CellBorder);
+			var lines = new List<IReadOnlyList<Cell>>();
 			foreach (var row in rows)
 			{
 				var cells = row.Children.Select(c => Collapse(c.TextContent).Trim());
-				lines.Add(new Paragraph([new Run(string.Join(" | ", cells), default)]));
+				var content = new List<Block> { new Paragraph([new Run(string.Join(" | ", cells), default)]) };
+				foreach (var img in row.QuerySelectorAll("img")) content.Add(Image(img.GetAttribute("src"), lineWidth, context));
+				lines.Add([new Cell(content)]);
 			}
 
-			return new TableBlock(1, lines.Select(l => (IReadOnlyList<Cell>)[new Cell([l])]).ToList());
+			return new TableBlock(1, lines);
 		}
 
 		var cellWidth = Math.Max(1, columnWidth - 2 * CellPadding - 2 * CellBorder);

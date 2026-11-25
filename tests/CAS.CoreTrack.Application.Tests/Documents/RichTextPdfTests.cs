@@ -267,13 +267,71 @@ public sealed class RichTextPdfTests
 		AssertPdf(await Render(html));
 	}
 
+	// Minor 2 (spec anti-goal: screenshots never vanish): a table too wide to draw prints each row as a text line, and
+	// the row's images follow it as picture blocks, checked and decoded like any other image.
+	[Fact]
+	public void BR_SCR_007_wide_table_keeps_its_images()
+	{
+		var cells = string.Concat(Enumerable.Range(1, 31).Select(i => i == 2
+			? $"<td>Shot <img src=\"{SmallPng.Value}\"></td>"
+			: $"<td>c{i}</td>"));
+		var html = $"<table><tbody><tr>{cells}</tr><tr><td>next</td><td><img src=\"{SmallJpeg.Value}\"></td></tr></tbody></table>";
+		Assert.True(RichTextPdf.RendersAsHtml(html));
+
+		var (blocks, decodes) = ConvertCounting(html);
+
+		var table = Assert.IsType<RichTextPdf.TableBlock>(Assert.Single(blocks));
+		Assert.Equal(1, table.Columns); // the text-line fallback
+		Assert.Equal(2, decodes);
+		var rows = table.Rows.Select(row => Assert.Single(row).Content).ToList();
+		Assert.Collection(rows,
+			first =>
+			{
+				Assert.StartsWith("c1 | Shot | c3", Assert.IsType<RichTextPdf.Paragraph>(first[0]).Runs.Single().Text);
+				Assert.False(Assert.IsType<RichTextPdf.Picture>(Assert.Single(first.Skip(1))).CannotBeShown);
+			},
+			second =>
+			{
+				Assert.Equal("next | ", Assert.IsType<RichTextPdf.Paragraph>(second[0]).Runs.Single().Text);
+				Assert.False(Assert.IsType<RichTextPdf.Picture>(Assert.Single(second.Skip(1))).CannotBeShown);
+			});
+	}
+
+	[Fact]
+	public void BR_SCR_007_wide_table_images_keep_the_checks()
+	{
+		var cells = string.Concat(Enumerable.Range(1, 31).Select(i => i == 5 ? $"<td><img src=\"{TestPngs.Bomb}\"></td>" : "<td>c</td>"));
+
+		var (blocks, decodes) = ConvertCounting($"<table><tbody><tr>{cells}</tr></tbody></table>");
+
+		Assert.Equal(0, decodes);
+		var content = Assert.Single(Assert.Single(Assert.IsType<RichTextPdf.TableBlock>(Assert.Single(blocks)).Rows)).Content;
+		Assert.True(Assert.IsType<RichTextPdf.Picture>(content[1]).CannotBeShown); // drawn as RichTextPdf.ImageFailed
+	}
+
+	[Fact]
+	public async Task BR_SCR_007_wide_table_with_images_renders()
+	{
+		var cells = string.Concat(Enumerable.Range(1, 31).Select(i => i == 2 ? $"<td><img src=\"{TallPng.Value}\"></td>" : $"<td>c{i}</td>"));
+
+		AssertPdf(await Render($"<table><tbody><tr>{cells}</tr></tbody></table>"));
+	}
+
+	/// <summary>Page objects in the PDF ("/Type /Page", not "/Pages").</summary>
+	private static int PageCount(byte[] pdf) =>
+		System.Text.RegularExpressions.Regex.Matches(Encoding.Latin1.GetString(pdf), @"/Type\s*/Page\b").Count;
+
 	[Fact]
 	public async Task Long_comment_runs_onto_more_pages()
 	{
 		var html = string.Concat(Enumerable.Repeat(
 			"<p>A long paragraph of coaching notes that wraps over several lines of the page.</p><ul><li>a</li><li>b</li></ul>", 120));
+		Assert.True(RichTextPdf.RendersAsHtml(html)); // drawn as HTML, not the plain-text fallback
 
-		AssertPdf(await Render(html));
+		var bytes = await Render(html);
+
+		AssertPdf(bytes);
+		Assert.True(PageCount(bytes) > PageCount(await Render("<p>Short.</p>")) + 1);
 	}
 
 	// ---- legacy and empty values ----
