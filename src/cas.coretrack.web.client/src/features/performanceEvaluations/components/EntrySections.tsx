@@ -76,12 +76,12 @@ export function ActionPlanFormSection({ entry }: { entry: EvaluationEntry }) {
 
 /**
  * Evaluation Summary (old EvaluationSummary.jsx): Overall Score, Remarks (the band) and Date, then the
- * supervisor's signature ("Overall Evaluation By") and the employee who will sign ("Conforme").
+ * supervisor's signature only, full width as on Scorecard's Data Entry. The employee signs on
+ * acknowledgement, so the "Conforme" block lives on the record and acknowledge pages, not here.
  */
 export function EvaluationSummaryFormSection({ entry }: { entry: EvaluationEntry }) {
   const { user } = useAuth();
   const { form } = entry;
-  const employee = entry.employees.data?.find((option) => option.id === entry.employeeId);
 
   return (
     <FormSection title="Evaluation Summary" description="Sign to submit. The evaluation then waits for the employee's acknowledgement.">
@@ -90,26 +90,16 @@ export function EvaluationSummaryFormSection({ entry }: { entry: EvaluationEntry
         label={entry.score?.label ?? null}
         date={longDate(entry.evaluationDate || null)}
       />
-      <div className="grid gap-4 md:grid-cols-2">
-        <Controller
-          control={form.control}
-          name="supervisorSignature"
-          render={({ field, fieldState }) => (
-            <SignatureField
-              label="Supervisor Signature" value={field.value} onChange={field.onChange} error={fieldState.error?.message}
-              signerName={user?.fullName} signerCaption="Supervisor's Name" disabled={entry.isSubmitting}
-            />
-          )}
-        />
-        <div className="space-y-1.5">
-          <p className="text-sm font-medium">Conforme</p>
-          <div className="flex h-40 items-center justify-center rounded-lg border-2 border-dashed border-border px-4 text-center text-sm text-muted-foreground">
-            Signed by the employee on acknowledgement
-          </div>
-          <p className="text-base font-semibold">{employee?.name ?? "Selected Employee"}</p>
-          <p className="text-sm text-muted-foreground">Employee Name</p>
-        </div>
-      </div>
+      <Controller
+        control={form.control}
+        name="supervisorSignature"
+        render={({ field, fieldState }) => (
+          <SignatureField
+            label="Supervisor Signature" value={field.value} onChange={field.onChange} error={fieldState.error?.message}
+            signerName={user?.fullName} signerCaption="Supervisor's Name" disabled={entry.isSubmitting}
+          />
+        )}
+      />
     </FormSection>
   );
 }
