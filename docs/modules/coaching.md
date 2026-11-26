@@ -229,5 +229,7 @@ The lettered items are in `docs/BUSINESS-RULES.md` under "Open questions for Ral
 - (z) Migrated attachment files: the old files are not in the CoreTrack file store, so migrated
   logs have no attachment download until Ralph copies them.
 - (aa) `Migration/05_Coaching_Migration.sql` having run on the dev database is unconfirmed.
+- (ab) The 5-PDF cap, 409 instead of the old 403, and no approval email on a creator's delete of a
+  signed log (the old portal answered 200 "forwarded for approval" and emailed the OM and BPM
+  holders): confirm.
 - (ac) HR: holds no coaching permission (D2); the Coaching My Records menu row is granted to HR (BR-ACC-002) but an HR-only caller is refused until Scorecard open question (d) is answered.
-  that HR holds none (D2). Reconcile before the grants are run.
