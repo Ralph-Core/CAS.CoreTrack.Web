@@ -262,6 +262,12 @@ Upload limits: create and edit accept up to 70,000,000 bytes (`UploadRequestLimi
 - Step 0 of any test guide, and a merge precondition: run `cch_align_1`, `cch_align_2`, `cch_align_3`
   (`references/database/Manual/`) and `App_Menus_And_Grants.sql` (`references/database/Sql/`) twice; the
   second run reports 0/0/0/0. Without `cch.Sessions.Status` and `cch.Attachments` the module fails.
+- Also step 0, on every machine and environment: set `Files:Root` to an absolute folder outside the
+  web root (for example `C:\CoreTrackFiles`) in that environment's `appsettings.<Environment>.json`, then
+  restart the API. Coaching is the first module that stores files. With `Files:Root` empty, the first
+  request that needs the file store fails with `InvalidOperationException: Files:Root is not
+  configured` (`LocalFileRoot`, fail-closed by design; see `docs/modules/access.md`). Uploads land
+  in `<Files:Root>\coaching-attachments\`.
 - Deploy precondition: IIS `maxAllowedContentLength` must be at least 70,000,000 bytes to match
   `UploadRequestLimit` (5 PDFs of 10 MB plus the rich fields). Below that, IIS refuses a large upload
   with its own 404.13 page before the API answers (compare `docs/modules/scorecard.md`).

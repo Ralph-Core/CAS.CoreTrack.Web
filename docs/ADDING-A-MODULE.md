@@ -154,7 +154,7 @@ reason. If you add a field and want it searchable, confirm its CLR type is
 
 ## What the generator does not do
 
-Three things a first-time user gets stuck on, because each one *looks* like it
+Four things a first-time user gets stuck on, because each one *looks* like it
 should have been automatic:
 
 1. **The generated SQL is not run for you.** `db/seed/NNN_<entities>.sql` is
@@ -184,6 +184,16 @@ should have been automatic:
    this step. If you go looking for where the new service gets registered, this is
    why you will not find one: the generator does not skip writing it, there simply
    isn't one to write.
+
+4. **A module that stores files needs `Files:Root` set on every environment.** `IFileStore`
+   (`LocalFileStore`) resolves its root from configuration the first time a service that uploads or
+   downloads is built. `appsettings.json` ships it empty on purpose, so an unconfigured machine fails
+   closed with `InvalidOperationException: Files:Root is not configured` rather than writing HR
+   documents somewhere servable. Set an absolute folder outside the web root (for example
+   `C:\CoreTrackFiles`) in `appsettings.Development.json` / `appsettings.Production.json`, restart
+   the API, and list it as step 0 of the module's test guide next to its SQL scripts. Each
+   `FilePurpose` writes to its own subfolder (`FilePurposes.cs`). Coaching (Plan 04) was the first
+   module to need it.
 
 The generator's own closing output restates the first two as a numbered "Next"
 list; treat it as the checklist, not just a log line.
