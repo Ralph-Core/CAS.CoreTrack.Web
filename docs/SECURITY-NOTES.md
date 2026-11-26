@@ -345,7 +345,7 @@ accepted or owned by a later plan.
 - **M3: R21 extends to three Performance Evaluation rich fields** (Strengths, Areas for Improvement,
   Additional Remarks), rendered synchronously on acknowledge (PDF for the signed email) as well as on
   download. Not fixed here; the open R21 item (Plan 02 residuals above) covers it.
-- **M4 (fixed, both modules): acknowledge signs the version read.** The detail carries `version`
+- **M4 (fixed, both modules; Coaching closes the residual, see Plan 04 residuals): acknowledge signs the version read.** The detail carries `version`
   (`UpdatedAt ?? CreatedAt`), acknowledge requires it and answers 409 if the record changed. Residual:
   an edit committing within milliseconds of the acknowledge, between the load and the save, is not
   caught, because only `Status` is a concurrency token (the reverse order already answers 409). Closing
@@ -362,6 +362,43 @@ accepted or owned by a later plan.
   employee login, every change audited.
 - **L6: one cross-database view query per request.** The HR check reads the login email from the
   super-application view on each request; measure on dev.
+
+## Plan 04 residuals (security audit, 2026-11-27)
+
+Coaching (`cch`). Fixed items name what closed them; the rest are accepted or owned by a later plan.
+
+- **H1 (fixed): a hostile rich-text value could make a coaching PDF slow.** Agents can reach it (they
+  write the acknowledgement's two rich fields), unlike the supervisor-only authors of R21. The refuse
+  fallback in `RichTextPdf` is now a bounded plain-text print (cut at 4,000 characters with
+  " [...]") instead of the raw stored string, and runs of whitespace in HTML are capped at 16, because
+  layout cost grew quadratically with long no-break runs (2.8 s at 200,000). A timed test uses the
+  auditor's payload. This also closes R21's raw-print and slow-render exposure (Plan 02 residuals) for
+  Scorecard and Performance Evaluation. Still open from R21:
+  - The PDF check keeps its R19 growth term, so stored `&nbsp;`-heavy values still take the fallback
+    and print as plain text without formatting.
+  - Legacy plain text (not HTML) that passes the check still prints raw, up to 10 M characters. Only
+    migrated or SQL-written rows can hold it; no service accepts it.
+  - A 4,000-character unbroken word is one QuestPDF word (measured fast).
+  - Visible effects, all modules: more than 16 consecutive spaces print collapsed in PDFs; migrated
+    rich text that fails the check (for example Quill `style` attributes) prints as plain text cut at
+    4,000 characters, so a long migrated log's PDF is truncated while its detail page is not.
+- **M1 (fixed): lifetime cap of 20 uploads per log.** Removed attachments count, so edit, remove, add
+  cannot grow a log without bound (400 on `Files`). A log edited past 20 uploads needs a new log.
+  Residual: a removed attachment is a soft delete and its file stays on disk (BR-SIG-007), as for
+  every module.
+- **L1 / M4 (fixed for `cch`): `UpdatedAt` is a concurrency token on `cch.Sessions`**, with `Status`
+  and `IsDeleted`. Two edits adding files at once, or an edit landing between an acknowledgement's
+  read and save, now answer 409. Scorecard and Performance Evaluation still carry the sub-millisecond
+  acknowledge race described under Plan 03 (M4): a `Status`-only token, unchanged by ruling.
+- **L2 (fixed): invisible characters in upload names.** `FileUpload.DisplayName` also strips Unicode
+  format characters (bidi overrides, zero-width, no-break), for every module that uploads.
+- **Upload size: 70 MB.** Create and edit accept up to 70,000,000 bytes (5 PDFs of 10 MB plus two rich
+  fields). IIS `maxAllowedContentLength` (default 30,000,000) must be raised to at least that; until
+  then IIS refuses larger uploads itself. A devops item for the release.
+- **HR under D2 has no coaching reach.** `ScopePolicies.EmployeeRecord` gives HR_PERSONNEL reach None
+  and no `coaching.*` grant, so an HR-only caller gets 403 on every endpoint. The My Records menu row
+  is granted to HR (BR-ACC-002), so that page answers 403 for an HR-only user until open question (d)
+  is answered; a person holding HR plus another access type uses that type's grants.
 
 ---
 

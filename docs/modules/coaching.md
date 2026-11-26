@@ -59,8 +59,16 @@ Schema `cch` (`references/database/Sql/Coaching_Schema.sql`, DESIGN NOTES at its
 - `cch.CategoryItemMap` and `cch.DepartmentItemMap`: which category an item sits under, and which
   departments an item is limited to (no rows = every department).
 - `cch.Templates`: the templates offered for the PDF.
-- Plan 04 adds (align scripts Ralph runs): a stored Status on the log, one signature per role, and
-  `cch.Attachments` for the supporting PDFs.
+- Plan 04 adds (align scripts Ralph runs, in this order: `cch_align_1_SessionStatus.sql`,
+  `cch_align_2_SignatureRoleUnique.sql`, `cch_align_3_Attachments.sql`):
+  - `cch.Sessions.Status` (`Pending` or `Completed`, CHECK constraint).
+  - `UX_Signatures_CoachingId_Role`: one signature per role per log (BR-SIG-006).
+  - `cch.Attachments`: the supporting PDFs, one row each (original name, stored GUID name, size,
+    checksum, `IsDeleted`). At most 5 live per log and at most 20 ever uploaded to one log, removed
+    ones included (the lifetime cap, security audit M1).
+  - Concurrency: `Status`, `IsDeleted` and `UpdatedAt` are EF concurrency tokens on `cch.Sessions`,
+    so a second acknowledge, an edit after signing, a delete race or two edits at once answers 409.
+    `UpdatedAt` is a token on `cch` only; Scorecard and Performance Evaluation use `Status` only.
 
 ### Checklists and seeded items
 
@@ -115,7 +123,8 @@ Employee, on acknowledgement:
    `employee`); status Completed and the log is locked (BR-CCH-004).
 4. Delete: Admin, OM and BPM any log, even Completed; DL, STL and TL their own and only while
    Pending (BR-CCH-007). Soft delete; attachments are kept (BR-SIG-007).
-5. PDF: a log can be rendered to PDF from an active template; the scope is checked on the log first.
+5. PDF: a log can be rendered to PDF; the scope is checked on the log first. An active template can be
+   chosen; with none the default layout is used (BR-CCH-003).
 
 ## Business rules
 
@@ -132,7 +141,9 @@ IDs are in `docs/BUSINESS-RULES.md`; all are `Proposed`.
 
 ### Acceptance criteria
 
-Test names use the rule ID, e.g. `BR_CCH_002_OthersTickedWithoutText_Returns400`.
+Test names start with the rule ID, e.g. `BR_CCH_002_others_requires_text`,
+`BR_CCH_003_sixth_pdf_refused`, `BR_CCH_007_creator_cannot_delete_signed`
+(`tests/CAS.CoreTrack.Application.Tests/Coaching/`).
 
 - BR-CCH-001: Given the checklists are read for a department with no department limits, then there
   are 4 categories and 19 active items, and Follow Through lists Quality Assurance, Peer Coaching,
@@ -202,25 +213,84 @@ the group and My Records only).
 
 <!-- Summary only. The full API reference lives in Swagger/OpenAPI. -->
 
-| Method | Route | Permission | Purpose |
-|--------|-------|------------|---------|
-| | | | To be listed when Plan 04 builds the API |
+All under `api/coaching` (`CoachingController`). 404 = missing, deleted or out of scope (one message);
+403 = missing permission; 409 = a rule broken on a visible log; 400 = validation, errors keyed by
+field. The two downloads are files, everything else is the `ApiResponse` envelope.
+
+| Method | Route | Permission | Purpose and codes |
+|--------|-------|------------|-------------------|
+| POST | `table` | `coaching.view` | Paged list in scope; filters `departmentId`, `businessUnitId`. 200 |
+| GET | `dashboard-summary?departmentId=&businessUnitId=` | `coaching.view` | Tiles: records, pending, completed, over the same rows as the table. 200 |
+| GET | `mine` | `coaching.view` | Logs about the caller, newest first. 200 |
+| GET | `{id}` | `coaching.view` | Detail with checklist, attachments, signatures and `version`. 200, 404 |
+| GET | `form?departmentId=&employeeId=` | `coaching.view` | Checklists a new log offers. With `employeeId` the placement department wins and `coaching.create` plus create scope are needed (403, 404). 200 |
+| POST | `` (root) | `coaching.create` | Create; multipart (`Ticks[i].*`, the two rich fields, signature, `files`). 200, 400, 404 |
+| PUT | `{id}` | `coaching.edit` | Edit while Pending; multipart plus `RemovedAttachmentIds`. 200, 400, 404, 409 |
+| DELETE | `{id}` | `coaching.delete` | Soft delete. 200, 404, 409 (creator, Completed) |
+| POST | `{id}/acknowledge` | `coaching.acknowledge` | Response, commitment, signature and `version`. 200, 400, 404, 409 |
+| GET | `{id}/attachments/{attachmentId}` | `coaching.view` | One supporting PDF; scope on the log first; `attachment` disposition, nosniff. 200, 404 |
+| GET | `{id}/pdf?templateId=` | `coaching.view` | The log as PDF; `templateId` omitted = first active template or the default layout; an inactive id is 409. 200, 404, 409 |
+| GET | `templates` | `coaching.view` | Active templates for the download dialog; may be `[]`. 200 |
+| GET | `dropdowns/departments` | `coaching.view` | Scoped picker (the Scorecard's). 200 |
+| GET | `dropdowns/business-units?departmentId=` | `coaching.view` | Scoped picker. 200 |
+| GET | `dropdowns/employees?departmentId=&businessUnitId=` | `coaching.view` | Scoped picker, never the caller. 200 |
+
+Upload limits: create and edit accept up to 70,000,000 bytes (`UploadRequestLimit`), acknowledge
+16,000,000.
 
 ## Dependencies on other modules
 
-To be filled when the module is built. Known now: Access (Plan 01) for scope and the signature
-lifecycle; the shared department-placement helper used by Scorecard and Performance Evaluation;
-the file store for supporting PDFs; Portal Home sources (awaiting signature, recent activity);
-System Settings (Plan 10) for managing checklists and templates.
+- Access (Plan 01): `IRecordScope` with `ScopePolicies.EmployeeRecord` (the Scorecard's policy; HR reach
+  None) on every call, and `IRecordLifecycle` for the signatures (roles `supervisor`, `employee`;
+  BR-ACC-001 to BR-ACC-005, BR-SIG-001 to BR-SIG-009).
+- File store: `IFileStore` writes the supporting PDFs (purpose `CoachingAttachment`, 10 MB) and
+  `IRecordFileReader` serves them after the scope check.
+- Rich text: the shared sanitiser and size caps (Scorecard Supervisor Comments pattern, BR-SCR-007)
+  for the two rich fields and the acknowledgement's two.
+- PDF: `QuestPdfRenderer` renders the `coaching` document; `RichTextPdf` is shared with Scorecard and
+  Performance Evaluation.
+- Scorecard: the department-placement helper and the scoped pickers (`IScorecardDropdownService`),
+  reused under `coaching.view`.
+- Portal Home: `CoachingAwaitingSource` and `CoachingRecentSource` (BR-ACC-007, BR-ACC-008); the
+  `coaching` key in `DashboardModules`; My Records at `/coaching/my-records`
+  (`docs/modules/dashboard.md`).
+- System Settings (Plan 10): will manage checklists and templates; until then they are seeded.
+- No email is built (ruling R15).
 
 ## Known gotchas
 
-To be filled during the build. Known now:
-
+- Step 0 of any test guide, and a merge precondition: run `cch_align_1`, `cch_align_2`, `cch_align_3`
+  (`references/database/Manual/`) and `App_Menus_And_Grants.sql` (`references/database/Sql/`) twice; the
+  second run reports 0/0/0/0. Without `cch.Sessions.Status` and `cch.Attachments` the module fails.
+- Deploy precondition: IIS `maxAllowedContentLength` must be at least 70,000,000 bytes to match
+  `UploadRequestLimit` (5 PDFs of 10 MB plus the rich fields). Below that, IIS refuses a large upload
+  with its own 404.13 page before the API answers (compare `docs/modules/scorecard.md`).
 - "Signed" means the EMPLOYEE signed (glossary); a supervisor-signed log is Pending and editable.
-- The old form's heading "Concern / Issue / Incident" holds two required editors (concerns and
-  supervisor notes), stored in `PerfConcerns` and `SupervisorNotes`; the Start / Stop / Continue
-  Doing columns are mapped but no longer on the form.
+- Two rich fields, not three: the old form's "Concern / Issue / Incident" section holds
+  `PerfConcerns` and `SupervisorNotes`. Start, Stop and Continue Doing are mapped and shown read-only
+  only on migrated logs that have text.
+- The employee's response and commitment on acknowledge are rich text too, with the same sanitiser.
+- The edit page is its own route, `/coaching/:id/edit`, reusing the entry form (not inline on the
+  detail like Performance Evaluation).
+- The detail page shows only the ticked checklists, or "No checklist items were ticked."; the detail
+  DTO still carries the full checklist because the edit page needs it.
+- PDF content: it prints the ticked items only (retired ones included as recorded), not the old
+  form's blank boxes, so a later settings change never alters a signed log's PDF (BR-SIG-008). It
+  repeats both signature blocks on the response page, as the old OPS F002 template did. The template
+  name is not printed; `templateId` only selects and validates.
+- Templates: with no active `cch.Templates` row the PDF still renders the default layout and
+  `GET /templates` returns `[]`; the dialog then says the standard layout is used. Both migrated
+  templates render the same layout today (open question (ad)).
+- PDF residuals (shared with Scorecard and Performance Evaluation): more than 16 consecutive
+  whitespace characters print collapsed; legacy or migrated rich text that fails the PDF's HTML check
+  (for example Quill `style` attributes) prints as plain words cut at 4,000 characters with
+  " [...]". The detail page is unaffected. Spot-check a long migrated log.
+- Migrated attachments: the old files are not in the CoreTrack file store, so a migrated log shows
+  its file name as "Not available (migrated)" with no download (R4, open question (z)).
+- A removed attachment is soft-deleted and its file stays on disk; it still counts toward the
+  20-upload lifetime cap. A log edited past 20 uploads needs a new log.
+- A stale checklist (retired or department-changed item) answers 400 on `Ticks[i]` or `DepartmentId`;
+  the client reloads `/form` and keeps the typed text, files and signature.
 
 ## Open questions
 
@@ -233,3 +303,6 @@ The lettered items are in `docs/BUSINESS-RULES.md` under "Open questions for Ral
   signed log (the old portal answered 200 "forwarded for approval" and emailed the OM and BPM
   holders): confirm.
 - (ac) HR: holds no coaching permission (D2); the Coaching My Records menu row is granted to HR (BR-ACC-002) but an HR-only caller is refused until Scorecard open question (d) is answered.
+- (ad) Template layouts: should each template in `cch.Templates` have its own layout, or is one
+  template enough? Today the download dialog offers the active templates but both migrated ones render
+  the same layout (final review ruling I2); the dialog and `templateId` stay until Ralph decides.
