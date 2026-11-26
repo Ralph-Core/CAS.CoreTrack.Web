@@ -1,4 +1,5 @@
 using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.App;
+using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.Cch;
 using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.Pev;
 using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.Scr;
 using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.Sfr3;
@@ -48,6 +49,17 @@ public class CurrentApplicationDbContext(DbContextOptions<CurrentApplicationDbCo
 	public DbSet<EvaluationSignature> EvaluationSignatures => Set<EvaluationSignature>();
 	public DbSet<EvaluationAttendanceRecord> EvaluationAttendanceRecords => Set<EvaluationAttendanceRecord>();
 	public DbSet<EvaluationScoreRecord> EvaluationScoreRecords => Set<EvaluationScoreRecord>();
+
+	// Coaching (cch schema, references/database/Current/cch_tables.sql).
+	public DbSet<CoachingCategory> CoachingCategories => Set<CoachingCategory>();
+	public DbSet<CoachingItem> CoachingItems => Set<CoachingItem>();
+	public DbSet<CoachingCategoryItemMap> CoachingCategoryItemMaps => Set<CoachingCategoryItemMap>();
+	public DbSet<CoachingDepartmentItemMap> CoachingDepartmentItemMaps => Set<CoachingDepartmentItemMap>();
+	public DbSet<CoachingSession> CoachingSessions => Set<CoachingSession>();
+	public DbSet<CoachingItemRecord> CoachingItemRecords => Set<CoachingItemRecord>();
+	public DbSet<CoachingSignature> CoachingSignatures => Set<CoachingSignature>();
+	public DbSet<CoachingAttachment> CoachingAttachments => Set<CoachingAttachment>();
+	public DbSet<CoachingTemplate> CoachingTemplates => Set<CoachingTemplate>();
 
 	// SFR3 score tables the summary report reads (sfr3 schema, references/database/Current/sfr3_tables.sql).
 	// Plan 08 (SFR3 module) extends these.
