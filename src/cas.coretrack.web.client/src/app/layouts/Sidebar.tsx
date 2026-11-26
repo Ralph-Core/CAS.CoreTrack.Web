@@ -21,6 +21,7 @@ import {
 } from "@tabler/icons-react";
 import { useMenus, type UserSystemMenu } from "@app/providers/MenuProvider";
 import { CoreTrackLockup } from "@shared/coretrack/components/CoreTrackLockup";
+import { hrModeMenus, useIsHrMode } from "@shared/coretrack/lib/hrMode";
 import {
   Collapsible,
   CollapsibleContent,
@@ -55,6 +56,7 @@ const ICONS: Record<string, Icon> = { tags: IconTags, package: IconPackage, sett
 const ICONS_BY_PATH: Record<string, Icon> = {
   "/": IconLayoutDashboard,
   "#scorecard": IconClipboardCheck,
+  "#performance-evaluation": IconStar,
   "/performance-evaluations": IconStar,
   "/coaching": IconMessages,
   "/pips": IconTargetArrow,
@@ -267,7 +269,10 @@ function MenuItem({ menu }: { menu: UserSystemMenu }) {
 }
 
 export function Sidebar() {
-  const { menus } = useMenus();
+  const { menus: granted } = useMenus();
+  // HR view-only mode (BR-PEV-011): only Performance Evaluation → Dashboard and My Records.
+  const hrMode = useIsHrMode();
+  const menus = hrMode ? hrModeMenus(granted) : granted;
 
   return (
     // Override the token rather than adding bg-white: the primitive paints

@@ -2,6 +2,7 @@ import { HttpResponse, http } from "msw";
 import type { ApiResponse } from "@shared/types/api.types";
 import { isPreviewCode, PREVIEW_HEADER, type PreviewCode } from "@shared/coretrack/lib/preview";
 import {
+  MOCK_ACCESS_TYPE,
   mockHome,
   mockMenusFor,
   mockPreviewUser,
@@ -9,6 +10,7 @@ import {
 } from "./fixtures";
 import { savedSignatureHandlers } from "./savedSignatures";
 import { scorecardHandlers } from "./scorecards";
+import { evaluationHandlers } from "./performanceEvaluations";
 
 function ok<T>(data: T, message = ""): ApiResponse<T> {
   return { isSuccess: true, message, data };
@@ -44,7 +46,7 @@ export const handlers = [
     return HttpResponse.json(
       ok({
         accessTypes: preview ? [preview] : mockUser.accessTypes,
-        menus: mockMenusFor(preview ?? "ADMIN"),
+        menus: mockMenusFor(preview ?? MOCK_ACCESS_TYPE),
         preview,
         canPreview: mockUser.canPreview,
       }),
@@ -53,7 +55,7 @@ export const handlers = [
   http.get("/api/authentication/user_menu_paths", ({ request }) => {
     const flatten = (menus: ReturnType<typeof mockMenusFor>): string[] =>
       menus.flatMap((menu) => [menu.path, ...flatten(menu.subMenus)]);
-    return HttpResponse.json(ok(flatten(mockMenusFor(honouredPreview(request) ?? "ADMIN"))));
+    return HttpResponse.json(ok(flatten(mockMenusFor(honouredPreview(request) ?? MOCK_ACCESS_TYPE))));
   }),
 
   // BR-ACC-009, as the server: Preview as Agent gets no tiles and no Recent activity; HR keeps both.
@@ -62,4 +64,5 @@ export const handlers = [
 
   ...savedSignatureHandlers,
   ...scorecardHandlers,
+  ...evaluationHandlers,
 ];

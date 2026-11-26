@@ -13,6 +13,12 @@ import ScorecardAcknowledgePage from "@features/scorecards/pages/ScorecardAcknow
 import ScorecardDashboardPage from "@features/scorecards/pages/ScorecardDashboardPage";
 import ScorecardDetailPage from "@features/scorecards/pages/ScorecardDetailPage";
 import ScorecardEntryPage from "@features/scorecards/pages/ScorecardEntryPage";
+import EvaluationAcknowledgePage from "@features/performanceEvaluations/pages/EvaluationAcknowledgePage";
+import EvaluationDashboardPage from "@features/performanceEvaluations/pages/EvaluationDashboardPage";
+import EvaluationDetailPage from "@features/performanceEvaluations/pages/EvaluationDetailPage";
+import EvaluationEntryPage from "@features/performanceEvaluations/pages/EvaluationEntryPage";
+import MyEvaluationsPage from "@features/performanceEvaluations/pages/MyEvaluationsPage";
+import { HrModeShell } from "@shared/coretrack/components/HrModeShell";
 
 export const router = createBrowserRouter(
   [
@@ -22,54 +28,78 @@ export const router = createBrowserRouter(
         {
           element: <DashboardLayout />,
           children: [
-            // "/" is the Home page (Plan 01); Executive view is a placeholder until Plan 13. "/" stays
-            // ungated and inside the shell: every dead end links back to it, and the old
-            // redirect to a gated page left a previewing Admin on the full-screen 403 with
-            // no profile menu to exit the preview from.
             {
-              path: ROUTES.dashboard,
-              element: <HomePage />,
-            },
-            {
-              path: ROUTES.executive,
-              element: <ComingSoonPage title="Executive view" description="Executive view — coming soon." />,
-            },
-            {
-              element: <PermissionGuard permission="systemsettings.view" />,
+              // HR view-only mode (BR-PEV-011): every page but the evaluation dashboard, My Records and an
+              // evaluation's detail sends HR to the evaluation dashboard. Outside HR mode it only renders the page.
+              element: <HrModeShell />,
               children: [
-                { path: ROUTES.systemConfiguration, element: <SystemConfigurationPage /> },
+                // "/" is the Home page (Plan 01); Executive view is a placeholder until Plan 13. "/" stays
+                // ungated and inside the shell: every dead end links back to it, and the old
+                // redirect to a gated page left a previewing Admin on the full-screen 403 with
+                // no profile menu to exit the preview from.
+                {
+                  path: ROUTES.dashboard,
+                  element: <HomePage />,
+                },
+                {
+                  path: ROUTES.executive,
+                  element: <ComingSoonPage title="Executive view" description="Executive view — coming soon." />,
+                },
+                {
+                  element: <PermissionGuard permission="systemsettings.view" />,
+                  children: [
+                    { path: ROUTES.systemConfiguration, element: <SystemConfigurationPage /> },
+                  ],
+                },
+                // Scorecard (Plan 02). Guards spell the ScorecardsController [HasPermission] strings.
+                {
+                  element: <PermissionGuard permission="scorecard.view" />,
+                  children: [
+                    { path: ROUTES.scorecards, element: <ScorecardDashboardPage /> },
+                    { path: ROUTES.scorecardMyRecords, element: <MyScorecardsPage /> },
+                    { path: ROUTES.scorecardDetail, element: <ScorecardDetailPage /> },
+                  ],
+                },
+                {
+                  element: <PermissionGuard permission="scorecard.create" />,
+                  children: [{ path: ROUTES.scorecardNew, element: <ScorecardEntryPage /> }],
+                },
+                {
+                  element: <PermissionGuard permission="scorecard.acknowledge" />,
+                  children: [{ path: ROUTES.scorecardAcknowledge, element: <ScorecardAcknowledgePage /> }],
+                },
+                // Performance Evaluation (Plan 03). Guards spell the PerformanceEvaluationsController [HasPermission] strings.
+                {
+                  element: <PermissionGuard permission="performanceevaluation.view" />,
+                  children: [
+                    { path: ROUTES.performanceEvaluations, element: <EvaluationDashboardPage /> },
+                    { path: ROUTES.performanceEvaluationMyRecords, element: <MyEvaluationsPage /> },
+                    { path: ROUTES.performanceEvaluationDetail, element: <EvaluationDetailPage /> },
+                  ],
+                },
+                {
+                  element: <PermissionGuard permission="performanceevaluation.create" />,
+                  children: [{ path: ROUTES.performanceEvaluationNew, element: <EvaluationEntryPage /> }],
+                },
+                {
+                  element: <PermissionGuard permission="performanceevaluation.acknowledge" />,
+                  children: [{ path: ROUTES.performanceEvaluationAcknowledge, element: <EvaluationAcknowledgePage /> }],
+                },
+                // Dev-only component showcase. `import.meta.env.DEV` is the literal `false` in a
+                // production build, so this branch and its lazy import are dropped from the bundle.
+                ...(import.meta.env.DEV
+                  ? [
+                      {
+                        path: "/dev/components",
+                        lazy: async () => ({
+                          Component: (await import("@app/pages/dev/DevComponentsPage")).default,
+                        }),
+                      },
+                    ]
+                  : []),
+                // generate-module inserts routes above this line
               ],
             },
-            // Scorecard (Plan 02). Guards spell the ScorecardsController [HasPermission] strings.
-            {
-              element: <PermissionGuard permission="scorecard.view" />,
-              children: [
-                { path: ROUTES.scorecards, element: <ScorecardDashboardPage /> },
-                { path: ROUTES.scorecardMyRecords, element: <MyScorecardsPage /> },
-                { path: ROUTES.scorecardDetail, element: <ScorecardDetailPage /> },
-              ],
-            },
-            {
-              element: <PermissionGuard permission="scorecard.create" />,
-              children: [{ path: ROUTES.scorecardNew, element: <ScorecardEntryPage /> }],
-            },
-            {
-              element: <PermissionGuard permission="scorecard.acknowledge" />,
-              children: [{ path: ROUTES.scorecardAcknowledge, element: <ScorecardAcknowledgePage /> }],
-            },
-            // Dev-only component showcase. `import.meta.env.DEV` is the literal `false` in a
-            // production build, so this branch and its lazy import are dropped from the bundle.
-            ...(import.meta.env.DEV
-              ? [
-                  {
-                    path: "/dev/components",
-                    lazy: async () => ({
-                      Component: (await import("@app/pages/dev/DevComponentsPage")).default,
-                    }),
-                  },
-                ]
-              : []),
-            // generate-module inserts routes above this line
           ],
         },
       ],

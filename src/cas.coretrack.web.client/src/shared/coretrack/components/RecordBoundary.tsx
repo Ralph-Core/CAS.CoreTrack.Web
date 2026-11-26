@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 import NotFoundPage from "@app/pages/NotFoundPage";
+import { HrNotAvailable } from "@shared/coretrack/components/HrModeShell";
+import { useIsHrMode } from "@shared/coretrack/lib/hrMode";
 import { isNotFound } from "@shared/coretrack/lib/recordErrors";
 
 /**
@@ -19,6 +21,15 @@ import { isNotFound } from "@shared/coretrack/lib/recordErrors";
  * Other errors are left to the caller's normal error state: render children as usual.
  */
 export function RecordBoundary({ error, children }: { error: unknown; children: ReactNode }) {
-  if (isNotFound(error)) return <NotFoundPage embedded />;
+  if (isNotFound(error)) return <RecordNotFound />;
   return <>{children}</>;
+}
+
+/**
+ * The not-found page for a record, or "Not available" in HR view-only mode (BR-PEV-011: HR opening a
+ * non-SFR3 evaluation gets 404). Also for a route id that is not a record id at all.
+ */
+export function RecordNotFound() {
+  const hrMode = useIsHrMode();
+  return hrMode ? <HrNotAvailable /> : <NotFoundPage embedded />;
 }

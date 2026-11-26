@@ -18,12 +18,18 @@ export function Panel({ title, children, className }: { title: string; children:
   );
 }
 
+/** The fields the panel shows; a Scorecard and a Performance Evaluation detail both carry them. */
+export type EmployeeInformationRecord = Pick<
+  ScorecardDetailDto,
+  "employeeName" | "employeePosition" | "departmentName" | "businessUnit" | "evaluationDate" | "periodStartDate" | "periodEndDate"
+>;
+
 /**
  * Employee Information on the detail and acknowledgement pages: the old View page's fields in its
  * order (Employee, Position, Department, Evaluation Date, Evaluation Period), plus the live
  * Business Unit the detail DTO now carries. Position and department are the values copied at submit.
  */
-export function EmployeeInformationPanel({ record }: { record: ScorecardDetailDto }) {
+export function EmployeeInformationPanel({ record }: { record: EmployeeInformationRecord }) {
   const fields: { label: string; value: string | null | undefined }[] = [
     { label: "Employee", value: record.employeeName },
     { label: "Position", value: record.employeePosition },

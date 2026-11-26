@@ -29,6 +29,8 @@ export interface RichTextEditorProps {
   onNotice?: (message: string | null) => void;
   /** RichTextField's ref: `focus()` focuses Quill's editable root. */
   ref?: Ref<RichTextFieldHandle>;
+  /** See RichTextField's `ignoreLoadChanges`. */
+  ignoreLoadChanges?: boolean;
 }
 
 const Delta = Quill.import("delta");
@@ -146,7 +148,7 @@ function insertTable(quill: Quill): void {
 
 export default function RichTextEditor({
   value, onChange, onBlur, placeholder, required = false, readOnly = false, labelId, describedBy, invalid = false,
-  features, limits, imageMessages, onNotice, ref: handleRef,
+  features, limits, imageMessages, onNotice, ref: handleRef, ignoreLoadChanges = false,
 }: RichTextEditorProps) {
   const ref = useRef<ReactQuill>(null);
   useImperativeHandle(handleRef, () => ({ focus: () => ref.current?.getEditor().root.focus() }), []);
@@ -268,11 +270,13 @@ export default function RichTextEditor({
       placeholder={placeholder}
       modules={config.modules}
       formats={config.formats}
-      onChange={(html, _delta, _source, editor) => {
+      onChange={(html, _delta, source, editor) => {
         const clean = normalise(html, editor.getText());
         // Bail out when nothing changed: Quill also emits after it loads a new `value`, and HTML
         // that does not round-trip exactly (e.g. a trailing space) would otherwise reload forever.
         setLast((prev) => (prev.raw === html && prev.clean === clean ? prev : { raw: html, clean }));
+        // Quill loads a value with source "api"; typing, paste, image and table inserts are "user".
+        if (ignoreLoadChanges && source !== "user") return;
         if (clean !== value) onChange(clean);
       }}
       onBlur={() => onBlur?.()}

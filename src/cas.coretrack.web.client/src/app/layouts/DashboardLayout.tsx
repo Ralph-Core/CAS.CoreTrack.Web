@@ -17,7 +17,9 @@ export function DashboardLayout() {
     <TooltipProvider delayDuration={0}>
       <SidebarProvider>
         <Sidebar />
-        <SidebarInset className="min-h-svh">
+        {/* min-w-0: as a flex item the inset would otherwise grow to its widest content (a wide
+            table), pushing the page past the viewport instead of letting the table scroll. */}
+        <SidebarInset className="min-h-svh min-w-0">
           <Header />
           <main className="flex-1 overflow-auto bg-gray-50 p-6 dark:bg-neutral-900">
             {/* One panel per page. Living here rather than in each page means a

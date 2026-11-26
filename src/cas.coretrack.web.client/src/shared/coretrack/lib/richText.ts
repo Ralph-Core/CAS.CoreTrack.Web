@@ -161,6 +161,45 @@ export function isEmptyRichText(html: string): boolean {
   return textLength === 0 && images === 0 && tables === 0;
 }
 
+/**
+ * One field's messages for `richTextProblem`, the module's server wording (`RichTextMessages` on the
+ * server). `required: null` makes the field optional: an empty value is no problem.
+ */
+export interface RichTextProblemMessages {
+  required: string | null;
+  textTooLong: string;
+  tooManyImages: string;
+  tooManyTables: string;
+  tooLarge: string;
+}
+
+/**
+ * The first problem with a rich-text value in the server's order (`RichText.Check`): required, visible
+ * text, image count, tables and cells, total length; null when there is none. Plain text is measured as
+ * the paragraphs the server turns it into. Each image's type and size is the editor's check (it refuses
+ * them on insert), and "formatting that cannot be saved" comes only from the server's 400.
+ *
+ * @example
+ * richTextProblem("", limits, { required: "Strengths are required.", … })        // → "Strengths are required."
+ * richTextProblem("", limits, { required: null, … })                              // → null
+ * richTextProblem("<p>Keeps calm on calls</p>", limits, messages)                 // → null
+ */
+export function richTextProblem(
+  value: string | null | undefined,
+  limits: RichTextLimits,
+  messages: RichTextProblemMessages,
+): string | null {
+  const html = value && isRichHtml(value) ? value : plainTextToHtml(value ?? "");
+  // A value that is only a table or only a screenshot is filled.
+  if (isEmptyRichText(html)) return messages.required;
+  const measured = analyzeRichText(html);
+  if (measured.textLength > limits.maxTextLength) return messages.textTooLong;
+  if (measured.images > limits.maxImages) return messages.tooManyImages;
+  if (measured.tables > limits.maxTables || measured.cells > limits.maxCells) return messages.tooManyTables;
+  if (measured.totalLength > limits.maxTotalLength) return messages.tooLarge;
+  return null;
+}
+
 // Quill 2.0.3's getSemanticHTML hard-codes this opening tag for every table. The server's grammar
 // refuses any style attribute, so it goes. Typed text cannot produce it: Quill escapes "<".
 const QUILL_TABLE_TAG = '<table style="border: 1px solid #000;">';

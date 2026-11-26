@@ -15,6 +15,11 @@ interface SummaryReportSectionProps {
    * never shows them (BR-SCR-003, open question (p)).
    */
   includeSfr3?: boolean;
+  /**
+   * With `includeSfr3`, also show the SFR3 Aggregate card here. Default true. Performance Evaluation's
+   * record page passes false and shows the card itself after the Summary Report (prototype).
+   */
+  includeAggregate?: boolean;
 }
 
 /**
@@ -22,7 +27,7 @@ interface SummaryReportSectionProps {
  * shows only when the server's flag says it applies (frozen with the snapshot on a saved record,
  * BR-SCR-003 / BR-SCR-005); the client never decides from the department id.
  */
-export function SummaryReportSection({ report, includeSfr3 = true }: SummaryReportSectionProps) {
+export function SummaryReportSection({ report, includeSfr3 = true, includeAggregate = true }: SummaryReportSectionProps) {
   const attendanceId = useId();
   return (
     <div className="min-w-0 space-y-4">
@@ -72,7 +77,7 @@ export function SummaryReportSection({ report, includeSfr3 = true }: SummaryRepo
 
       {/* BR-SCR-003: the server's flags decide; never shown on the acknowledgement page. */}
       {includeSfr3 && report.showSfr3Metrics ? <Sfr3MetricsCard rows={report.sfr3Metrics} /> : null}
-      {includeSfr3 && report.showSfr3Aggregates ? <Sfr3AggregateCard rows={report.sfr3Aggregates} /> : null}
+      {includeSfr3 && includeAggregate && report.showSfr3Aggregates ? <Sfr3AggregateCard rows={report.sfr3Aggregates} /> : null}
     </div>
   );
 }

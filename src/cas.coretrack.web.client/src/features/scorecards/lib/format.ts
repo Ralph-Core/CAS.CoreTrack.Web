@@ -34,7 +34,7 @@ export const periodLong = (start: string, end: string) => `${longDate(start)} - 
  * filterRecords(rows, "pend") // → the Pending rows (and any name containing "pend")
  * filterRecords(rows, "  ")   // → rows
  */
-export function filterRecords(rows: readonly ScorecardListItemDto[], search: string): ScorecardListItemDto[] {
+export function filterRecords<T extends ScorecardListItemDto>(rows: readonly T[], search: string): T[] {
   const needle = search.trim().toLowerCase();
   if (!needle) return [...rows];
   return rows.filter((row) =>

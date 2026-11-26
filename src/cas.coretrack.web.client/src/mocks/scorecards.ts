@@ -13,26 +13,27 @@ import { mockUser } from "./fixtures";
  * missing record, 409 for a refused action. Shape only: scope, the senior-staff overlay and the
  * real Summary Report are the server's, and the real contract is checked against the API.
  */
-const SFR3 = 19;
+export const SFR3 = 19;
 const ME = mockUser.referenceId;
-const DEPARTMENTS: DropDownDto[] = [{ id: SFR3, name: "Operations - SFR3 (American Ave)" }, { id: 7, name: "Operations - Customer Support" }];
-const TEAMS: Record<number, DropDownDto[]> = { [SFR3]: [{ id: 191, name: "Team Alpha" }, { id: 192, name: "Team Bravo" }], 7: [{ id: 71, name: "Team Delta" }] };
+export const DEPARTMENTS: DropDownDto[] = [{ id: SFR3, name: "Operations - SFR3 (American Ave)" }, { id: 7, name: "Operations - Customer Support" }];
+export const TEAMS: Record<number, DropDownDto[]> = { [SFR3]: [{ id: 191, name: "Team Alpha" }, { id: 192, name: "Team Bravo" }], 7: [{ id: 71, name: "Team Delta" }] };
 
-interface Person { id: number; first: string; last: string; departmentId: number; teamId: number; position: string; email: boolean }
-const PEOPLE: Person[] = [
+export interface Person { id: number; first: string; last: string; departmentId: number; teamId: number; position: string; email: boolean }
+export const PEOPLE: Person[] = [
   { id: ME, first: "Template", last: "Developer", departmentId: SFR3, teamId: 191, position: "Team Lead", email: true },
   { id: 2001, first: "Juan", last: "Dela Cruz", departmentId: SFR3, teamId: 191, position: "Sales Agent", email: true },
   { id: 2002, first: "Ana", last: "Reyes", departmentId: SFR3, teamId: 192, position: "Sales Agent", email: false },
   { id: 2003, first: "Carlo", last: "Mendoza", departmentId: 7, teamId: 71, position: "Customer Service Representative", email: true },
 ];
-const nameOf = (p: Person) => `${p.first} ${p.last}`;
-const person = (id: number) => PEOPLE.find((p) => p.id === id);
+export const nameOf = (p: Person) => `${p.first} ${p.last}`;
+export const person = (id: number) => PEOPLE.find((p) => p.id === id);
 
-function manilaNow(): string {
+export function manilaNow(): string {
   return new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 19);
 }
 
-function report(employeeId: number, start: string): ScorecardSummaryReportDto {
+/** The Summary Report the mocks give (the evaluation mocks reuse it); SFR3 cards for SFR3 people only. */
+export function report(employeeId: number, start: string): ScorecardSummaryReportDto {
   const sfr3 = person(employeeId)?.departmentId === SFR3;
   const month = start.slice(0, 7);
   return {
@@ -152,7 +153,7 @@ function table(body: ScorecardTableRequest): DataTableResponse<ScorecardListItem
 }
 
 /** A one-page PDF, enough for the browser to open the download. */
-const PDF = "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj 3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF";
+export const PDF = "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj 3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF";
 
 export const scorecardHandlers = [
   http.post("/api/scorecards/table", async ({ request }) => ok(table((await request.json()) as ScorecardTableRequest))),

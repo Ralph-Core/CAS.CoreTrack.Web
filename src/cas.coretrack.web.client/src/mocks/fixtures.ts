@@ -17,6 +17,10 @@ function encodeSegment(value: object): string {
  * `readonly` carries `systemsettings.view` only, so a mocked run hides every create/edit/delete
  * control on the System Configuration page (`<Can>`) while the page itself still renders.
  * It also lacks `global.view`, so Home shows its no-permission empty state (another denial branch).
+ *
+ * `hr` is a real HR user (HR view-only mode without an Admin preview): HR_PERSONNEL only, holding
+ * `performanceevaluation.view` as the seed grants it (decision D2), so every write is a 403 and the
+ * evaluation mocks show it SFR3 evaluations only (BR-PEV-011).
  */
 export const MOCK_ROLE_PERMISSIONS = {
   full: [
@@ -24,15 +28,21 @@ export const MOCK_ROLE_PERMISSIONS = {
     "systemsettings.view", "systemsettings.create", "systemsettings.edit", "systemsettings.delete",
     "savedsignature.view", "savedsignature.create", "savedsignature.delete",
     "scorecard.view", "scorecard.create", "scorecard.edit", "scorecard.delete", "scorecard.acknowledge", "scorecard.email",
+    "performanceevaluation.view", "performanceevaluation.create", "performanceevaluation.edit",
+    "performanceevaluation.delete", "performanceevaluation.acknowledge", "performanceevaluation.email",
   ],
   readonly: ["systemsettings.view"],
+  hr: ["global.view", "performanceevaluation.view"],
 } as const;
 
 export type MockRole = keyof typeof MOCK_ROLE_PERMISSIONS;
 
-/** Selected by VITE_MOCK_ROLE; anything but "readonly" (including unset) means full. */
+/** Selected by VITE_MOCK_ROLE ("readonly" or "hr"); anything else (including unset) means full. */
 export const MOCK_ROLE: MockRole =
-  import.meta.env.VITE_MOCK_ROLE === "readonly" ? "readonly" : "full";
+  import.meta.env.VITE_MOCK_ROLE === "readonly" ? "readonly" : import.meta.env.VITE_MOCK_ROLE === "hr" ? "hr" : "full";
+
+/** The fixture user's own access type: the hr role is HR_PERSONNEL, the others ADMIN. */
+export const MOCK_ACCESS_TYPE: "ADMIN" | "HR_PERSONNEL" = MOCK_ROLE === "hr" ? "HR_PERSONNEL" : "ADMIN";
 
 /** Comma-separated, exactly as the identity server issues the `permissions` claim. */
 export const MOCK_PERMISSIONS = MOCK_ROLE_PERMISSIONS[MOCK_ROLE].join(",");
@@ -71,9 +81,9 @@ export const mockUser = {
   email: "developer@onecoredevit.com",
   fullName: "Template Developer",
   departmentId: 1,
-  accessTypes: ["ADMIN"],
+  accessTypes: [MOCK_ACCESS_TYPE] as string[],
   userAccessId: 1,
-  accessType: "Administrator",
+  accessType: MOCK_ACCESS_TYPE === "HR_PERSONNEL" ? "HR Personnel" : "Administrator",
   // The client reads permissions from this payload, not from the token claim, so this
   // is what VITE_MOCK_ROLE actually switches. The claim below is kept in step only so
   // isStaleFixtureToken can still detect a token left over from the other role.
@@ -94,18 +104,21 @@ export const mockPreviewUser: Record<
   PreviewCode,
   { accessTypes: string[]; accessType: string; permissions: string[]; preview: PreviewCode }
 > = {
-  // Scorecard grants per App_Menus_And_Grants.sql: Agent views and acknowledges. HR holds no
-  // scorecard.* code yet (decision D2), though the seed grants it the My Records menu row.
+  // Grants per App_Menus_And_Grants.sql: Agent views and acknowledges scorecards and evaluations. HR
+  // holds no scorecard.* code (decision D2), though the seed grants it that My Records menu row, and
+  // only performanceevaluation.view.
   AGENT: {
     accessTypes: ["AGENT"],
     accessType: "Agent",
-    permissions: ["global.view", "scorecard.view", "scorecard.acknowledge"],
+    permissions: [
+      "global.view", "scorecard.view", "scorecard.acknowledge", "performanceevaluation.view", "performanceevaluation.acknowledge",
+    ],
     preview: "AGENT",
   },
   HR_PERSONNEL: {
     accessTypes: ["HR_PERSONNEL"],
     accessType: "HR Personnel",
-    permissions: ["global.view"],
+    permissions: ["global.view", "performanceevaluation.view"],
     preview: "HR_PERSONNEL",
   },
 };
@@ -120,7 +133,7 @@ interface MockMenuRow {
   isSubParent: boolean;
 }
 
-/** The 29 rows of references/database/Sql/App_Menus_And_Grants.sql, in its order. */
+/** The 31 rows of references/database/Sql/App_Menus_And_Grants.sql, in its order. */
 const MENU_ROWS: MockMenuRow[] = [
   ["Overview", "#overview", null, null, true, false],
   ["Dashboard", "/", "#overview", null, false, false],
@@ -129,7 +142,10 @@ const MENU_ROWS: MockMenuRow[] = [
   ["Data Entry", "/scorecards/new", "#scorecard", null, false, false],
   ["Dashboard", "/scorecards", "#scorecard", null, false, false],
   ["My Records", "/scorecards/my-records", "#scorecard", null, false, false],
-  ["Performance Evaluation", "/performance-evaluations", "#performance", null, false, false],
+  ["Performance Evaluation", "#performance-evaluation", "#performance", null, false, true],
+  ["Data Entry", "/performance-evaluations/new", "#performance-evaluation", null, false, false],
+  ["Dashboard", "/performance-evaluations", "#performance-evaluation", null, false, false],
+  ["My Records", "/performance-evaluations/my-records", "#performance-evaluation", null, false, false],
   ["Coaching", "/coaching", "#performance", null, false, false],
   ["PIP", "/pips", "#performance", null, false, false],
   ["Compliance", "#compliance", null, null, true, false],
@@ -165,11 +181,15 @@ const MENU_ROWS: MockMenuRow[] = [
 const MENU_GRANTS: Record<"ADMIN" | PreviewCode, ReadonlySet<string>> = {
   ADMIN: new Set(MENU_ROWS.map((row) => row.path)),
   AGENT: new Set([
-    "#overview", "/", "#performance", "#scorecard", "/scorecards", "/scorecards/my-records", "/performance-evaluations", "/coaching", "/pips",
+    "#overview", "/", "#performance", "#scorecard", "/scorecards", "/scorecards/my-records",
+    "#performance-evaluation", "/performance-evaluations", "/performance-evaluations/my-records", "/coaching", "/pips",
     "#compliance", "/violation-reports", "/policies", "#analytics-training", "/trainee-attendance",
     "/trainee-attendance/my-evrs",
   ]),
-  HR_PERSONNEL: new Set(["#performance", "#scorecard", "/scorecards/my-records", "/performance-evaluations"]),
+  HR_PERSONNEL: new Set([
+    "#performance", "#performance-evaluation", "/performance-evaluations", "/performance-evaluations/my-records",
+    "#scorecard", "/scorecards/my-records",
+  ]),
 };
 
 export interface MockMenu extends MockMenuRow {

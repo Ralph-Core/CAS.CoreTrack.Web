@@ -1,5 +1,5 @@
 import * as yup from "yup";
-import { analyzeRichText, isEmptyRichText, isRichHtml, plainTextToHtml } from "@shared/coretrack/lib/richText";
+import { richTextProblem } from "@shared/coretrack/lib/richText";
 import { SUPERVISOR_COMMENT_IMAGE_MESSAGES, SUPERVISOR_COMMENT_LIMITS } from "@features/scorecards/lib/commentLimits";
 
 /**
@@ -39,18 +39,14 @@ export function isValidPeriod(start: string | null | undefined, end: string | nu
  * supervisorCommentProblem("<p>Keep it up</p>") // → null
  */
 export function supervisorCommentProblem(value: string | null | undefined): string | null {
-  const limits = SUPERVISOR_COMMENT_LIMITS;
-  const html = value && isRichHtml(value) ? value : plainTextToHtml(value ?? "");
-  // BR-SCR-007: a comment that is only a table or only a screenshot is filled.
-  if (isEmptyRichText(html)) return SCORECARD_MESSAGES.supervisorCommentsRequired;
-  const measured = analyzeRichText(html);
-  if (measured.textLength > limits.maxTextLength) return SCORECARD_MESSAGES.supervisorCommentsTooLong;
-  if (measured.images > limits.maxImages) return SUPERVISOR_COMMENT_IMAGE_MESSAGES.tooManyImages;
-  if (measured.tables > limits.maxTables || measured.cells > limits.maxCells) {
-    return SCORECARD_MESSAGES.supervisorCommentsTooManyTables;
-  }
-  if (measured.totalLength > limits.maxTotalLength) return SCORECARD_MESSAGES.supervisorCommentsTooLarge;
-  return null;
+  // BR-SCR-007: a comment that is only a table or only a screenshot is filled (richTextProblem).
+  return richTextProblem(value, SUPERVISOR_COMMENT_LIMITS, {
+    required: SCORECARD_MESSAGES.supervisorCommentsRequired,
+    textTooLong: SCORECARD_MESSAGES.supervisorCommentsTooLong,
+    tooManyImages: SUPERVISOR_COMMENT_IMAGE_MESSAGES.tooManyImages,
+    tooManyTables: SCORECARD_MESSAGES.supervisorCommentsTooManyTables,
+    tooLarge: SCORECARD_MESSAGES.supervisorCommentsTooLarge,
+  });
 }
 
 /** BR-SCR-001: department, employee, evaluation date, period, supervisor comments and signature. */

@@ -4,6 +4,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@shared/components/ui/select";
 import { cn } from "@shared/lib/cn";
+import type { DropDownDto } from "@shared/types/api.types";
 import { useScorecardBusinessUnits, useScorecardDepartments } from "@features/scorecards/queries";
 
 /** Radix Select cannot hold "", so "no filter" is this sentinel (old PLACEHOLDERS.NONE). */
@@ -18,16 +19,28 @@ interface ScorecardFiltersProps {
   isRefreshing?: boolean;
 }
 
+interface DepartmentFilterBarProps extends ScorecardFiltersProps {
+  /** The module's own scoped lists (each module's dropdown endpoints apply its own scope). */
+  departments: readonly DropDownDto[] | undefined;
+  businessUnits: readonly DropDownDto[] | undefined;
+}
+
 /**
  * The dashboard toolbar beside Search: Select Department, Select Business Unit, Refresh (old
  * ScorecardTable.jsx). The filters are the employee's CURRENT department and team; the lists are
  * limited to employees the caller reaches. Refresh clears both filters and the search.
  */
-export function ScorecardFilters({
-  departmentId, businessUnitId, onDepartmentChange, onBusinessUnitChange, onRefresh, isRefreshing = false,
-}: ScorecardFiltersProps) {
+export function ScorecardFilters(props: ScorecardFiltersProps) {
   const departments = useScorecardDepartments();
-  const businessUnits = useScorecardBusinessUnits(departmentId);
+  const businessUnits = useScorecardBusinessUnits(props.departmentId);
+  return <DepartmentFilterBar {...props} departments={departments.data} businessUnits={businessUnits.data} />;
+}
+
+/** The toolbar itself, given the lists; Performance Evaluation passes its own (PEV-scoped) lists. */
+export function DepartmentFilterBar({
+  departmentId, businessUnitId, onDepartmentChange, onBusinessUnitChange, onRefresh, isRefreshing = false,
+  departments, businessUnits,
+}: DepartmentFilterBarProps) {
   const toId = (value: string) => (value === NONE ? null : Number(value));
 
   return (
@@ -38,7 +51,7 @@ export function ScorecardFilters({
         </SelectTrigger>
         <SelectContent>
           <SelectItem value={NONE}>Select Department</SelectItem>
-          {(departments.data ?? []).map((option) => (
+          {(departments ?? []).map((option) => (
             <SelectItem key={option.id} value={String(option.id)}>{option.name}</SelectItem>
           ))}
         </SelectContent>
@@ -54,7 +67,7 @@ export function ScorecardFilters({
         </SelectTrigger>
         <SelectContent>
           <SelectItem value={NONE}>Select Business Unit</SelectItem>
-          {(businessUnits.data ?? []).map((option) => (
+          {(businessUnits ?? []).map((option) => (
             <SelectItem key={option.id} value={String(option.id)}>{option.name}</SelectItem>
           ))}
         </SelectContent>

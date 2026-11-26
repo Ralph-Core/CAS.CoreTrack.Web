@@ -39,6 +39,12 @@ export interface RichTextFieldProps {
    * focuses the editor, as it does a plain input.
    */
   ref?: Ref<RichTextFieldHandle>;
+  /**
+   * Report only the user's own edits. Quill re-emits a loaded value in its own HTML; a saved value that
+   * does not round-trip exactly (legacy plain text, other spacing) would otherwise change the form value
+   * on load and mark an untouched edit form dirty. Default false: the form takes Quill's HTML at once.
+   */
+  ignoreLoadChanges?: boolean;
 }
 
 const NO_FEATURES: RichTextFeatures = {};
@@ -72,7 +78,7 @@ const NO_FEATURES: RichTextFeatures = {};
  */
 export function RichTextField({
   label, value, onChange, onBlur, description, placeholder, required = false, readOnly = false, error,
-  minHeight = "8rem", className, features = NO_FEATURES, limits, imageMessages, ref,
+  minHeight = "8rem", className, features = NO_FEATURES, limits, imageMessages, ref, ignoreLoadChanges = false,
 }: RichTextFieldProps) {
   const baseId = useId();
   const labelId = `${baseId}-label`;
@@ -112,6 +118,7 @@ export function RichTextField({
             imageMessages={imageMessages}
             onNotice={setNotice}
             ref={ref}
+            ignoreLoadChanges={ignoreLoadChanges}
           />
         </Suspense>
       </div>

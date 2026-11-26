@@ -3,14 +3,23 @@ import { FormSection } from "@shared/coretrack/components/FormSection";
 import { isNotFound } from "@shared/coretrack/lib/recordErrors";
 import { LoadError } from "@features/scorecards/components/LoadError";
 import { SummaryReportSection } from "@features/scorecards/components/SummaryReportSection";
-import type { ScorecardEntry } from "@features/scorecards/hooks/useScorecardEntryForm";
+import type { UseQueryResult } from "@tanstack/react-query";
+import type { ApiError } from "@shared/api/httpClient";
+import type { ScorecardSummaryReportDto } from "@features/scorecards/types";
+
+/** What the preview needs from an entry hook (Scorecard's and Performance Evaluation's share the shape). */
+export interface SummaryReportPreviewEntry {
+  /** Null until an employee and a valid period are chosen. */
+  summaryParams: unknown;
+  summary: UseQueryResult<ScorecardSummaryReportDto, ApiError>;
+}
 
 /**
  * The entry form's live Summary Report (GET /summary-report; nothing is saved). The saved scorecard
  * keeps its own snapshot from submit (BR-SCR-005). A 404 means the employee is outside the caller's
  * scope; a 409 (self, or an HR caller) carries the server's reason.
  */
-export function SummaryReportPreview({ entry }: { entry: ScorecardEntry }) {
+export function SummaryReportPreview({ entry }: { entry: SummaryReportPreviewEntry }) {
   const { summaryParams, summary } = entry;
   let body;
   if (!summaryParams) {

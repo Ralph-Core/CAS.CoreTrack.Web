@@ -22,7 +22,9 @@ function findSignature(signatures: readonly ScorecardSignatureDto[], roles: read
  * // → [{ role: "supervisor", label: "Supervisor", signerName: "M. Santos", signedAt: "2026-11-20T09:15:00", … },
  * //    { role: "employee", label: "Employee", signerName: null, signedAt: null, imageDataUrl: null }]
  */
-export function scorecardSignatures(record: ScorecardDetailDto): SignatureEntry[] {
+export function scorecardSignatures(
+  record: Pick<ScorecardDetailDto, "evaluatorName" | "employeeName"> & { signatures: readonly ScorecardSignatureDto[] },
+): SignatureEntry[] {
   const supervisor = findSignature(record.signatures, SUPERVISOR_ROLES);
   const employee = findSignature(record.signatures, EMPLOYEE_ROLES);
   return [
@@ -44,7 +46,7 @@ export function scorecardSignatures(record: ScorecardDetailDto): SignatureEntry[
 }
 
 /** The facts strip under the header: who evaluated, when it was submitted, and when the report was taken. */
-export function scorecardFacts(record: ScorecardDetailDto): RecordFact[] {
+export function scorecardFacts(record: Pick<ScorecardDetailDto, "evaluatorName" | "createdAt" | "snapshotAt">): RecordFact[] {
   return [
     { label: "Evaluated by", value: record.evaluatorName },
     { label: "Submitted", value: formatDateTime(record.createdAt) },
@@ -53,7 +55,7 @@ export function scorecardFacts(record: ScorecardDetailDto): RecordFact[] {
 }
 
 /** The header's subtitle: position and department as copied at submit. */
-export function scorecardSubtitle(record: ScorecardDetailDto): string | undefined {
+export function scorecardSubtitle(record: Pick<ScorecardDetailDto, "employeePosition" | "departmentName">): string | undefined {
   return [record.employeePosition, record.departmentName].filter(Boolean).join(" · ") || undefined;
 }
 

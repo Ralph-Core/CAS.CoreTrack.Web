@@ -1,5 +1,5 @@
-import { useId } from "react";
-import { Controller, useWatch } from "react-hook-form";
+import { useId, type ReactNode } from "react";
+import { Controller, useWatch, type FieldValues, type UseFormReturn } from "react-hook-form";
 import { Input } from "@shared/components/ui/input";
 import { Label } from "@shared/components/ui/label";
 import {
@@ -7,8 +7,39 @@ import {
 } from "@shared/components/ui/select";
 import { FormSection } from "@shared/coretrack/components/FormSection";
 import { PeriodPicker } from "@shared/coretrack/components/PeriodPicker";
+import type { DateRange } from "@shared/coretrack/lib/period";
 import type { DropDownDto } from "@shared/types/api.types";
-import type { ScorecardEntry } from "@features/scorecards/hooks/useScorecardEntryForm";
+
+/** The header fields every record entry form shares (Scorecard, Performance Evaluation). */
+export interface EmployeeInformationValues extends FieldValues {
+  departmentId: number;
+  businessUnitId: number | null;
+  employeeId: number;
+  evaluationDate: string;
+  periodStartDate: string;
+  periodEndDate: string;
+}
+
+interface OptionsQuery {
+  data?: DropDownDto[];
+  isLoading: boolean;
+  isFetching: boolean;
+}
+
+/**
+ * What the section needs from a module's entry hook (`useScorecardEntryForm`, `useEvaluationEntryForm`):
+ * the form, the three pickers' lists and the change handlers that keep them consistent.
+ */
+export interface EmployeeInformationEntry<TValues extends EmployeeInformationValues = EmployeeInformationValues> {
+  form: UseFormReturn<TValues>;
+  departments: OptionsQuery;
+  businessUnits: OptionsQuery;
+  employees: OptionsQuery;
+  period: DateRange | null;
+  changeDepartment: (id: number) => void;
+  changeBusinessUnit: (id: number | null) => void;
+  changePeriod: (range: DateRange) => void;
+}
 
 const NONE = "__none";
 
@@ -56,16 +87,25 @@ function ChoiceField({ label, value, options, onChange, required, clearLabel, er
 /**
  * Employee Information, inline (prototype; the old portal used a dialog): the old dialog's fields
  * in its order. Campaign/Department, Business Unit (optional), Employee Name, Evaluation Date,
- * Evaluation Period.
+ * Evaluation Period. Shared by Performance Evaluation's entry form, whose values carry the same fields.
  */
-export function EmployeeInformationSection({ entry }: { entry: ScorecardEntry }) {
-  const { form, departments, businessUnits, employees } = entry;
+export function EmployeeInformationSection<TValues extends EmployeeInformationValues>({
+  entry,
+  description = "Who the scorecard is about, the evaluation date and the period it covers.",
+}: {
+  entry: EmployeeInformationEntry<TValues>;
+  description?: ReactNode;
+}) {
+  const { departments, businessUnits, employees } = entry;
+  // react-hook-form's types are invariant in the values; this section reads and writes only the header
+  // fields, which TValues is constrained to carry, so the form is viewed through that shape.
+  const form = entry.form as unknown as UseFormReturn<EmployeeInformationValues>;
   const { errors } = form.formState;
   const [departmentId, businessUnitId] = useWatch({ control: form.control, name: ["departmentId", "businessUnitId"] });
   const dateId = useId();
 
   return (
-    <FormSection title="Employee Information" description="Who the scorecard is about, the evaluation date and the period it covers.">
+    <FormSection title="Employee Information" description={description}>
       <div className="grid gap-4 md:grid-cols-2">
         <ChoiceField
           label="Campaign/Department" required value={departmentId} options={departments.data}
