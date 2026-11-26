@@ -9,7 +9,7 @@ function toSummaryTile(tile: HomeTileDto): SummaryTile {
     label: tile.label,
     // A tile no module feeds yet shows "—", never 0 or 0%; screen readers hear why.
     value:
-      tile.value === null ? (
+      tile.value == null ? (
         <>
           <span aria-hidden="true">{tileValueLabel(tile)}</span>
           <span className="sr-only">Not available yet</span>

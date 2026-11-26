@@ -22,6 +22,14 @@ function honouredPreview(request: Request): PreviewCode | null {
   return mockUser.canPreview && isPreviewCode(header) ? header : null;
 }
 
+/**
+ * The payload as the server writes it: JsonIgnoreCondition.WhenWritingNull omits every null
+ * property (ServiceCollectionExtensions), so the client sees it as absent, not null.
+ */
+function withoutNulls<T>(data: T): T {
+  return JSON.parse(JSON.stringify(data, (_key, value: unknown) => (value === null ? undefined : value))) as T;
+}
+
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 export const handlers = [
@@ -59,8 +67,9 @@ export const handlers = [
   }),
 
   // BR-ACC-009, as the server: Preview as Agent gets no tiles and no Recent activity; HR keeps both.
+  // Nulls are dropped as the server's WhenWritingNull does, so unbuilt modules arrive with no awaitingCount.
   http.get("/api/dashboard/home", ({ request }) =>
-    HttpResponse.json(ok(honouredPreview(request) === "AGENT" ? { ...mockHome, tiles: [], recent: [] } : mockHome))),
+    HttpResponse.json(ok(withoutNulls(honouredPreview(request) === "AGENT" ? { ...mockHome, tiles: [], recent: [] } : mockHome)))),
 
   ...savedSignatureHandlers,
   ...scorecardHandlers,

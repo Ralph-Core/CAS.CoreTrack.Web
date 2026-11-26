@@ -24,11 +24,12 @@ export interface AwaitingHeadline {
 }
 
 /**
- * The greeting's sub-line. With no module built yet (every count null) there is no count to
+ * The greeting's sub-line. With no module built yet (every count null or absent: the server omits
+ * null properties, so `== null` throughout this file, never `=== null`) there is no count to
  * claim, so a neutral line replaces "no documents", which would read as a real 0.
  */
 export function awaitingHeadline(total: number, modules: readonly HomeModuleDto[]): AwaitingHeadline {
-  if (modules.every((m) => m.awaitingCount === null)) {
+  if (modules.every((m) => m.awaitingCount == null)) {
     return { lead: "Documents waiting for your signature will show here.", bold: null, tail: "" };
   }
   if (total <= 0) return { lead: "You have no documents waiting for your signature.", bold: null, tail: "" };
@@ -40,8 +41,8 @@ export function awaitingHeadline(total: number, modules: readonly HomeModuleDto[
 }
 
 /** A module row's sentence under its title. */
-export function rowSentence(count: number | null): string {
-  if (count === null) return "Not available yet.";
+export function rowSentence(count: number | null | undefined): string {
+  if (count == null) return "Not available yet.";
   if (count <= 0) return "Nothing awaiting your signature.";
   return count === 1
     ? "You have 1 document awaiting your signature."
@@ -73,11 +74,11 @@ export function menuPaths(menus: readonly MenuNode[]): ReadonlySet<string> {
 }
 
 /**
- * A row links only when its module is built (count not null) AND its My records route is in the
+ * A row links only when its module is built (count present and not null) AND its My records route is in the
  * caller's menus; otherwise the link would open a page their access type does not grant.
  */
 export function rowLink(module: HomeModuleDto, paths: ReadonlySet<string>): string | null {
-  if (module.awaitingCount === null) return null;
+  if (module.awaitingCount == null) return null;
   return paths.has(normalizePath(module.route)) ? module.route : null;
 }
 
@@ -85,7 +86,7 @@ export type TileTone = "default" | "warning" | "success" | "danger";
 
 /** The figure's colour (provisional; Ralph may restyle). A tile with no figure yet stays default. */
 export function tileTone(tile: HomeTileDto): TileTone {
-  if (tile.value === null) return "default";
+  if (tile.value == null) return "default";
   if (tile.key === HOME_TILE_KEYS.openPips) return tile.value > 0 ? "warning" : "default";
   if (tile.key === HOME_TILE_KEYS.policyAcknowledgement) {
     if (tile.value >= 80) return "success";
@@ -96,7 +97,7 @@ export function tileTone(tile: HomeTileDto): TileTone {
 
 /** The figure as shown: "—" until a module feeds the tile (never 0 or 0%), "85%", "2". */
 export function tileValueLabel(tile: HomeTileDto): string {
-  if (tile.value === null) return "—";
+  if (tile.value == null) return "—";
   return tile.unit === "percent" ? `${tile.value}%` : String(tile.value);
 }
 
