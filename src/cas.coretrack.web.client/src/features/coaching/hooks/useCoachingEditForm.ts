@@ -12,7 +12,14 @@ import { coachingQueries, useInvalidateCoaching } from "@features/coaching/queri
 import { coachingEditSchema, type CoachingContentValues, type CoachingEditValues } from "@features/coaching/schema";
 import type { CoachingDetailDto } from "@features/coaching/types";
 
-const FIELDS = Object.keys(coachingEditSchema.fields);
+/**
+ * The fields a 400 can land on. `removedAttachmentIds` and `existingCount` have no visible field, so a
+ * `RemovedAttachmentIds` error is left unmapped: `applyServerErrors` toasts it instead of setting a hidden error.
+ */
+const FIELDS = Object.keys(coachingEditSchema.fields).filter((name) => name !== "removedAttachmentIds" && name !== "existingCount");
+
+/** True for the server's 400 on a removed id that is no longer a live attachment of the log (another edit got there first). */
+const isStaleRemoval = (error: unknown) => error instanceof ApiError && error.errors?.RemovedAttachmentIds !== undefined;
 
 /** The edit form's starting values: the log as saved, its retired-but-recorded ticks included (ruling R8). */
 function valuesFrom(record: CoachingDetailDto): CoachingEditValues {
@@ -30,7 +37,7 @@ function valuesFrom(record: CoachingDetailDto): CoachingEditValues {
  * The edit page (BR-CCH-004 / BR-SIG-002: while Pending): ticks and their "Others" text, the two rich fields,
  * attachments to remove (soft delete on the server) and new PDFs. Employee, department and coaching date never
  * change. A 409 (signed or changed meanwhile) or a 404 shows the server's message and reloads the log; a 400 lands
- * on its field.
+ * on its field, except a removed attachment that is no longer on the log, which toasts and reloads the log.
  */
 export function useCoachingEditForm(record: CoachingDetailDto) {
   const navigate = useNavigate();
@@ -67,6 +74,8 @@ export function useCoachingEditForm(record: CoachingDetailDto) {
       toast.success("Coaching log updated successfully.");
       void navigate(coachingPath(record.id));
     } catch (error) {
+      // The message ("... Reload the page.") is toasted; the log reloads, so the saved list shows what is live now.
+      if (isStaleRemoval(error)) void invalidate();
       const fields = [...FIELDS, ...checklistFieldNames(edited.items)];
       if (applyServerErrors(form, fields, remapTickErrors(error, formIndexes))) return;
       toast.error(apiErrorMessage(error, "Failed to update the coaching log. Please try again."));
