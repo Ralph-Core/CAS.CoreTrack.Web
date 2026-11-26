@@ -1,0 +1,123 @@
+using CAS.CoreTrack.Application.Common.Models;
+using CAS.CoreTrack.Application.Features.PerformanceEvaluations;
+using CAS.CoreTrack.Application.Features.Scorecards;
+using CAS.CoreTrack.Web.Server.Authorization;
+using CAS.CoreTrack.Web.Server.Filters;
+using Microsoft.AspNetCore.Mvc;
+
+namespace CAS.CoreTrack.Web.Server.Controllers;
+
+/// <summary>
+/// Performance Evaluation (Plan 03), in the shape of ScorecardsController. Record scope is applied in the services
+/// (ADR 0006): out of scope is 404, a rule broken on a visible record is 409 ("Your access is view-only." when it is
+/// seen only through HR, BR-PEV-011), a missing permission 403 (an HR-only caller holds only
+/// <c>performanceevaluation.view</c>, so every write answers 403).
+/// </summary>
+[Route("api/performance-evaluations")]
+public class PerformanceEvaluationsController(
+	IPerformanceEvaluationService service,
+	IEvaluationDocumentService documents,
+	IEvaluationDropdownService dropdowns) : ApiControllerBase
+{
+	[HttpPost("table")]
+	[ReadDuringPreview] // a read sent as POST: allowed during an Admin role preview
+	[NoStore] // SEC L1: personal data, never cached
+	[HasPermission("performanceevaluation.view")]
+	public async Task<ActionResult<ApiResponse<DataTableResponse<EvaluationListItemDto>>>> GetTable(
+		[FromBody] EvaluationTableRequest request, CancellationToken ct) =>
+		Ok(await service.GetTableAsync(request, ct));
+
+	/// <summary>The dashboard tiles: counts over the rows the table lists for the same filters.</summary>
+	[HttpGet("dashboard-summary")]
+	[NoStore]
+	[HasPermission("performanceevaluation.view")]
+	public async Task<ActionResult<ApiResponse<EvaluationDashboardSummaryDto>>> GetDashboardSummary(
+		[FromQuery] EvaluationDashboardSummaryRequest request, CancellationToken ct) =>
+		Ok(await service.GetDashboardSummaryAsync(request, ct));
+
+	[HttpGet("mine")]
+	[NoStore]
+	[HasPermission("performanceevaluation.view")]
+	public async Task<ActionResult<ApiResponse<List<EvaluationListItemDto>>>> GetMine(CancellationToken ct) =>
+		Ok(await service.GetMineAsync(ct));
+
+	[HttpGet("{id:int}")]
+	[NoStore]
+	[HasPermission("performanceevaluation.view")]
+	public async Task<ActionResult<ApiResponse<EvaluationDetailDto>>> GetById(int id, CancellationToken ct) =>
+		Ok(await service.GetByIdAsync(id, ct));
+
+	/// <summary>BR-PEV-009: the department's evaluation form (sections, criteria, bands), or the default one.</summary>
+	[HttpGet("template")]
+	[HasPermission("performanceevaluation.view")]
+	public async Task<ActionResult<ApiResponse<EvaluationTemplateDto>>> GetTemplate(
+		[FromQuery] int? departmentId, CancellationToken ct) =>
+		Ok(await service.GetTemplateAsync(departmentId, ct));
+
+	/// <summary>The entry form's live Summary Report (nothing is saved).</summary>
+	[HttpGet("summary-report")]
+	[NoStore] // SEC L1: attendance and SFR3 data about a person
+	[HasPermission("performanceevaluation.create")]
+	public async Task<ActionResult<ApiResponse<ScorecardSummaryReportDto>>> GetSummaryReport(
+		[FromQuery] EvaluationSummaryReportRequest request, CancellationToken ct) =>
+		Ok(await service.GetSummaryReportAsync(request, ct));
+
+	[HttpPost]
+	[RequestSizeLimit(16_000_000)] // BR-PEV-006: rich action-plan fields carry screenshots; IIS maxAllowedContentLength must stay above it
+	[HasPermission("performanceevaluation.create")]
+	public async Task<ActionResult<ApiResponse<EvaluationDetailDto>>> Create(
+		[FromBody] CreateEvaluationRequest request, CancellationToken ct) =>
+		Ok(await service.CreateAsync(request, ct));
+
+	[HttpPut("{id:int}")]
+	[RequestSizeLimit(16_000_000)] // BR-PEV-006
+	[HasPermission("performanceevaluation.edit")]
+	public async Task<ActionResult<ApiResponse<EvaluationDetailDto>>> Update(
+		int id, [FromBody] UpdateEvaluationRequest request, CancellationToken ct) =>
+		Ok(await service.UpdateAsync(id, request, ct));
+
+	[HttpDelete("{id:int}")]
+	[HasPermission("performanceevaluation.delete")]
+	public async Task<ActionResult<ApiResponse>> Delete(int id, CancellationToken ct) =>
+		Ok(await service.DeleteAsync(id, ct));
+
+	[HttpPost("{id:int}/acknowledge")]
+	[HasPermission("performanceevaluation.acknowledge")]
+	public async Task<ActionResult<ApiResponse>> Acknowledge(
+		int id, [FromBody] AcknowledgeEvaluationRequest request, CancellationToken ct) =>
+		Ok(await service.AcknowledgeAsync(id, request, ct));
+
+	/// <summary>S7: a read; HR may download an SFR3 evaluation it can see.</summary>
+	[HttpGet("{id:int}/pdf")]
+	[NoStore]
+	[HasPermission("performanceevaluation.view")]
+	public async Task<IActionResult> DownloadPdf(int id, CancellationToken ct)
+	{
+		var pdf = await documents.GetPdfAsync(id, ct);
+		Response.Headers.XContentTypeOptions = "nosniff";
+		// fileDownloadName makes it Content-Disposition: attachment.
+		return File(pdf.Content, EvaluationPdfFile.ContentType, pdf.FileName);
+	}
+
+	[HttpPost("{id:int}/email")]
+	[HasPermission("performanceevaluation.email")]
+	public async Task<ActionResult<ApiResponse>> Email(int id, CancellationToken ct) =>
+		Ok(await documents.SendEmailAsync(id, ct));
+
+	[HttpGet("dropdowns/departments")]
+	[HasPermission("performanceevaluation.view")]
+	public async Task<ActionResult<ApiResponse<List<DropDownDto>>>> GetDepartments(CancellationToken ct) =>
+		Ok(await dropdowns.GetDepartmentsAsync(ct));
+
+	[HttpGet("dropdowns/business-units")]
+	[HasPermission("performanceevaluation.view")]
+	public async Task<ActionResult<ApiResponse<List<DropDownDto>>>> GetBusinessUnits(
+		[FromQuery] int departmentId, CancellationToken ct) =>
+		Ok(await dropdowns.GetBusinessUnitsAsync(departmentId, ct));
+
+	[HttpGet("dropdowns/employees")]
+	[HasPermission("performanceevaluation.view")]
+	public async Task<ActionResult<ApiResponse<List<DropDownDto>>>> GetEmployees(
+		[FromQuery] int departmentId, [FromQuery] int? businessUnitId, CancellationToken ct) =>
+		Ok(await dropdowns.GetEmployeesAsync(departmentId, businessUnitId, ct));
+}

@@ -56,7 +56,8 @@ public sealed class ScorecardDb : IDisposable
 	private readonly SqliteConnection _connection = new("DataSource=:memory:");
 	private readonly ServiceProvider _provider;
 
-	public ScorecardDb()
+	/// <param name="configure">Extra registrations, added after the defaults (e.g. an IEvaluationCompletedHandler).</param>
+	public ScorecardDb(Action<IServiceCollection>? configure = null)
 	{
 		_connection.Open();
 		Exec("""
@@ -163,6 +164,7 @@ public sealed class ScorecardDb : IDisposable
 		services.AddSingleton<IEmailTemplate, HtmlEmailTemplate>();
 		services.AddSingleton<IEmailLinks>(Links);
 		services.AddApplication();
+		configure?.Invoke(services);
 		_provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
 	}
 
