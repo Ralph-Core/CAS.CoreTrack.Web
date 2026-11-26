@@ -56,7 +56,8 @@ interface ChoiceFieldProps {
   loading?: boolean;
 }
 
-function ChoiceField({ label, value, options, onChange, required, clearLabel, error, disabled, loading }: ChoiceFieldProps) {
+/** One labelled picker of the header (also Coaching's Campaign/Department and Employee Name). */
+export function ChoiceField({ label, value, options, onChange, required, clearLabel, error, disabled, loading }: ChoiceFieldProps) {
   const id = useId();
   const list = options ?? [];
   return (

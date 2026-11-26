@@ -18,6 +18,12 @@ import EvaluationDashboardPage from "@features/performanceEvaluations/pages/Eval
 import EvaluationDetailPage from "@features/performanceEvaluations/pages/EvaluationDetailPage";
 import EvaluationEntryPage from "@features/performanceEvaluations/pages/EvaluationEntryPage";
 import MyEvaluationsPage from "@features/performanceEvaluations/pages/MyEvaluationsPage";
+import CoachingAcknowledgePage from "@features/coaching/pages/CoachingAcknowledgePage";
+import CoachingDashboardPage from "@features/coaching/pages/CoachingDashboardPage";
+import CoachingDetailPage from "@features/coaching/pages/CoachingDetailPage";
+import CoachingEditPage from "@features/coaching/pages/CoachingEditPage";
+import CoachingEntryPage from "@features/coaching/pages/CoachingEntryPage";
+import MyCoachingPage from "@features/coaching/pages/MyCoachingPage";
 import { HrModeShell } from "@shared/coretrack/components/HrModeShell";
 
 export const router = createBrowserRouter(
@@ -84,6 +90,27 @@ export const router = createBrowserRouter(
                 {
                   element: <PermissionGuard permission="performanceevaluation.acknowledge" />,
                   children: [{ path: ROUTES.performanceEvaluationAcknowledge, element: <EvaluationAcknowledgePage /> }],
+                },
+                // Coaching (Plan 04). Guards spell the CoachingController [HasPermission] strings.
+                {
+                  element: <PermissionGuard permission="coaching.view" />,
+                  children: [
+                    { path: ROUTES.coaching, element: <CoachingDashboardPage /> },
+                    { path: ROUTES.coachingMyRecords, element: <MyCoachingPage /> },
+                    { path: ROUTES.coachingDetail, element: <CoachingDetailPage /> },
+                  ],
+                },
+                {
+                  element: <PermissionGuard permission="coaching.create" />,
+                  children: [{ path: ROUTES.coachingNew, element: <CoachingEntryPage /> }],
+                },
+                {
+                  element: <PermissionGuard permission="coaching.edit" />,
+                  children: [{ path: ROUTES.coachingEdit, element: <CoachingEditPage /> }],
+                },
+                {
+                  element: <PermissionGuard permission="coaching.acknowledge" />,
+                  children: [{ path: ROUTES.coachingAcknowledge, element: <CoachingAcknowledgePage /> }],
                 },
                 // Dev-only component showcase. `import.meta.env.DEV` is the literal `false` in a
                 // production build, so this branch and its lazy import are dropped from the bundle.

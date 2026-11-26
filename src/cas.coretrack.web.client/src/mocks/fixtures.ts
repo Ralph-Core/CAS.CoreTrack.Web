@@ -30,6 +30,7 @@ export const MOCK_ROLE_PERMISSIONS = {
     "scorecard.view", "scorecard.create", "scorecard.edit", "scorecard.delete", "scorecard.acknowledge", "scorecard.email",
     "performanceevaluation.view", "performanceevaluation.create", "performanceevaluation.edit",
     "performanceevaluation.delete", "performanceevaluation.acknowledge", "performanceevaluation.email",
+    "coaching.view", "coaching.create", "coaching.edit", "coaching.delete", "coaching.acknowledge",
   ],
   readonly: ["systemsettings.view"],
   hr: ["global.view", "performanceevaluation.view"],
@@ -104,14 +105,15 @@ export const mockPreviewUser: Record<
   PreviewCode,
   { accessTypes: string[]; accessType: string; permissions: string[]; preview: PreviewCode }
 > = {
-  // Grants per App_Menus_And_Grants.sql: Agent views and acknowledges scorecards and evaluations. HR
-  // holds no scorecard.* code (decision D2), though the seed grants it that My Records menu row, and
-  // only performanceevaluation.view.
+  // Grants per App_Menus_And_Grants.sql: Agent views and acknowledges scorecards, evaluations and coaching
+  // logs. HR holds no scorecard.* or coaching.* code (decision D2), though the seed grants it those My Records
+  // menu rows, and only performanceevaluation.view.
   AGENT: {
     accessTypes: ["AGENT"],
     accessType: "Agent",
     permissions: [
       "global.view", "scorecard.view", "scorecard.acknowledge", "performanceevaluation.view", "performanceevaluation.acknowledge",
+      "coaching.view", "coaching.acknowledge",
     ],
     preview: "AGENT",
   },
@@ -133,7 +135,7 @@ interface MockMenuRow {
   isSubParent: boolean;
 }
 
-/** The 31 rows of references/database/Sql/App_Menus_And_Grants.sql, in its order. */
+/** The 35 rows of references/database/Sql/App_Menus_And_Grants.sql, in its order. */
 const MENU_ROWS: MockMenuRow[] = [
   ["Overview", "#overview", null, null, true, false],
   ["Dashboard", "/", "#overview", null, false, false],
@@ -146,7 +148,10 @@ const MENU_ROWS: MockMenuRow[] = [
   ["Data Entry", "/performance-evaluations/new", "#performance-evaluation", null, false, false],
   ["Dashboard", "/performance-evaluations", "#performance-evaluation", null, false, false],
   ["My Records", "/performance-evaluations/my-records", "#performance-evaluation", null, false, false],
-  ["Coaching", "/coaching", "#performance", null, false, false],
+  ["Coaching", "#coaching", "#performance", null, false, true],
+  ["Data Entry", "/coaching/new", "#coaching", null, false, false],
+  ["Dashboard", "/coaching", "#coaching", null, false, false],
+  ["My Records", "/coaching/my-records", "#coaching", null, false, false],
   ["PIP", "/pips", "#performance", null, false, false],
   ["Compliance", "#compliance", null, null, true, false],
   ["Violation Reports", "/violation-reports", "#compliance", null, false, false],
@@ -182,13 +187,14 @@ const MENU_GRANTS: Record<"ADMIN" | PreviewCode, ReadonlySet<string>> = {
   ADMIN: new Set(MENU_ROWS.map((row) => row.path)),
   AGENT: new Set([
     "#overview", "/", "#performance", "#scorecard", "/scorecards", "/scorecards/my-records",
-    "#performance-evaluation", "/performance-evaluations", "/performance-evaluations/my-records", "/coaching", "/pips",
+    "#performance-evaluation", "/performance-evaluations", "/performance-evaluations/my-records",
+    "#coaching", "/coaching", "/coaching/my-records", "/pips",
     "#compliance", "/violation-reports", "/policies", "#analytics-training", "/trainee-attendance",
     "/trainee-attendance/my-evrs",
   ]),
   HR_PERSONNEL: new Set([
     "#performance", "#performance-evaluation", "/performance-evaluations", "/performance-evaluations/my-records",
-    "#scorecard", "/scorecards/my-records",
+    "#scorecard", "/scorecards/my-records", "#coaching", "/coaching/my-records",
   ]),
 };
 

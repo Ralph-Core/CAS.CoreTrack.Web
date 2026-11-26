@@ -15,6 +15,13 @@ export const ROUTES = {
   performanceEvaluationMyRecords: "/performance-evaluations/my-records",
   performanceEvaluationDetail: "/performance-evaluations/:id",
   performanceEvaluationAcknowledge: "/performance-evaluations/:id/acknowledge",
+  /** Coaching (Plan 04). `my-records` is fixed by DashboardModuleCatalog (Home's module row links to it). */
+  coaching: "/coaching",
+  coachingNew: "/coaching/new",
+  coachingMyRecords: "/coaching/my-records",
+  coachingDetail: "/coaching/:id",
+  coachingEdit: "/coaching/:id/edit",
+  coachingAcknowledge: "/coaching/:id/acknowledge",
   unauthorized: "/unauthorized",
 } as const;
 
@@ -34,4 +41,7 @@ export const ROUTE_TITLES: Record<string, string> = {
   "/performance-evaluations": "Performance Evaluation",
   "/performance-evaluations/new": "Data Entry",
   "/performance-evaluations/my-records": "Performance Evaluation Records",
+  "/coaching": "Coaching",
+  "/coaching/new": "Data Entry",
+  "/coaching/my-records": "Coaching Records",
 };
