@@ -41,7 +41,8 @@ export function AssessmentSectionTable({
   return (
     <section aria-labelledby={titleId} className="min-w-0 space-y-2 rounded-xl border border-border p-3 sm:p-4">
       <h3 id={titleId} className="text-sm font-semibold">
-        {section.title} ({formatScore(section.percentage, 0)}%)
+        {/* Up to 2 decimals, trailing zeros trimmed: 30 → "30%", 33.33 → "33.33%", 33.5 → "33.5%". */}
+        {section.title} ({formatScore(section.percentage, 2).replace(/\.?0+$/, "")}%)
       </h3>
       {section.description ? <p className="text-sm text-muted-foreground">{section.description}</p> : null}
       <Table className="min-w-[34rem] table-fixed">

@@ -56,7 +56,8 @@ export function AssessmentFormSection({ entry }: { entry: EvaluationEntry }) {
         </>
       }
     >
-      <div aria-live="polite" className="min-w-0">{body}</div>
+      {/* No live region here: the rating card's status line announces the score; errors are alerts. */}
+      <div className="min-w-0">{body}</div>
     </FormSection>
   );
 }

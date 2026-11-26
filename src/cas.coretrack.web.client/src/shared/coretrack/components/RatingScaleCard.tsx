@@ -16,8 +16,14 @@ export interface RatingScaleCardProps {
   bands: readonly RatingScaleBand[];
   /** The band to highlight: the live one on a form, the saved one on a saved evaluation. Null: none. */
   activeRatingId?: number | null;
-  /** The overall the highlight follows, shown in the card's status line. Null hides the line. */
+  /** The overall the highlight follows, shown in the card's status line. Null leaves the line empty. */
   overall?: number | null;
+  /**
+   * The band label for the status line. On a saved evaluation pass the SAVED label (BR-PEV-008): the
+   * bands are the template's CURRENT ones, so a renamed, replaced or migrated band must not relabel it.
+   * Omitted or null: the label of the highlighted band.
+   */
+  label?: string | null;
   /** Under the status line, e.g. "Preview. The score is saved when you submit." */
   note?: string;
   className?: string;
@@ -34,10 +40,13 @@ function rangeText(band: RatingScaleBand): string {
  * highlighted in the pill selection style (BR-PEV-004). The overall and its band are announced politely
  * as they change. Display only: the server picks and stores the band.
  */
-export function RatingScaleCard({ bands, activeRatingId = null, overall = null, note, className }: RatingScaleCardProps) {
+export function RatingScaleCard({
+  bands, activeRatingId = null, overall = null, label = null, note, className,
+}: RatingScaleCardProps) {
   const titleId = useId();
   const ordered = [...bands].sort((a, b) => a.minScore - b.minScore);
   const active = ordered.find((band) => band.ratingId === activeRatingId) ?? null;
+  const statusLabel = label ?? active?.label ?? "No band";
 
   return (
     <section
@@ -46,13 +55,16 @@ export function RatingScaleCard({ bands, activeRatingId = null, overall = null, 
     >
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h3 id={titleId} className="text-sm font-semibold">Rating / Evaluation Scale</h3>
-        {overall !== null ? (
-          <p aria-live="polite" className="text-sm text-muted-foreground">
-            Overall <span className="font-semibold text-foreground tabular-nums">{formatScore(overall)}</span>
-            {" · "}
-            <span className="font-semibold text-foreground">{active?.label ?? "No band"}</span>
-          </p>
-        ) : null}
+        {/* Always mounted, so screen readers register the live region before its first announcement. */}
+        <p aria-live="polite" className="text-sm text-muted-foreground">
+          {overall !== null ? (
+            <>
+              Overall <span className="font-semibold text-foreground tabular-nums">{formatScore(overall)}</span>
+              {" · "}
+              <span className="font-semibold text-foreground">{statusLabel}</span>
+            </>
+          ) : null}
+        </p>
       </div>
       {ordered.length === 0 ? (
         <p className="text-sm text-muted-foreground">No rating scale is set up for this evaluation form.</p>

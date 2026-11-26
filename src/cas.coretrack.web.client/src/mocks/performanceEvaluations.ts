@@ -135,6 +135,10 @@ let rows: EvaluationDetailDto[] = [
   evaluation(39, ME, 3001, "2026-10-01", "2026-10-31", false, [4, 4, 4, 4, 4, 4, 4, 3, 4, 4]),
   evaluation(38, 2002, 3001, "2026-09-01", "2026-09-30", true, [4]),
   evaluation(37, 2001, 3001, "2026-07-01", "2026-09-30", true, [5]),
+  // BR-PEV-008: the saved label wins over the template's CURRENT bands. 36: a migrated band id that is not
+  // among them; 35: band 3 renamed since it was saved.
+  { ...evaluation(36, 2002, 3001, "2026-04-01", "2026-06-30", true, [3.5]), ratingId: 90, ratingLabel: "SATISFACTORY (2025 SCALE)" },
+  { ...evaluation(35, 2001, 3001, "2026-04-01", "2026-06-30", true, [3.5]), ratingLabel: "MEETS (OLD WORDING)" },
 ];
 let nextId = 42;
 

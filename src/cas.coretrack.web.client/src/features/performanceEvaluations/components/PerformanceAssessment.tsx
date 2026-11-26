@@ -40,7 +40,11 @@ export function PerformanceAssessment({
 
   return (
     <div className="min-w-0 space-y-4">
-      <RatingScaleCard bands={bands} activeRatingId={score?.ratingId ?? null} overall={score?.overall ?? null} note={note} />
+      {/* The label is the saved one on a saved evaluation (BR-PEV-008), the live band's while editing. */}
+      <RatingScaleCard
+        bands={bands} activeRatingId={score?.ratingId ?? null} overall={score?.overall ?? null} label={score?.label ?? null}
+        note={note}
+      />
       {problem.message ? (
         <p id={errorId} role="alert" className="text-sm text-destructive">{problem.message}</p>
       ) : null}
