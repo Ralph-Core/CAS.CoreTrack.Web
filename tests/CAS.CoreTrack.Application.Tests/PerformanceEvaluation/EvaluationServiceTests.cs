@@ -319,6 +319,27 @@ public sealed class EvaluationServiceTests : IDisposable
 		await Assert.ThrowsAsync<ConflictException>(() => As(TlA, s => s.GetTemplateAsync(null, TlA)));
 	}
 
+	[Fact]
+	public async Task BR_PEV_011_SEC_L1_template_by_employee_needs_the_create_permission()
+	{
+		// HR holds performanceevaluation.view only. The employee branch reads the employee's placement (and, through
+		// the template, SFR3 membership), so it needs create: 403, before any scope check or lookup.
+		string[] viewOnly = ["performanceevaluation.view"];
+		async Task<T> WithView<T>(int caller, Func<IPerformanceEvaluationService, Task<T>> call)
+		{
+			await using var request = _db.RequestWithPermissions(caller, viewOnly);
+			return await call(request.ServiceProvider.GetRequiredService<IPerformanceEvaluationService>());
+		}
+
+		var error = await Assert.ThrowsAsync<ForbiddenException>(() => WithView(Hr, s => s.GetTemplateAsync(null, Agent10)));
+		Assert.Equal("Missing permission 'performanceevaluation.create'.", error.Message);
+		// A hidden employee is also 403, not the scope's 404: the permission is checked first.
+		await Assert.ThrowsAsync<ForbiddenException>(() => WithView(TlA, s => s.GetTemplateAsync(Sfr3Department, Agent20)));
+
+		// The department alone keeps .view.
+		Assert.Equal(DefaultTemplate, (await WithView(Hr, s => s.GetTemplateAsync(Sfr3Department))).Data!.TemplateId);
+	}
+
 	// ---- BR-PEV-011: HR view-only ---------------------------------------------------------------
 
 	[Fact]

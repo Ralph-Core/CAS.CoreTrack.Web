@@ -55,6 +55,7 @@ public sealed class ScorecardDb : IDisposable
 
 	private readonly SqliteConnection _connection = new("DataSource=:memory:");
 	private readonly ServiceProvider _provider;
+	private readonly IDateTimeProvider _clock = Substitute.For<IDateTimeProvider>();
 
 	/// <param name="configure">Extra registrations, added after the defaults (e.g. an IEvaluationCompletedHandler).</param>
 	public ScorecardDb(Action<IServiceCollection>? configure = null)
@@ -114,11 +115,10 @@ public sealed class ScorecardDb : IDisposable
 				$"{person.Department}, {person.Team}, 2, 'Department{person.Department}', 'Team{person.Team}', " +
 				$"'e{id}@corp.test', 2)");
 
-		var clock = Substitute.For<IDateTimeProvider>();
-		clock.Now.Returns(Now);
+		_clock.Now.Returns(Now);
 
 		var services = new ServiceCollection();
-		services.AddSingleton(clock);
+		services.AddSingleton(_clock);
 		services.AddScoped<Session>();
 		services.AddScoped(sp =>
 		{
@@ -129,6 +129,10 @@ public sealed class ScorecardDb : IDisposable
 			user.GetEmployeeIdAsync(Arg.Any<CancellationToken>()).Returns(_ => ValueTask.FromResult<int?>(session.EmployeeId));
 			user.GetAccessTypeCodesAsync(Arg.Any<CancellationToken>())
 				.Returns(_ => ValueTask.FromResult<IReadOnlyCollection<string>>(session.Codes));
+			// The harness models the controllers' [HasPermission] gate as passed: every permission, unless the
+			// request names its own (RequestWithPermissions).
+			user.HasPermissionAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(c =>
+				ValueTask.FromResult(session.Permissions is not { } granted || granted.Contains(c.Arg<string>())));
 			return user;
 		});
 		services.AddScoped(sp =>
@@ -193,6 +197,31 @@ public sealed class ScorecardDb : IDisposable
 		return scope;
 	}
 
+	/// <summary><see cref="Request"/> holding only the given permissions (HasPermissionAsync answers from them).</summary>
+	public AsyncServiceScope RequestWithPermissions(int employeeId, IReadOnlyCollection<string> permissions, params string[] codes)
+	{
+		var scope = Request(employeeId, codes);
+		scope.ServiceProvider.GetRequiredService<Session>().Permissions = permissions.ToHashSet(StringComparer.OrdinalIgnoreCase);
+		return scope;
+	}
+
+	/// <summary>Moves the shared clock (every later request, save and stamp reads it). Starts at <see cref="Now"/>.</summary>
+	public void SetNow(DateTime now) => _clock.Now.Returns(now);
+
+	/// <summary>A scorecard's acknowledge version as its detail carries it (UpdatedAt ?? CreatedAt), read past the scope.</summary>
+	public DateTime ScorecardVersion(int id) => ReadVersion(db =>
+		db.Scorecards.Where(s => s.ScorecardId == id).Select(s => s.UpdatedAt ?? s.CreatedAt).FirstOrDefault());
+
+	/// <summary>An evaluation's acknowledge version as its detail carries it (UpdatedAt ?? CreatedAt), read past the scope.</summary>
+	public DateTime EvaluationVersion(int id) => ReadVersion(db =>
+		db.Evaluations.Where(e => e.EvaluationId == id).Select(e => e.UpdatedAt ?? e.CreatedAt).FirstOrDefault());
+
+	private DateTime ReadVersion(Func<CurrentApplicationDbContext, DateTime> read)
+	{
+		using var scope = _provider.CreateScope();
+		return read(scope.ServiceProvider.GetRequiredService<CurrentApplicationDbContext>());
+	}
+
 	public void Exec(string sql)
 	{
 		using var cmd = _connection.CreateCommand();
@@ -242,6 +271,9 @@ public sealed class ScorecardDb : IDisposable
 	{
 		public int EmployeeId { get; set; }
 		public IReadOnlyCollection<string> Codes { get; set; } = [];
+
+		/// <summary>Null = every permission (the default).</summary>
+		public IReadOnlySet<string>? Permissions { get; set; }
 	}
 }
 

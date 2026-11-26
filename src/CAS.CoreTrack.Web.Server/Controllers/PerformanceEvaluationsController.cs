@@ -50,7 +50,8 @@ public class PerformanceEvaluationsController(
 	/// <summary>
 	/// BR-PEV-009: the evaluation form (sections, criteria, bands) a create would score against. With
 	/// <c>employeeId</c> it is the employee's placement department's (the one create stores; it wins over
-	/// <c>departmentId</c>, and needs the create scope); otherwise the given department's, or the default one.
+	/// <c>departmentId</c>, and needs performanceevaluation.create (403, SEC L1) and the create scope); otherwise the
+	/// given department's, or the default one (.view is enough).
 	/// </summary>
 	[HttpGet("template")]
 	[NoStore] // with employeeId it carries the employee's placement department

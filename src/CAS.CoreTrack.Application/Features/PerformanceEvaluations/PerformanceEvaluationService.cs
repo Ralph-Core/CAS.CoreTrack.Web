@@ -34,10 +34,14 @@ public sealed class PerformanceEvaluationService(
 	IEmailLinks emailLinks,
 	IDateTimeProvider clock,
 	IRichTextSanitizer sanitizer,
+	ICurrentUser currentUser,
 	IEnumerable<IEvaluationCompletedHandler> completedHandlers,
 	ILogger<PerformanceEvaluationService> logger) : IPerformanceEvaluationService
 {
 	private static readonly ScopePolicy Policy = EvaluationReader.Policy;
+
+	/// <summary>The controller's Create permission; <see cref="GetTemplateAsync"/> asks for it on the employee branch.</summary>
+	private const string CreatePermission = "performanceevaluation.create";
 
 	/// <summary>Server-owned, named against <see cref="EvaluationListItemDto"/>; searchable = string columns only.</summary>
 	private static readonly DataTableOptions TableOptions = new()
@@ -120,6 +124,12 @@ public sealed class PerformanceEvaluationService(
 	{
 		if (employeeId is { } employee)
 		{
+			// SEC L1: the endpoint needs only .view (the department-only form), but the employee's placement, and
+			// through the template their SFR3 membership, is for someone about to create: 403 without create, before
+			// any scope check, so a view-only caller (HR) cannot probe employees one id at a time.
+			if (!await currentUser.HasPermissionAsync(CreatePermission, ct))
+				throw new ForbiddenException($"Missing permission '{CreatePermission}'.");
+
 			// The placement is personal data: the create scope first, before any lookup (BR-ACC-004 / BR-ACC-005).
 			await scope.EnsureCanCreateAboutAsync(Policy, employee, ct);
 

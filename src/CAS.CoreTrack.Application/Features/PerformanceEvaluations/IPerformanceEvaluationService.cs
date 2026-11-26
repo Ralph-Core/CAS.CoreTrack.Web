@@ -23,7 +23,8 @@ public interface IPerformanceEvaluationService
 	Task<ApiResponse<EvaluationDetailDto>> GetByIdAsync(int id, CancellationToken ct = default);
 
 	/// <summary>
-	/// BR-PEV-009: the form create would score against. <paramref name="employeeId"/> (create scope; wins over
+	/// BR-PEV-009: the form create would score against. <paramref name="employeeId"/> (needs performanceevaluation.create,
+	/// else 403 (SEC L1); then the create scope; wins over
 	/// <paramref name="departmentId"/>) resolves the employee's placement department as create does; otherwise the
 	/// given department's form, or the default one.
 	/// </summary>
