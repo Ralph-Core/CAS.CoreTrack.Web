@@ -13,8 +13,9 @@ public class HrAccessEmailConfiguration : IEntityTypeConfiguration<HrAccessEmail
 			t.HasCheckConstraint("CK_HrAccessEmails_Scope", "[Scope] IN (N'SFR3_PEV')"));
 		builder.HasKey(e => e.HrAccessEmailId).HasName("PK_HrAccessEmails");
 		builder.Property(e => e.HrAccessEmailId).HasColumnName("HrAccessEmailId").ValueGeneratedOnAdd();
-		// Explicit case-insensitive collation: the server compares the caller's email with this column,
-		// so the result must not depend on the database default (Manual/app_align_3_HrAccessEmails.sql).
+		// Explicit case-insensitive collation, so the unique index does not depend on the database default
+		// (Manual/app_align_3_HrAccessEmails.sql). The caller's email is a column of another collation, so
+		// CurrentUser.HrAccessListMatch states this collation on BOTH sides of the match (SEC H1, error 468).
 		builder.Property(e => e.Email).HasColumnName("Email").HasMaxLength(320).IsRequired()
 			.UseCollation("Latin1_General_CI_AS");
 		builder.Property(e => e.Scope).HasColumnName("Scope").HasMaxLength(50).IsRequired();

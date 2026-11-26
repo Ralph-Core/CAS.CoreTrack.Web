@@ -33,6 +33,11 @@ public sealed class AppSchemaDb : IDisposable
 	public AppSchemaDb()
 	{
 		_connection.Open();
+		// SEC H1: CurrentUser compares the HR-list emails under SQL Server's Latin1_General_CI_AS on both sides.
+		// SQLite has no such collation; this stand-in (case-insensitive, as on SQL Server) keeps the tests running
+		// that exact query rather than bypassing it.
+		_connection.CreateCollation(CurrentUser.HrEmailCollation,
+			(x, y) => string.Compare(x, y, StringComparison.OrdinalIgnoreCase));
 		Exec("""
 			ATTACH DATABASE ':memory:' AS app;
 			CREATE TABLE app.CombinedUserInformationView (user_id INTEGER, user_email TEXT, user_type INTEGER,

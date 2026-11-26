@@ -1,7 +1,10 @@
 using CAS.CoreTrack.Application.Common.Access;
 using CAS.CoreTrack.Application.Common.Interfaces;
 using CAS.CoreTrack.Application.Features.Authentication;
+using CAS.CoreTrack.Infrastructure.Identity;
+using CAS.CoreTrack.Infrastructure.Persistence.DbContexts;
 using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CAS.CoreTrack.Application.Tests.Access;
@@ -211,5 +214,20 @@ public sealed class HrAccessListTests : IDisposable
 
 		// Without the header the listed Admin is Admin plus HR.
 		Assert.Equal([AccessTypeCodes.Admin, Hr], (await ResolveAsync(AdminUser)).Codes);
+	}
+
+	[Fact]
+	public void SEC_H1_HrListMatch_OnSqlServer_ComparesBothSidesInOneExplicitCollation()
+	{
+		// No connection is opened: ToQueryString only generates the SQL Server text.
+		using var db = new CurrentApplicationDbContext(new DbContextOptionsBuilder<CurrentApplicationDbContext>()
+			.UseSqlServer("Server=sql.invalid;Database=none;Integrated Security=true").Options);
+
+		var sql = CurrentUser.HrAccessListMatch(db, User).ToQueryString();
+		var match = sql.Split('\n').Single(line => line.Contains("[Email]")).Trim();
+
+		// SQL Server error 468: both sides of the email comparison carry the SAME explicit collation.
+		Assert.Matches(@"^.*\[Email\]\)\) COLLATE Latin1_General_CI_AS = .*\[user_email\]\)\) COLLATE Latin1_General_CI_AS\)*$", match);
+		Assert.DoesNotContain("LOWER(", sql);
 	}
 }

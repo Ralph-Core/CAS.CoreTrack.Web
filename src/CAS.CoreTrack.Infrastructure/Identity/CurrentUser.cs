@@ -124,24 +124,38 @@ public sealed class CurrentUser(IHttpContextAccessor accessor, IServiceProvider 
 	/// BR-PEV-011: the login's CANONICAL email (the super app's user record, as verify_token reads it;
 	/// never the token's email claim) is on a live (<c>IsDeleted = 0</c>) app.HrAccessEmails row of scope
 	/// SFR3_PEV, HR_PERSONNEL is an active type (ADR 0005: codes come from active types only), and the
-	/// login is an employee login (a client login never holds HR). One query: compared trimmed and
-	/// case-insensitively on both sides in SQL, so the answer never depends on the column's collation;
-	/// a blank email never matches. The employee check only runs on a match and uses the directory's
-	/// per-request memo (the record scope and the audit stamp read the same answer).
+	/// login is an employee login (a client login never holds HR). One query (<see cref="HrAccessListMatch"/>).
+	/// The employee check only runs on a match and uses the directory's per-request memo (the record scope
+	/// and the audit stamp read the same answer).
 	/// </summary>
 	private async Task<bool> IsOnHrAccessListAsync(CurrentApplicationDbContext db, int userId, CancellationToken ct)
 	{
-		var listed = await (
-			from type in db.UserAccessTypes.AsNoTracking()
-			where type.AccessTypeCode == AccessTypeCodes.HrPersonnel && type.IsActive
-			where db.VwCombinedUserInformations.Any(u => u.UserId == userId && u.UserEmail.Trim() != ""
-				&& db.HrAccessEmails.Any(h => !h.IsDeleted && h.Scope == HrAccessScopes.Sfr3Pev
-					&& h.Email.Trim().ToLower() == u.UserEmail.Trim().ToLower()))
-			select type.UserAccessTypeId)
-			.AnyAsync(ct);
+		var listed = await HrAccessListMatch(db, userId).AnyAsync(ct);
 
 		return listed && await Directory.CurrentEmployeeIdAsync(ct) is not null;
 	}
+
+	/// <summary>
+	/// The collation both sides of the HR-list email match are compared in (SEC H1). app.HrAccessEmails.Email is
+	/// <c>Latin1_General_CI_AS</c>, while the login view's <c>user_email</c> keeps the super application column's
+	/// collation; comparing the two as they are fails with SQL Server error 468 (collation conflict). One explicit,
+	/// case-insensitive collation on BOTH sides removes the conflict and is what makes the match case-insensitive.
+	/// </summary>
+	internal const string HrEmailCollation = "Latin1_General_CI_AS";
+
+	/// <summary>
+	/// The HR-list match as one query: rows when the login's canonical email, trimmed, equals a live SFR3_PEV list
+	/// email, trimmed, under <see cref="HrEmailCollation"/> on both sides (case-insensitive), and HR_PERSONNEL is an
+	/// active type. A blank email never matches. Internal for the test that pins the SQL Server text.
+	/// </summary>
+	internal static IQueryable<int> HrAccessListMatch(CurrentApplicationDbContext db, int userId) =>
+		from type in db.UserAccessTypes.AsNoTracking()
+		where type.AccessTypeCode == AccessTypeCodes.HrPersonnel && type.IsActive
+		where db.VwCombinedUserInformations.Any(u => u.UserId == userId && u.UserEmail.Trim() != ""
+			&& db.HrAccessEmails.Any(h => !h.IsDeleted && h.Scope == HrAccessScopes.Sfr3Pev
+				&& EF.Functions.Collate(h.Email.Trim(), HrEmailCollation)
+					== EF.Functions.Collate(u.UserEmail.Trim(), HrEmailCollation)))
+		select type.UserAccessTypeId;
 
 	public async ValueTask<IReadOnlyCollection<string>> GetPermissionsAsync(CancellationToken ct = default)
 	{
