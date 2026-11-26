@@ -1,4 +1,4 @@
-import { Controller } from "react-hook-form";
+import { Controller, useWatch } from "react-hook-form";
 import { useAuth } from "@app/providers/AuthProvider";
 import { ApiError } from "@shared/api/httpClient";
 import { Skeleton } from "@shared/components/ui/skeleton";
@@ -16,17 +16,25 @@ import type { CoachingEntry } from "@features/coaching/hooks/useCoachingEntryFor
  * employee is chosen (BR-CCH-006). There is no date: the coaching date is the day the log is saved (BR-CCH-003).
  */
 export function EmployeeFormSection({ entry }: { entry: CoachingEntry }) {
-  const { form, departments, employees, checklist } = entry;
+  const { form, departments, businessUnits, employees, checklist } = entry;
+  const businessUnitId = useWatch({ control: form.control, name: "businessUnitId" });
   const resolved = checklist.data?.departmentName;
   return (
     <FormSection
       title="Employee Information"
       description="Who the coaching is about. The coaching date is the day the log is submitted."
     >
-      <ChoiceField
-        label="Campaign/Department" value={entry.departmentId} options={departments.data} loading={departments.isLoading}
-        error={form.formState.errors.departmentId?.message} onChange={(id) => entry.changeDepartment(id ?? 0)}
-      />
+      <div className="grid gap-4 md:grid-cols-2">
+        <ChoiceField
+          label="Campaign/Department" required value={entry.departmentId} options={departments.data}
+          loading={departments.isLoading} error={form.formState.errors.departmentId?.message}
+          onChange={(id) => entry.changeDepartment(id ?? 0)}
+        />
+        <ChoiceField
+          label="Business Unit" value={businessUnitId} options={businessUnits.data} clearLabel="All business units"
+          disabled={!(entry.departmentId > 0)} loading={businessUnits.isLoading} onChange={entry.changeBusinessUnit}
+        />
+      </div>
       <Controller
         control={form.control}
         name="employeeId"

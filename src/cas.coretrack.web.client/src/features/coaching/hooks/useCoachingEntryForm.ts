@@ -12,7 +12,7 @@ import {
 } from "@features/coaching/lib/checklist";
 import { coachingPath } from "@features/coaching/lib/coachingRules";
 import {
-  coachingQueries, useCoachingDepartments, useCoachingEmployees, useCoachingForm,
+  coachingQueries, useCoachingBusinessUnits, useCoachingDepartments, useCoachingEmployees, useCoachingForm,
 } from "@features/coaching/queries";
 import {
   coachingEntryDefaults, coachingEntrySchema, type CoachingContentValues, type CoachingEntryValues,
@@ -45,10 +45,11 @@ export function useCoachingEntryForm() {
     mode: "onSubmit",
   });
   const { control, setValue, getValues, formState } = form;
-  const [departmentId, employeeId] = useWatch({ control, name: ["departmentId", "employeeId"] });
+  const [departmentId, businessUnitId, employeeId] = useWatch({ control, name: ["departmentId", "businessUnitId", "employeeId"] });
 
   const departments = useCoachingDepartments();
-  const employees = useCoachingEmployees(departmentId > 0 ? departmentId : null);
+  const businessUnits = useCoachingBusinessUnits(departmentId > 0 ? departmentId : null);
+  const employees = useCoachingEmployees(departmentId > 0 ? departmentId : null, businessUnitId ?? null);
   const checklist = useCoachingForm(employeeId > 0 ? employeeId : null);
 
   // Pick the first employee whenever the list changes under the current choice.
@@ -70,7 +71,13 @@ export function useCoachingEntryForm() {
   }, [checklist.data, getValues, setValue]);
 
   function changeDepartment(id: number) {
-    setValue("departmentId", id);
+    setValue("departmentId", id, { shouldValidate: formState.isSubmitted });
+    setValue("businessUnitId", null);
+    setValue("employeeId", 0);
+  }
+
+  function changeBusinessUnit(id: number | null) {
+    setValue("businessUnitId", id);
     setValue("employeeId", 0);
   }
 
@@ -103,7 +110,8 @@ export function useCoachingEntryForm() {
   const content = form as unknown as UseFormReturn<CoachingContentValues>;
 
   return {
-    form, content, departmentId, employeeId, departments, employees, checklist, changeDepartment, submit,
+    form, content, departmentId, employeeId, departments, businessUnits, employees, checklist, changeDepartment, changeBusinessUnit,
+    submit,
     isSubmitting: create.isPending,
   };
 }

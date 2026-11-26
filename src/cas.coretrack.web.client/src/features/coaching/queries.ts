@@ -86,10 +86,13 @@ export function useCoachingBusinessUnits(departmentId: number | null): UseQueryR
   });
 }
 
-export function useCoachingEmployees(departmentId: number | null): UseQueryResult<DropDownDto[], ApiError> {
+export function useCoachingEmployees(
+  departmentId: number | null,
+  businessUnitId: number | null = null,
+): UseQueryResult<DropDownDto[], ApiError> {
   return useQuery({
-    queryKey: [...keys.all, "dropdowns", "employees", departmentId],
-    queryFn: () => coachingApi.getEmployees(departmentId as number),
+    queryKey: [...keys.all, "dropdowns", "employees", departmentId, businessUnitId],
+    queryFn: () => coachingApi.getEmployees(departmentId as number, businessUnitId ?? undefined),
     enabled: departmentId !== null && departmentId > 0,
   });
 }

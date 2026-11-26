@@ -247,8 +247,10 @@ export const coachingHandlers = [
   http.get(`${base}/dropdowns/departments`, () => ok(DEPARTMENTS)),
   http.get(`${base}/dropdowns/business-units`, ({ request }) => ok(TEAMS[Number(new URL(request.url).searchParams.get("departmentId"))] ?? [])),
   http.get(`${base}/dropdowns/employees`, ({ request }) => {
-    const department = Number(new URL(request.url).searchParams.get("departmentId"));
-    return ok<DropDownDto[]>(PEOPLE.filter((p) => p.id !== ME && p.departmentId === department).map((p) => ({ id: p.id, name: nameOf(p) })));
+    const params = new URL(request.url).searchParams;
+    const department = Number(params.get("departmentId"));
+    const team = params.get("businessUnitId") ? Number(params.get("businessUnitId")) : null;
+    return ok<DropDownDto[]>(PEOPLE.filter((p) => p.id !== ME && p.departmentId === department && (team === null || p.teamId === team)).map((p) => ({ id: p.id, name: nameOf(p) })));
   }),
   http.get(`${base}/form`, ({ request }) => {
     const employeeId = Number(new URL(request.url).searchParams.get("employeeId"));
