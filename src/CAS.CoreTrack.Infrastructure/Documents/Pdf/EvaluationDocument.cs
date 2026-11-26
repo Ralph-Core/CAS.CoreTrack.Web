@@ -104,11 +104,11 @@ public sealed class EvaluationDocument(EvaluationDetailDto evaluation) : IDocume
 				{
 					Cell(table.Cell()).Text(item.CriterionName);
 					Cell(table.Cell()).Text(string.IsNullOrWhiteSpace(item.Comment) ? "" : item.Comment);
-					SummaryReportPdf.BodyCell(table.Cell(), item.Score.ToString("0.00", Culture));
+					SummaryReportPdf.BodyCell(table.Cell(), Grade(item.Score));
 				}
 			});
 			// BR-PEV-002: the weighted contribution (average x weight / 100), as saved; the column adds up to the overall.
-			column.Item().AlignRight().PaddingTop(2).Text($"Section Rating: {section.Rating.ToString("0.00", Culture)}").Bold();
+			column.Item().AlignRight().PaddingTop(2).Text($"Section Rating: {SectionRating(section.Rating)}").Bold();
 		});
 
 	private static IContainer Cell(IContainer cell) =>
@@ -140,7 +140,7 @@ public sealed class EvaluationDocument(EvaluationDetailDto evaluation) : IDocume
 			{
 				table.ColumnsDefinition(c => { c.ConstantColumn(150); c.RelativeColumn(); });
 				// The overall is stored to 3 dp (BR-PEV-003); shown in full so a boundary score reads as its band.
-				Row(table, "Overall Score:", evaluation.OverallScore?.ToString("0.000", Culture) ?? "-");
+				Row(table, "Overall Score:", Overall(evaluation.OverallScore));
 				Row(table, "Rating:", evaluation.RatingLabel ?? "");
 			});
 		});
@@ -178,6 +178,12 @@ public sealed class EvaluationDocument(EvaluationDetailDto evaluation) : IDocume
 			column.Item().BorderTop(0.5f).PaddingTop(2).Text(name);
 			column.Item().Text(signature is null ? "" : signature.SignedAt.ToString("MMMM dd, yyyy h:mm tt", Culture));
 		});
+
+	// Formats pinned by tests. BR-PEV-002/003: ratings and the overall print to 3 dp so the column adds up to the overall
+	// exactly as stored (2.4 + 1.596 = 3.996, never "2.40 + 1.60 = 4.00" beside 3.996).
+	internal static string SectionRating(decimal rating) => rating.ToString("0.000", Culture);
+	internal static string Overall(decimal? overall) => overall?.ToString("0.000", Culture) ?? "-";
+	internal static string Grade(decimal score) => score.ToString("0.00", Culture);
 
 	private string EmployeeName() => $"{evaluation.EmployeeFirstName} {evaluation.EmployeeLastName}".Trim();
 

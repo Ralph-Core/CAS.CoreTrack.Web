@@ -35,7 +35,7 @@ public sealed class EvaluationDocumentTests
 			EvaluationDate = new DateOnly(2026, 12, 3),
 			PeriodStartDate = new DateOnly(2026, 11, 1),
 			PeriodEndDate = new DateOnly(2026, 11, 30),
-			OverallScore = 3.995m,
+			OverallScore = 3.996m,
 			RatingId = 3,
 			RatingLabel = "Meets Expectations",
 			Sections =
@@ -48,7 +48,7 @@ public sealed class EvaluationDocumentTests
 				},
 				new EvaluationSectionResultDto
 				{
-					SectionId = 2, Title = "Conduct", Description = "How they work", Percentage = 40, Rating = 1.595m,
+					SectionId = 2, Title = "Conduct", Description = "How they work", Percentage = 40, Rating = 1.596m,
 					Items = [new EvaluationScoreItemDto { CriterionId = 3, CriterionName = "Punctuality", Score = 3.99m }],
 				},
 			],
@@ -135,6 +135,26 @@ public sealed class EvaluationDocumentTests
 		Assert.Equal(shown, document.HasSfr3Section);
 	}
 
+
+	[Fact]
+	public void BR_PEV_002_section_ratings_print_to_3_dp_and_add_up_to_the_printed_overall()
+	{
+		var detail = Detail();
+		var printed = detail.Sections.Select(s => EvaluationDocument.SectionRating(s.Rating)).ToArray();
+
+		Assert.Equal(["2.400", "1.596"], printed);
+		Assert.Equal(detail.OverallScore, detail.Sections.Sum(s => s.Rating)); // fixture consistent: 4 x 60% + 3.99 x 40%
+		Assert.Equal("3.996", EvaluationDocument.Overall(detail.OverallScore));
+	}
+
+	[Fact]
+	public void BR_PEV_003_a_boundary_overall_is_not_rounded_up_on_the_page()
+	{
+		Assert.Equal("3.996", EvaluationDocument.Overall(3.996m)); // 2 dp would print 4.00 beside "Meets Expectations"
+		Assert.Equal("4.000", EvaluationDocument.Overall(4m));
+		Assert.Equal("-", EvaluationDocument.Overall(null));
+		Assert.Equal("3.99", EvaluationDocument.Grade(3.99m));
+	}
 	[Fact]
 	public async Task A_model_of_the_wrong_type_throws() =>
 		await Assert.ThrowsAsync<ArgumentException>(() => Renderer.RenderAsync(EvaluationDocumentService.PdfTemplate, "not an evaluation"));
