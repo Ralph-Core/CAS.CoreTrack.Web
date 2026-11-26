@@ -302,8 +302,12 @@ public sealed record CoachingPdfFile(byte[] Content, string FileName)
 	public const string ContentType = "application/pdf";
 }
 
-/// <summary>What <c>IPdfRenderer</c> receives for the "coaching" template (Task 3b's CoachingDocument): the log and the chosen template.</summary>
-public sealed record CoachingDocumentModel(CoachingDetailDto Log, CoachingTemplateDto Template);
+/// <summary>
+/// What <c>IPdfRenderer</c> receives for the "coaching" template (CoachingDocument): the log and the chosen template.
+/// <see cref="Template"/> is null when no template is active (FR I2, BR-SIG-009: empty settings behave as today): the
+/// document is the same default layout either way.
+/// </summary>
+public sealed record CoachingDocumentModel(CoachingDetailDto Log, CoachingTemplateDto? Template);
 
 /// <summary>A supporting PDF opened for download, scope already checked. The caller disposes <see cref="Content"/>.</summary>
 public sealed record CoachingAttachmentFile(Stream Content, string FileName, string ContentType);

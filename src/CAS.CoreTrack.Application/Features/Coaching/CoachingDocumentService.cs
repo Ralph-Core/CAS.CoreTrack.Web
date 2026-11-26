@@ -21,13 +21,11 @@ public sealed class CoachingDocumentService(
 	IPdfRenderer pdfRenderer) : ICoachingDocumentService
 {
 	/// <summary>
-	/// The template name the <see cref="IPdfRenderer"/> knows; its model is <see cref="CoachingDocumentModel"/>. The
-	/// QuestPDF document behind it is Task 3b; until it is registered the renderer refuses the name (as Plan 03 staged
-	/// "performance-evaluation" before its document).
+	/// The template name the <see cref="IPdfRenderer"/> knows; its model is <see cref="CoachingDocumentModel"/> (the
+	/// QuestPDF document is Infrastructure's CoachingDocument).
 	/// </summary>
 	public const string PdfTemplate = "coaching";
 
-	public const string NoTemplateMessage = "No coaching template is available. Ask an administrator to add one.";
 	public const string TemplateUnavailableMessage = "The selected template is no longer available. Choose another one.";
 
 	private readonly CoachingReader _reader = new(unitOfWork, executor);
@@ -42,11 +40,12 @@ public sealed class CoachingDocumentService(
 		await scope.EnsureCanViewAsync(CoachingReader.Policy, CoachingReader.Ref(id), header, ct);
 
 		// Ruling R12: an active template; omitted = the first active one. A retired or unknown one is a refused
-		// reference on a visible log (409, as a missing or inactive FK).
+		// reference on a visible log (409, as a missing or inactive FK). FR I2 / BR-SIG-009: with no active template
+		// at all an omitted choice still renders the default layout (empty settings behave as today).
 		var templates = await ActiveTemplatesAsync(ct);
 		var template = templateId is { } chosen
 			? templates.FirstOrDefault(t => t.TemplateId == chosen) ?? throw new ConflictException(TemplateUnavailableMessage)
-			: templates.FirstOrDefault() ?? throw new ConflictException(NoTemplateMessage);
+			: templates.FirstOrDefault();
 
 		var detail = await _reader.DetailAsync(header, ct);
 		var content = await pdfRenderer.RenderAsync(PdfTemplate, new CoachingDocumentModel(detail, template), ct);

@@ -113,7 +113,7 @@ public class CoachingController(
 		return File(file.Content, file.ContentType, file.FileName);
 	}
 
-	/// <summary>Ruling R12: the log rendered with an active template (omitted = the first active one).</summary>
+	/// <summary>Ruling R12: the log rendered with an active template (omitted = the first active one, or the default layout).</summary>
 	[HttpGet("{id:int}/pdf")]
 	[NoStore]
 	[HasPermission("coaching.view")]

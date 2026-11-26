@@ -162,7 +162,7 @@ public sealed class CoachingService(
 		var notes = CleanRichText(nameof(CreateCoachingRequest.SupervisorNotes), request.SupervisorNotes, CoachingMessages.SupervisorNotes);
 
 		// BR-CCH-003: the cap is checked before any file is written.
-		EnsureAttachmentCap(files.Count);
+		EnsureAttachmentCap(files.Count, files.Count);
 
 		// BR-CCH-003 / ruling R10: no date is taken from the request; CreatedAt (the coaching date) is stamped from
 		// IDateTimeProvider by the audit interceptor at the save below.
@@ -197,7 +197,8 @@ public sealed class CoachingService(
 		await scope.EnsureCanEditAsync(Policy, CoachingReader.Ref(id), CoachingSignedRecord.Of(session), ct);
 
 		// BR-CCH-004 (SEC M4): every edit moves the log's version, even one that only changes ticks or attachments, so
-		// an employee who opened the log before it cannot sign it. Marks the tracked log row only.
+		// an employee who opened the log before it cannot sign it. Marks the tracked log row only. UpdatedAt is a
+		// concurrency token (SEC L1): an edit, acknowledgement or delete committed since this read makes the save 409.
 		Repository.Update(session!);
 
 		// After the scope and signed checks, so a 404 or 409 wins over a 400.
@@ -215,7 +216,8 @@ public sealed class CoachingService(
 		var removed = (request.RemovedAttachmentIds ?? []).Distinct().ToList();
 		if (removed.Any(rid => live.All(a => a.CoachingAttachmentId != rid)))
 			throw Refused(nameof(UpdateCoachingRequest.RemovedAttachmentIds), CoachingMessages.AttachmentNotFound);
-		EnsureAttachmentCap(live.Count - removed.Count + files.Count);
+		// SEC M1: the lifetime cap counts every row of this log, removed ones included.
+		EnsureAttachmentCap(live.Count - removed.Count + files.Count, session.Attachments.Count + files.Count);
 
 		session.PerfConcerns = concerns;
 		session.SupervisorNotes = notes;
@@ -275,7 +277,8 @@ public sealed class CoachingService(
 		session.EmployeeCommitment = CleanRichText(nameof(AcknowledgeCoachingRequest.EmployeeCommitment), request.EmployeeCommitment,
 			CoachingMessages.EmployeeCommitment);
 
-		// BR-SIG-005: Completed in the same unit of work as the signature (Status is a concurrency token: a race is 409).
+		// BR-SIG-005: Completed in the same unit of work as the signature (Status and UpdatedAt are concurrency tokens:
+		// a race with another acknowledgement, an edit or a delete is 409).
 		lifecycle.Complete(record!, CoachingSigning.Completion);
 		await unitOfWork.SaveChangesAsync(ct);
 
@@ -297,11 +300,15 @@ public sealed class CoachingService(
 			});
 	}
 
-	private static void EnsureAttachmentCap(int liveAfterSave)
+	private static void EnsureAttachmentCap(int liveAfterSave, int uploadedAfterSave)
 	{
 		// BR-CCH-003 / ruling R3: at most 5 live PDFs per log.
 		if (liveAfterSave > CoachingRules.MaxAttachments)
 			throw Refused("Files", CoachingMessages.TooManyFiles);
+
+		// Plan 04 SEC M1: at most 20 uploads over the log's life, removed ones included (their files are kept).
+		if (uploadedAfterSave > CoachingRules.MaxUploadsPerLog)
+			throw Refused("Files", CoachingMessages.TooManyUploads);
 	}
 
 	/// <summary>

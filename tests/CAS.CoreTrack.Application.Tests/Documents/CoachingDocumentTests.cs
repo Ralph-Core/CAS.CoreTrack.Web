@@ -98,6 +98,14 @@ public sealed class CoachingDocumentTests
 	}
 
 	[Fact]
+	public async Task BR_SIG_009_no_active_template_renders_the_default_layout()
+	{
+		var bytes = await Renderer.RenderAsync(CoachingDocumentService.PdfTemplate, new CoachingDocumentModel(Detail(), Template: null));
+
+		Assert.Equal("%PDF", Encoding.ASCII.GetString(bytes, 0, 4));
+	}
+
+	[Fact]
 	public async Task A_model_of_the_wrong_type_throws() =>
 		await Assert.ThrowsAsync<ArgumentException>(() => Renderer.RenderAsync(CoachingDocumentService.PdfTemplate, "not a coaching log"));
 

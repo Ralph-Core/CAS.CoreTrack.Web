@@ -45,6 +45,7 @@ public class CchMappingTests
 		var type = Type<CoachingSession>();
 		Assert.True(type.FindProperty(nameof(CoachingSession.Status))!.IsConcurrencyToken);
 		Assert.True(type.FindProperty(nameof(CoachingSession.IsDeleted))!.IsConcurrencyToken);
+		Assert.True(type.FindProperty(nameof(CoachingSession.UpdatedAt))!.IsConcurrencyToken); // SEC L1 / M4
 	}
 
 	[Fact]

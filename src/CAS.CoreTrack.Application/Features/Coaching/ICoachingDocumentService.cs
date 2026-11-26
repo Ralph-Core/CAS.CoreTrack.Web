@@ -13,7 +13,7 @@ public interface ICoachingDocumentService
 
 	/// <summary>
 	/// Ruling R12: the log rendered with <paramref name="templateId"/> (an active template; omitted = the first active
-	/// one; none available or a retired one = 409). Scope on the log first. The document itself is Task 3b's.
+	/// one, or the default layout when none is active; a retired or unknown one = 409). Scope on the log first.
 	/// </summary>
 	Task<CoachingPdfFile> GetPdfAsync(int id, int? templateId, CancellationToken ct = default);
 

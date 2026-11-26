@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using CAS.CoreTrack.Application.Common.Access;
 using CAS.CoreTrack.Application.Common.Exceptions;
 using CAS.CoreTrack.Application.Common.Files;
@@ -6,6 +7,7 @@ using CAS.CoreTrack.Application.Common.Records;
 using CAS.CoreTrack.Application.Features.Coaching;
 using CAS.CoreTrack.Application.Features.Dashboard;
 using CAS.CoreTrack.Application.Tests.Scorecard;
+using CAS.CoreTrack.Infrastructure.Documents.Pdf;
 using Microsoft.Extensions.DependencyInjection;
 using static CAS.CoreTrack.Application.Tests.Coaching.CoachingDb;
 using static CAS.CoreTrack.Application.Tests.Scorecard.ScorecardDb;
@@ -223,6 +225,50 @@ public sealed class CoachingServiceTests : IDisposable
 		// Ruling R11: the removed one is soft-deleted and its file kept.
 		Assert.Equal(1, Count("Attachments", "IsDeleted = 1"));
 		Assert.Equal(6, _cch.StoredFiles().Length);
+	}
+
+	[Fact]
+	public async Task SEC_M1_a_log_takes_at_most_twenty_uploads_over_its_life_removed_ones_included()
+	{
+		FileUpload[] Five(int batch) => Enumerable.Range(1, 5).Select(i => Pdf($"{batch}-{i}.pdf")).ToArray();
+		var id = (await CreateAsync(TlA, NewLog(Agent10), Five(1))).Data!.Id;
+
+		// Three edits each replace the five live documents: 20 uploads, 5 live.
+		for (var batch = 2; batch <= 4; batch++)
+		{
+			var live = (await DetailAsync(TlA, id)).Attachments.Select(a => a.AttachmentId).ToList();
+			await UpdateAsync(TlA, id, Edit(removed: live), Five(batch));
+		}
+		Assert.Equal(20, Count("Attachments", $"CoachingId = {id}"));
+
+		// The 21st is refused although only one would be live; nothing is written.
+		var current = (await DetailAsync(TlA, id)).Attachments.Select(a => a.AttachmentId).ToList();
+		var error = await Assert.ThrowsAsync<ValidationException>(() => UpdateAsync(TlA, id, Edit(removed: current), Pdf("21.pdf")));
+		Assert.Equal([CoachingMessages.TooManyUploads], error.Errors["Files"]);
+		Assert.Equal(20, _cch.StoredFiles().Length);
+		Assert.Equal(5, Count("Attachments", $"CoachingId = {id} AND IsDeleted = 0"));
+
+		// At the limit an edit without new files still saves, and removing still works.
+		var edited = (await UpdateAsync(TlA, id, Edit(removed: current[..1]))).Data!;
+		Assert.Equal(4, edited.Attachments.Count);
+	}
+
+	[Fact]
+	public async Task SEC_L1_two_concurrent_edits_cannot_pass_the_five_document_cap()
+	{
+		var id = (await CreateAsync(TlA, NewLog(Agent10), Pdf("1.pdf"), Pdf("2.pdf"), Pdf("3.pdf"))).Data!.Id;
+		// Edit B (two more PDFs) commits between edit A's read (three live) and A's save (two more).
+		_db.BeforeNextSave = async () =>
+		{
+			_db.SetNow(Now.AddMinutes(1));
+			await UpdateAsync(TlA, id, Edit(), Pdf("b1.pdf"), Pdf("b2.pdf"));
+		};
+
+		var error = await Assert.ThrowsAsync<ConflictException>(() => UpdateAsync(Admin, id, Edit(), Pdf("a1.pdf"), Pdf("a2.pdf")));
+
+		Assert.Equal(Infrastructure.Persistence.UnitOfWork.UnitOfWork.ConcurrencyMessage, error.Message);
+		Assert.Equal(5, Count("Attachments", $"CoachingId = {id} AND IsDeleted = 0"));
+		Assert.Equal(5, _cch.StoredFiles().Length); // A's two files were purged
 	}
 
 	[Fact]
@@ -571,6 +617,21 @@ public sealed class CoachingServiceTests : IDisposable
 		await Assert.ThrowsAsync<NotFoundException>(() => DetailAsync(Admin, id));            // ADR 0002
 	}
 
+	[Theory]
+	[InlineData(AccessTypeCodes.DepartmentLead)]
+	[InlineData(AccessTypeCodes.SeniorTeamLead)]
+	public async Task BR_CCH_007_dl_and_stl_delete_their_own_pending_log_but_not_their_own_completed_one(string code)
+	{
+		var pending = (await As(TlA, s => s.CreateAsync(NewLog(Agent10), []), code)).Data!.Id;
+		var completed = (await As(TlA, s => s.CreateAsync(NewLog(Agent11), []), code)).Data!.Id;
+		await AcknowledgeAsync(Agent11, completed);
+
+		await Assert.ThrowsAsync<ConflictException>(() => As(TlA, s => s.DeleteAsync(completed), code));
+		Assert.True((await As(TlA, s => s.DeleteAsync(pending), code)).IsSuccess);
+
+		Assert.Equal(("1", "0"), (Column(pending, "IsDeleted"), Column(completed, "IsDeleted")));
+	}
+
 	[Fact]
 	public async Task BR_CCH_007_creator_deletes_own_pending_and_the_attachments_are_kept()
 	{
@@ -751,6 +812,25 @@ public sealed class CoachingServiceTests : IDisposable
 	}
 
 	[Fact]
+	public async Task SEC_M4_an_edit_committed_between_the_acknowledgements_read_and_its_save_is_refused()
+	{
+		var id = await CreateIdAsync(TlA, Agent10);
+		// The acknowledgement's version check passes (it read the log before the edit); the edit commits before its save.
+		_db.BeforeNextSave = async () =>
+		{
+			_db.SetNow(Now.AddMinutes(1));
+			await UpdateAsync(TlA, id, Edit(notes: "Changed while you signed."));
+		};
+
+		var error = await Assert.ThrowsAsync<ConflictException>(() => AcknowledgeAsync(Agent10, id));
+
+		Assert.Equal(Infrastructure.Persistence.UnitOfWork.UnitOfWork.ConcurrencyMessage, error.Message);
+		Assert.Equal("Pending", Column(id, "Status"));
+		Assert.Equal("<p>Changed while you signed.</p>", Column(id, "SupervisorNotes"));
+		Assert.Equal(0, Count("Signatures", $"CoachingId = {id} AND Role = 'employee'"));
+	}
+
+	[Fact]
 	public async Task BR_SIG_007_acknowledgement_loaded_before_a_delete_and_saved_after_is_refused()
 	{
 		var id = await CreateIdAsync(TlA, Agent10);
@@ -814,18 +894,82 @@ public sealed class CoachingServiceTests : IDisposable
 		var (template, model) = Assert.Single(_db.Pdf.Rendered);
 		Assert.Equal(CoachingDocumentService.PdfTemplate, template);
 		var document = Assert.IsType<CoachingDocumentModel>(model);
-		Assert.Equal((id, ActiveTemplate), (document.Log.Id, document.Template.TemplateId)); // omitted = the first active
+		Assert.Equal((id, ActiveTemplate), (document.Log.Id, document.Template?.TemplateId)); // omitted = the first active
 
 		await Docs(Agent10, d => d.GetPdfAsync(id, SecondTemplate));
-		Assert.Equal(SecondTemplate, ((CoachingDocumentModel)_db.Pdf.Rendered[1].Model!).Template.TemplateId);
+		Assert.Equal(SecondTemplate, ((CoachingDocumentModel)_db.Pdf.Rendered[1].Model!).Template?.TemplateId);
 
 		Assert.Equal(CoachingDocumentService.TemplateUnavailableMessage,
 			(await Assert.ThrowsAsync<ConflictException>(() => Docs(TlA, d => d.GetPdfAsync(id, RetiredTemplate)))).Message);
-		_db.Exec("UPDATE cch.Templates SET IsActive = 0");
-		Assert.Equal(CoachingDocumentService.NoTemplateMessage,
-			(await Assert.ThrowsAsync<ConflictException>(() => Docs(TlA, d => d.GetPdfAsync(id, null)))).Message);
 		// The log's scope comes first: a hidden log is 404 whatever the template.
 		await Assert.ThrowsAsync<NotFoundException>(() => Docs(TlB, d => d.GetPdfAsync(id, RetiredTemplate)));
+	}
+
+	[Fact]
+	public async Task BR_SIG_009_with_no_active_template_the_pdf_renders_the_default_layout()
+	{
+		var id = await CreateIdAsync(TlA, Agent10);
+		_db.Exec("UPDATE cch.Templates SET IsActive = 0");
+
+		// FR I2: an empty template list behaves as today: the dialog lists nothing and the default layout renders.
+		Assert.Empty((await Docs(TlA, d => d.GetTemplatesAsync())).Data!);
+		var pdf = await Docs(TlA, d => d.GetPdfAsync(id, null));
+		Assert.Equal($"C-{id}-Last10 First10.pdf", pdf.FileName);
+		var model = Assert.IsType<CoachingDocumentModel>(Assert.Single(_db.Pdf.Rendered).Model);
+		Assert.Null(model.Template);
+		Assert.Equal("%PDF", System.Text.Encoding.ASCII.GetString(await RealPdfAsync(model), 0, 4));
+
+		// An explicit template must still be an active one (409), even when none is.
+		Assert.Equal(CoachingDocumentService.TemplateUnavailableMessage,
+			(await Assert.ThrowsAsync<ConflictException>(() => Docs(TlA, d => d.GetPdfAsync(id, ActiveTemplate)))).Message);
+		_db.Exec("DELETE FROM cch.Templates");
+		await Docs(TlA, d => d.GetPdfAsync(id, null));
+		Assert.Null(((CoachingDocumentModel)_db.Pdf.Rendered[^1].Model!).Template);
+	}
+
+	/// <summary>The model rendered by the real QuestPDF renderer and the real coaching document.</summary>
+	private static Task<byte[]> RealPdfAsync(CoachingDocumentModel model)
+	{
+		QuestPDF.Settings.License = QuestPDF.Infrastructure.LicenseType.Community;
+		return new QuestPdfRenderer().RenderAsync(CoachingDocumentService.PdfTemplate, model);
+	}
+
+	[Fact]
+	public async Task SEC_H1_an_agents_response_full_of_no_break_spaces_still_renders_the_pdf_quickly()
+	{
+		var id = await CreateIdAsync(TlA, Agent10);
+		// The auditor's value (a no-break space run counts as one visible character, so the service accepts it; the PDF's
+		// check refuses its escaped form) and one just inside the PDF's check (drawn as HTML).
+		var request = Ack(id) with
+		{
+			EmployeeResponse = "<p>a" + new string('\u00A0', 1_666_000) + "</p>",
+			EmployeeCommitment = "<p>a" + new string('\u00A0', 999_000) + "</p>",
+		};
+		Assert.True((await As(Agent10, s => s.AcknowledgeAsync(id, request))).IsSuccess);
+
+		await Docs(Agent10, d => d.GetPdfAsync(id, null));
+		var model = Assert.IsType<CoachingDocumentModel>(Assert.Single(_db.Pdf.Rendered).Model);
+		Assert.False(RichTextPdf.RendersAsHtml(model.Log.EmployeeResponse));   // the bounded fallback
+		Assert.True(RichTextPdf.RendersAsHtml(model.Log.EmployeeCommitment));  // the HTML path, run capped
+
+		var started = Stopwatch.StartNew();
+		var bytes = await RealPdfAsync(model);
+
+		Assert.Equal("%PDF", System.Text.Encoding.ASCII.GetString(bytes, 0, 4));
+		Assert.True(started.Elapsed < TimeSpan.FromSeconds(5), $"the PDF took {started.Elapsed}");
+	}
+
+	[Fact]
+	public void The_dropdowns_reuse_the_scorecard_service_whose_policy_is_the_coaching_policy()
+	{
+		// CoachingController's dropdowns/* call IScorecardDropdownService, scoped by ScorecardReader.Policy: that is only
+		// right while it is the same policy as CoachingReader.Policy (both readers are internal, hence reflection).
+		static object Policy(string reader) =>
+			typeof(ICoachingService).Assembly.GetType($"CAS.CoreTrack.Application.Features.{reader}", throwOnError: true)!
+				.GetField("Policy", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+
+		Assert.Same(Policy("Scorecards.ScorecardReader"), Policy("Coaching.CoachingReader"));
+		Assert.Same(ScopePolicies.EmployeeRecord, Policy("Coaching.CoachingReader"));
 	}
 
 	[Fact]

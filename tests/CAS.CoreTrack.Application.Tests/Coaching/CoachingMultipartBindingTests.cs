@@ -142,12 +142,35 @@ public sealed class CoachingMultipartBindingTests : IClassFixture<CoachingMultip
 		Assert.Equal(1, count);
 	}
 
+	[Fact]
+	public async Task Attachment_download_is_an_attachment_with_its_name_and_nosniff()
+	{
+		var content = "%PDF-1.7 evidence"u8.ToArray();
+		_app.Documents.GetAttachmentAsync(7, 3, Arg.Any<CancellationToken>())
+			.Returns(new CoachingAttachmentFile(new MemoryStream(content), "Week 48 audit.pdf", CoachingPdfFile.ContentType));
+
+		using var client = _app.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+		using var message = new HttpRequestMessage(HttpMethod.Get, "/api/coaching/7/attachments/3");
+		message.Headers.Add(TestAuth.UserHeader, "1");
+		using var response = await client.SendAsync(message);
+
+		Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+		var disposition = response.Content.Headers.ContentDisposition!;
+		Assert.StartsWith("attachment; filename=", disposition.ToString());
+		Assert.Equal("Week 48 audit.pdf", disposition.FileNameStar ?? disposition.FileName?.Trim('"'));
+		Assert.Equal(CoachingPdfFile.ContentType, response.Content.Headers.ContentType!.MediaType);
+		Assert.Equal("nosniff", Assert.Single(response.Headers.GetValues("X-Content-Type-Options")));
+		Assert.Equal(content, await response.Content.ReadAsByteArrayAsync());
+	}
+
 	/// <summary>The production host with the coaching service, the document service and the caller swapped.</summary>
 	public sealed class App : WebApplicationFactory<Program>
 	{
 		private readonly string _contentRoot = Directory.CreateTempSubdirectory("coretrack-cch-binding-").FullName;
 
 		public ICoachingService Service { get; } = Substitute.For<ICoachingService>();
+
+		public ICoachingDocumentService Documents { get; } = Substitute.For<ICoachingDocumentService>();
 
 		protected override void ConfigureWebHost(IWebHostBuilder builder)
 		{
@@ -166,7 +189,7 @@ public sealed class CoachingMultipartBindingTests : IClassFixture<CoachingMultip
 				services.RemoveAll<ICoachingService>();
 				services.AddScoped(_ => Service);
 				services.RemoveAll<ICoachingDocumentService>();
-				services.AddScoped(_ => Substitute.For<ICoachingDocumentService>());
+				services.AddScoped(_ => Documents);
 
 				services.AddAuthentication(TestAuth.SchemeName)
 					.AddScheme<AuthenticationSchemeOptions, TestAuth>(TestAuth.SchemeName, _ => { });

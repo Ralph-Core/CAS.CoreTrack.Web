@@ -11,7 +11,11 @@ namespace CAS.CoreTrack.Infrastructure.Documents.Pdf;
 /// employee block, the ticked checklists, Concern / Issue / Incident with Supervisor Notes, both signatures and the
 /// employee's response on a page of its own. Filled from the STORED log only (BR-CCH-004, BR-CCH-005): ticks are
 /// printed as recorded, retired items included, and the coaching date is the server save date (BR-CCH-003).
-/// Rich text goes through <see cref="RichTextPdf"/> with its existing render bounds (open item R21: nothing widened here).
+/// Rich text goes through <see cref="RichTextPdf"/>. The coached employee (an Agent) writes the response and the
+/// commitment, so its render bounds matter here (Plan 04 SEC H1): a value the PDF's check refuses prints as bounded
+/// plain text (at most <see cref="RichTextPdf.FallbackMaxLength"/> characters, whitespace runs collapsed), never as the
+/// stored string, and the HTML path keeps at most <see cref="RichTextPdf.MaxWhitespaceRun"/> characters of a whitespace
+/// run. Checklist "Others" text is plain text of at most 4,000 characters.
 /// </summary>
 public sealed class CoachingDocument(CoachingDocumentModel model) : IDocument, IDisposable
 {

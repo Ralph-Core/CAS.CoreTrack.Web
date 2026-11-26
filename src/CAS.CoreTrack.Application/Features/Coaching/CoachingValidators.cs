@@ -37,6 +37,9 @@ public static class CoachingMessages
 	// BR-CCH-003
 	public static readonly string TooManyFiles =
 		$"A coaching log holds at most {CoachingRules.MaxAttachments} supporting documents.";
+	public static readonly string TooManyUploads =
+		$"A coaching log can take at most {CoachingRules.MaxUploadsPerLog} supporting documents in all, removed ones " +
+		"included. This log has reached that limit; attach further documents to a new coaching log.";
 	public const string AttachmentNotFound = "A supporting document to remove is not on this log. Reload the page.";
 
 	/// <summary>The rich-text messages of one field (limits as BR-SCR-007).</summary>
@@ -63,6 +66,12 @@ internal static class CoachingRules
 
 	/// <summary>BR-CCH-003 / ruling R3: at most this many live PDFs per log.</summary>
 	public const int MaxAttachments = 5;
+
+	/// <summary>
+	/// Plan 04 SEC M1: at most this many uploads per log over its life, removed ones included (a removed file is kept
+	/// on disk, ADR 0002), so add-and-remove cycles cannot grow the store without bound.
+	/// </summary>
+	public const int MaxUploadsPerLog = 20;
 
 	/// <summary>SEC L5: bounds the posted ticks (19 items are seeded; this is far above any form).</summary>
 	public const int MaxTicks = 200;
