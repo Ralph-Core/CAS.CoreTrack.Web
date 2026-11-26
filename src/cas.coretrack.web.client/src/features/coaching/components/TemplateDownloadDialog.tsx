@@ -15,7 +15,8 @@ import { useCoachingTemplates } from "@features/coaching/queries";
 /**
  * "Download Coaching Document" (old dashboard dialog, ruling R12): choose one of the active templates
  * (GET /templates), then Download renders the log with it (GET /{id}/pdf?templateId=). The first template is
- * chosen to start with. The dialog closes after a successful download.
+ * chosen to start with. With no template set up, Download renders the default layout (no templateId; FR I2,
+ * BR-SIG-009). The dialog closes after a successful download.
  */
 export function TemplateDownloadDialog({ download }: { download: TemplateDownload }) {
   const { target, close } = download;
@@ -34,18 +35,21 @@ export function TemplateDownloadDialog({ download }: { download: TemplateDownloa
 }
 
 function TemplateChoice({ target, onDone }: { target: CoachingDocumentTarget; onDone: () => void }) {
-  const templates = useCoachingTemplates(true);
+  const templates = useCoachingTemplates();
   const documents = useCoachingDocuments();
   const [chosen, setChosen] = useState<string>("");
   const [busy, setBusy] = useState(false);
   const selectId = useId();
   const list = templates.data ?? [];
   const value = chosen || (list[0] ? String(list[0].templateId) : "");
+  /** Loaded, and nothing to choose from: the server renders its default layout. */
+  const noTemplates = templates.isSuccess && list.length === 0;
+  const canDownload = !busy && (value !== "" || noTemplates);
 
   async function run() {
-    if (!value) return;
+    if (!canDownload) return;
     setBusy(true);
-    const ok = await documents.pdf(target, Number(value));
+    const ok = await documents.pdf(target, value ? Number(value) : undefined);
     setBusy(false);
     if (ok) onDone();
   }
@@ -56,7 +60,7 @@ function TemplateChoice({ target, onDone }: { target: CoachingDocumentTarget; on
         <Label htmlFor={selectId}>Template</Label>
         <Select value={value} onValueChange={setChosen} disabled={templates.isLoading || list.length === 0 || busy}>
           <SelectTrigger id={selectId} className="w-full">
-            <SelectValue placeholder={templates.isLoading ? "Loading templates..." : "Select a template"} />
+            <SelectValue placeholder={templates.isLoading ? "Loading templates..." : noTemplates ? "Standard layout" : "Select a template"} />
           </SelectTrigger>
           <SelectContent>
             {list.map((template) => (
@@ -66,13 +70,15 @@ function TemplateChoice({ target, onDone }: { target: CoachingDocumentTarget; on
         </Select>
         {templates.isError ? (
           <p role="alert" className="text-sm text-destructive">{apiErrorMessage(templates.error, "Could not load the templates.")}</p>
-        ) : !templates.isLoading && list.length === 0 ? (
-          <p role="status" className="text-sm text-muted-foreground">No coaching template is set up yet.</p>
+        ) : noTemplates ? (
+          <p role="status" className="text-sm text-muted-foreground">
+            No coaching template is set up yet. The document downloads in the standard layout.
+          </p>
         ) : null}
       </div>
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onDone} disabled={busy}>Cancel</Button>
-        <Button type="button" onClick={() => void run()} disabled={!value || busy}>
+        <Button type="button" onClick={() => void run()} disabled={!canDownload}>
           <IconDownload aria-hidden />
           {busy ? "Downloading..." : "Download"}
         </Button>

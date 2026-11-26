@@ -34,39 +34,40 @@ export function CoachingInformationPanel({ record }: { record: CoachingDetailDto
 
 /**
  * The ticked items per checklist, as recorded (BR-CCH-001): a retired item stays listed (BR-CCH-005) and an
- * "Others" tick shows its text (BR-CCH-002). Unticked options are not listed, so a later settings change never
- * alters what a log shows (as its PDF).
+ * "Others" tick shows its text (BR-CCH-002). Only the checklists the log has a tick in are shown, and unticked
+ * options are not listed, so a later settings change (a checklist or item added after signing) never alters what
+ * a log shows, exactly as its PDF (FR M3).
  */
 export function ChecklistPanel({ record }: { record: CoachingDetailDto }) {
+  const categories = record.checklist
+    .map((category) => ({ ...category, ticked: category.items.filter((item) => item.isTicked) }))
+    .filter((category) => category.ticked.length > 0);
   return (
     <Panel title="Coaching Checklist">
-      <div className="grid gap-4 sm:grid-cols-2">
-        {record.checklist.map((category) => {
-          const ticked = category.items.filter((item) => item.isTicked);
-          return (
+      {categories.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No checklist items were ticked.</p>
+      ) : (
+        <div className="grid gap-4 sm:grid-cols-2">
+          {categories.map((category) => (
             <section key={category.categoryId} aria-label={category.name} className="min-w-0 space-y-1.5">
               <h3 className="text-sm font-medium">{category.name}</h3>
-              {ticked.length === 0 ? (
-                <p className="text-sm text-muted-foreground">Nothing ticked.</p>
-              ) : (
-                <ul className="list-disc space-y-1 pl-5 text-sm">
-                  {ticked.map((item) => (
-                    <li key={item.itemId} className="break-words">
-                      <span className="font-semibold">{item.name}</span>
-                      {item.isActive ? null : <span className="text-muted-foreground"> (no longer offered)</span>}
-                      {item.requiresExplanation && item.specifics ? (
-                        <span className="block whitespace-pre-line text-muted-foreground">
-                          {othersLabel(category.code)}: {item.specifics}
-                        </span>
-                      ) : null}
-                    </li>
-                  ))}
-                </ul>
-              )}
+              <ul className="list-disc space-y-1 pl-5 text-sm">
+                {category.ticked.map((item) => (
+                  <li key={item.itemId} className="break-words">
+                    <span className="font-semibold">{item.name}</span>
+                    {item.isActive ? null : <span className="text-muted-foreground"> (no longer offered)</span>}
+                    {item.requiresExplanation && item.specifics ? (
+                      <span className="block whitespace-pre-line text-muted-foreground">
+                        {othersLabel(category.code)}: {item.specifics}
+                      </span>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
             </section>
-          );
-        })}
-      </div>
+          ))}
+        </div>
+      )}
     </Panel>
   );
 }

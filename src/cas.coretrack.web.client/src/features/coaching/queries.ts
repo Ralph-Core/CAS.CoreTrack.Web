@@ -69,9 +69,9 @@ export function useCoachingForm(employeeId: number | null): UseQueryResult<Coach
   });
 }
 
-/** The download dialog's templates; loaded when the dialog first opens. */
-export function useCoachingTemplates(enabled: boolean): UseQueryResult<CoachingTemplateDto[], ApiError> {
-  return useQuery({ queryKey: [...keys.all, "templates"], queryFn: () => coachingApi.getTemplates(), enabled });
+/** The download dialog's templates (it mounts this only while open); may be empty (FR I2: the default layout). */
+export function useCoachingTemplates(): UseQueryResult<CoachingTemplateDto[], ApiError> {
+  return useQuery({ queryKey: [...keys.all, "templates"], queryFn: () => coachingApi.getTemplates() });
 }
 
 export function useCoachingDepartments(): UseQueryResult<DropDownDto[], ApiError> {

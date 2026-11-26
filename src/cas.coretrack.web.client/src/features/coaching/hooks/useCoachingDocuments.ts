@@ -28,7 +28,8 @@ export type TemplateDownload = ReturnType<typeof useTemplateDownload>;
 /**
  * The log's downloads, each a Blob through the authenticated client (preview header included), saved under the
  * server's file name; both resolve after toasting and never reject:
- * - `pdf`: GET /{id}/pdf?templateId= (ruling R12); a 409 (template no longer active) refreshes the coaching data;
+ * - `pdf`: GET /{id}/pdf?templateId= (ruling R12; no templateId = the first active template, or the default layout when
+ *   none is set up, FR I2); a 409 (template no longer active) refreshes the coaching data;
  * - `attachment`: GET /{id}/attachments/{attachmentId} (BR-CCH-003; the server checks the log's scope first).
  */
 export function useCoachingDocuments() {
@@ -38,7 +39,7 @@ export function useCoachingDocuments() {
     if (error instanceof ApiError && (error.status === 409 || error.status === 404)) void invalidate();
   }
 
-  async function pdf(target: CoachingDocumentTarget, templateId: number): Promise<boolean> {
+  async function pdf(target: CoachingDocumentTarget, templateId?: number): Promise<boolean> {
     const name = target.employeeName || "employee";
     const toastId = toast.loading(`Downloading ${name}'s coaching document...`);
     try {

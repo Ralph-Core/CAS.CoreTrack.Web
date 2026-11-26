@@ -25,7 +25,12 @@ const itemSchema = yup.object({
   specifics: yup
     .string()
     .defined()
-    .max(SPECIFICS_MAX_LENGTH, COACHING_MESSAGES.specificsTooLong)
+    // Only a ticked "Others" row shows (and sends) its text, so only that row is held to the cap: a hidden row
+    // can never block the submit (FR M2).
+    .test("max", COACHING_MESSAGES.specificsTooLong, (value, ctx) => {
+      const row = ctx.parent as { ticked: boolean; requiresExplanation: boolean };
+      return !row.ticked || !row.requiresExplanation || value.length <= SPECIFICS_MAX_LENGTH;
+    })
     .test("others", (value, ctx) => {
       const row = ctx.parent as { ticked: boolean; requiresExplanation: boolean; categoryCode: string };
       if (!row.ticked || !row.requiresExplanation || value.trim() !== "") return true;

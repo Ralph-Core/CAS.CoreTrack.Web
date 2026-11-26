@@ -1,8 +1,10 @@
 import { useEffect, useRef } from "react";
 import { useForm, useWatch, type UseFormReturn } from "react-hook-form";
+import { useQueryClient } from "@tanstack/react-query";
 import { yupResolver } from "@hookform/resolvers/yup";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
+import { ApiError } from "@shared/api/httpClient";
 import { applyServerErrors } from "@shared/lib/applyServerErrors";
 import { apiErrorMessage } from "@shared/coretrack/lib/recordErrors";
 import {
@@ -19,6 +21,15 @@ import {
 const FIELDS = Object.keys(coachingEntrySchema.fields);
 
 /**
+ * True for a 400 that says the checklist on screen is out of date (the employee's department changed, or a ticked
+ * item is no longer offered): the server keys those `DepartmentId` and `Ticks[k]` (BR-CCH-005, BR-CCH-006).
+ */
+const isStaleChecklist = (error: unknown) =>
+  error instanceof ApiError
+  && error.isValidation
+  && Object.keys(error.errors ?? {}).some((key) => key.toLowerCase() === "departmentid" || key.toLowerCase().startsWith("ticks["));
+
+/**
  * The data-entry form (ruling R11): the Campaign/Department picker narrows the Employee Name list (changing it
  * clears the employee and picks the first of the new list, as Scorecard's); the checklists come from the SERVER
  * for the chosen employee's placement department (GET form?employeeId=, BR-CCH-005, BR-CCH-006), and that
@@ -27,6 +38,7 @@ const FIELDS = Object.keys(coachingEntrySchema.fields);
 export function useCoachingEntryForm() {
   const navigate = useNavigate();
   const create = coachingQueries.useCreate();
+  const queryClient = useQueryClient();
   const form = useForm<CoachingEntryValues>({
     resolver: yupResolver(coachingEntrySchema),
     defaultValues: coachingEntryDefaults,
@@ -77,6 +89,9 @@ export function useCoachingEntryForm() {
       toast.success("Coaching form submitted successfully!");
       void navigate(coachingPath(created.id));
     } catch (error) {
+      // "Reload the form": the checklist reloads in place; typed text, files and the signature stay (ticks on items
+      // still offered are kept by the effect above).
+      if (isStaleChecklist(error)) void queryClient.invalidateQueries({ queryKey: [...coachingQueries.keys.all, "form"] });
       const fields = [...FIELDS, ...checklistFieldNames(values.items)];
       if (applyServerErrors(form, fields, remapTickErrors(error, formIndexes))) return;
       toast.error(apiErrorMessage(error, "Failed to submit coaching form. Please try again."));
