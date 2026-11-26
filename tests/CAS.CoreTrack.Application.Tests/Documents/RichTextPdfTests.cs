@@ -380,6 +380,60 @@ public sealed class RichTextPdfTests
 		Assert.Equal("One & two\nthree\nfour\nfive", text);
 	}
 
+	// ---- SEC H1 (Plan 04, R21): a refused value prints bounded, never as stored ----
+
+	/// <summary>The auditor's value as stored: the sanitiser writes each no-break space as &amp;nbsp;.</summary>
+	private static string NbspPayload(int count) => "<p>a" + string.Concat(Enumerable.Repeat("&nbsp;", count)) + "</p>";
+
+	[Fact]
+	public void SEC_H1_refused_html_prints_its_words_with_whitespace_collapsed()
+	{
+		var stored = NbspPayload(1_666_000);
+		Assert.False(RichTextPdf.RendersAsHtml(stored)); // the escaped-size bound refuses it
+
+		Assert.Equal("a", RichTextPdf.Fallback(stored));
+		Assert.Equal("One two\nthree", RichTextPdf.Fallback("<p style=\"x\">One \u00A0\u2003 two</p><p>\u00A0</p><p>three</p>"));
+	}
+
+	[Fact]
+	public void SEC_H1_fallback_is_cut_at_the_visible_text_limit()
+	{
+		var text = RichTextPdf.Fallback("<p style=\"x\">" + new string('a', 9_000_000) + "</p>");
+
+		Assert.Equal(RichTextPdf.FallbackMaxLength + RichTextPdf.FallbackCut.Length, text.Length);
+		Assert.EndsWith(RichTextPdf.FallbackCut, text);
+		Assert.Equal("short", RichTextPdf.Fallback("<p style=\"x\">short</p>")); // no marker when nothing is cut
+	}
+
+	[Fact]
+	public void SEC_H1_refused_plain_text_is_bounded_but_tags_are_not_stripped()
+	{
+		var stored = "Score < 80 & late" + new string('\u00A0', 2_000_000) + "end";
+		Assert.False(RichTextPdf.PrintsAsStored(stored)); // the escaped-size bound refuses it
+
+		Assert.Equal("Score < 80 & late end", RichTextPdf.Fallback(stored));
+		Assert.True(RichTextPdf.PrintsAsStored("Score < 80 & late\nsecond line")); // legacy text inside the caps is unchanged
+	}
+
+	[Fact]
+	public void SEC_H1_html_path_keeps_at_most_sixteen_characters_of_a_whitespace_run()
+	{
+		Assert.Equal("a b", RichTextPdf.Collapse("a \t\r\n b"));
+		Assert.Equal("a\u00A0 \u00A0b", RichTextPdf.Collapse("a\u00A0 \u00A0b")); // the editor's alternating spaces stay
+		Assert.Equal("a" + new string('\u00A0', RichTextPdf.MaxWhitespaceRun) + "b", RichTextPdf.Collapse("a" + new string('\u00A0', 999_000) + "b"));
+		Assert.Equal("a" + new string('\u2003', RichTextPdf.MaxWhitespaceRun) + "b", RichTextPdf.Collapse("a" + new string('\u2003', 50) + "b"));
+	}
+
+	[Fact]
+	public async Task SEC_H1_a_refused_scorecard_comment_renders_quickly()
+	{
+		var started = System.Diagnostics.Stopwatch.StartNew();
+
+		AssertPdf(await Render(NbspPayload(1_666_000)));
+
+		Assert.True(started.Elapsed < TimeSpan.FromSeconds(10), $"took {started.Elapsed}");
+	}
+
 	// ---- the sample for the controller's visual check (never committed) ----
 
 	[Fact]

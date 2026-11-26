@@ -73,6 +73,16 @@ public sealed class CoachingValidatorTests
 	public void Upload_display_name_is_cleaned(string? original, string expected) =>
 		Assert.Equal(expected, FileUpload.DisplayName(original, "document"));
 
+	[Theory]
+	[InlineData("invoice\u202Efdp.exe", "invoicefdp.exe")]   // right-to-left override
+	[InlineData("\u200Ereport\u200F.pdf", "report.pdf")]       // LRM / RLM
+	[InlineData("a\u202A\u202B\u202C\u202Db.pdf", "ab.pdf")]  // embeddings and pop
+	[InlineData("a\u2066\u2067\u2068\u2069b.pdf", "ab.pdf")]  // isolates
+	[InlineData("zero\u200Bwidth\uFEFF.pdf", "zerowidth.pdf")]
+	[InlineData("\u202E\u2066", "document")]                   // nothing left
+	public void SEC_L2_upload_display_name_drops_bidi_and_format_characters(string original, string expected) =>
+		Assert.Equal(expected, FileUpload.DisplayName(original, "document"));
+
 	[Fact]
 	public void Upload_display_name_keeps_the_extension_when_cut_to_255()
 	{

@@ -19,8 +19,14 @@ namespace CAS.CoreTrack.Infrastructure.Documents.Pdf;
 /// <remarks>
 /// <para>
 /// R12: HTML is parsed only when it also passes <see cref="RichText.PreCheck"/> (the editor's grammar and the size,
-/// depth and tag caps). Every comment saved since Task 4 passed it; migrated and legacy rows never did, and any of
-/// them that fails it prints as the stored string, tags and all, so no unchecked markup reaches the parser.
+/// depth and tag caps). Every comment saved since Task 4 passed it; migrated and legacy rows never did. A value that
+/// fails it never reaches the parser and is never printed as stored (Plan 04 SEC H1, R21): it prints as
+/// <see cref="Fallback"/>, its words without tags, each whitespace run as one space, at most
+/// <see cref="FallbackMaxLength"/> characters. A value the service accepted can be far longer than its visible text
+/// (a run of no-break spaces counts as one character but is stored as <c>&amp;nbsp;</c> each), and QuestPDF lays out
+/// a long unbreakable run in quadratic time: <c>&lt;p&gt;a</c> + 1.6 M no-break spaces printed as stored took over 9
+/// minutes. For the same reason the HTML path keeps at most <see cref="MaxWhitespaceRun"/> characters of a whitespace
+/// run (<see cref="Collapse"/>). Legacy plain text that passes the check still prints as stored.
 /// </para>
 /// <para>
 /// The work is in two phases. <see cref="Convert(string, Size, Func{byte[], IDisposable})"/> parses the HTML,
@@ -62,6 +68,22 @@ internal static class RichTextPdf
 	private static readonly RichTextMessages Refused = new("x", "x", "x", "x", "x", "x", "x", "x");
 
 	/// <summary>
+	/// SEC H1 (Plan 04): the most characters <see cref="Fallback"/> prints, the visible-text limit of every rich field
+	/// (<see cref="RichTextLimits.MaxTextLength"/>, BR-SCR-007); a longer text ends with <see cref="FallbackCut"/>.
+	/// </summary>
+	internal const int FallbackMaxLength = 4000;
+
+	/// <summary>Ends a fallback text cut at <see cref="FallbackMaxLength"/> (ASCII, so every font has it).</summary>
+	internal const string FallbackCut = " [...]";
+
+	/// <summary>
+	/// SEC H1 (Plan 04): the most characters of one whitespace run the HTML path keeps. The sanitiser counts a
+	/// whitespace run as one visible character, so a field within its 4,000-character limit can hold about a million
+	/// no-break spaces that still pass the check above; a browser shows them all, the PDF this many.
+	/// </summary>
+	internal const int MaxWhitespaceRun = 16;
+
+	/// <summary>
 	/// Every image is decoded and held until the PDF is written. Saved comments carry at most 6 images of at most
 	/// 2000 x 4000; an unchecked row could carry hundreds, so images past this many declared pixels print as
 	/// <see cref="ImageFailed"/> instead of being decoded.
@@ -86,7 +108,8 @@ internal static class RichTextPdf
 
 		if (!RendersAsHtml(stored))
 		{
-			container.Text(stored);
+			// Legacy plain text inside the caps prints as stored; whatever the check refuses prints bounded (SEC H1).
+			container.Text(PrintsAsStored(stored) ? stored : Fallback(stored));
 			return;
 		}
 
@@ -97,8 +120,8 @@ internal static class RichTextPdf
 		}
 		catch (Exception)
 		{
-			// Spec §5: a conversion failure still produces a PDF, with the comment's words.
-			container.Text(TextOf(stored));
+			// Spec §5: a conversion failure still produces a PDF, with the comment's words (bounded, SEC H1).
+			container.Text(Fallback(stored));
 			return;
 		}
 
@@ -108,6 +131,52 @@ internal static class RichTextPdf
 	/// <summary>R12: HTML by the legacy rule AND inside the editor's grammar and caps; only then is it parsed.</summary>
 	internal static bool RendersAsHtml(string? stored) =>
 		!string.IsNullOrWhiteSpace(stored) && RichText.IsHtml(stored) && RichText.PreCheck(stored, Limits, Refused) is null;
+
+	/// <summary>Legacy plain text (not HTML by the legacy rule) inside the same caps: printed exactly as stored.</summary>
+	internal static bool PrintsAsStored(string? stored) =>
+		!string.IsNullOrWhiteSpace(stored) && !RichText.IsHtml(stored) && RichText.PreCheck(stored, Limits, Refused) is null;
+
+	/// <summary>
+	/// SEC H1 (Plan 04, R21): what a value the check refuses prints as, never the stored string. HTML by the legacy rule
+	/// gives its words (<see cref="TextOf"/>), plain text itself; then every whitespace run (no-break and other Unicode
+	/// spaces included) is one space, blank lines are dropped, and the text is cut after
+	/// <see cref="FallbackMaxLength"/> characters, ending with <see cref="FallbackCut"/>. Linear in the stored length.
+	/// </summary>
+	internal static string Fallback(string stored)
+	{
+		var text = RichText.IsHtml(stored) ? TextOf(stored) : stored;
+		var sb = new StringBuilder(Math.Min(text.Length, FallbackMaxLength + 1));
+		var space = false;
+		foreach (var c in text)
+		{
+			if (sb.Length > FallbackMaxLength) break;
+
+			if (c is '\n' or '\r')
+			{
+				// A line break ends the line: no trailing space and no blank line.
+				if (sb.Length > 0 && sb[^1] == ' ') sb.Length--;
+				if (sb.Length > 0 && sb[^1] != '\n') sb.Append('\n');
+				space = false;
+			}
+			else if (char.IsWhiteSpace(c))
+			{
+				space = true;
+			}
+			else
+			{
+				if (space && sb.Length > 0 && sb[^1] != '\n') sb.Append(' ');
+				sb.Append(c);
+				space = false;
+			}
+		}
+
+		if (sb.Length > 0 && sb[^1] == '\n') sb.Length--;
+		if (sb.Length <= FallbackMaxLength) return sb.ToString();
+
+		// Never split a surrogate pair at the cut.
+		var cut = char.IsHighSurrogate(sb[FallbackMaxLength - 1]) ? FallbackMaxLength - 1 : FallbackMaxLength;
+		return sb.ToString(0, cut).TrimEnd() + FallbackCut;
+	}
 
 	/// <summary>
 	/// The box an image of <paramref name="pixelWidth"/> x <paramref name="pixelHeight"/> pixels is drawn in: its
@@ -429,22 +498,40 @@ internal static class RichTextPdf
 		return prefix + (Limits.MaxImageBytes + 2) / 3 * 4;
 	}
 
-	/// <summary>HTML whitespace (space, tab, CR, LF, FF) runs become one space; a no-break space stays.</summary>
-	private static string Collapse(string text)
+	/// <summary>
+	/// HTML whitespace (space, tab, CR, LF, FF) runs become one space; a no-break space (or another Unicode space)
+	/// stays. SEC H1 (Plan 04): at most <see cref="MaxWhitespaceRun"/> whitespace characters in a row are kept.
+	/// </summary>
+	internal static string Collapse(string text)
 	{
 		var sb = new StringBuilder(text.Length);
-		var space = false;
+		var space = false; // the previous character was HTML whitespace
+		var run = 0;       // whitespace characters appended in a row
 		foreach (var c in text)
 		{
 			if (c is ' ' or '\t' or '\r' or '\n' or '\f')
 			{
-				if (!space) sb.Append(' ');
+				if (!space && run < MaxWhitespaceRun)
+				{
+					sb.Append(' ');
+					run++;
+				}
 				space = true;
+			}
+			else if (char.IsWhiteSpace(c))
+			{
+				if (run < MaxWhitespaceRun)
+				{
+					sb.Append(c);
+					run++;
+				}
+				space = false;
 			}
 			else
 			{
 				sb.Append(c);
 				space = false;
+				run = 0;
 			}
 		}
 

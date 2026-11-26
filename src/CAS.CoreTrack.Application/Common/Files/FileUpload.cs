@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace CAS.CoreTrack.Application.Common.Files;
 
 /// <summary>
@@ -13,7 +15,7 @@ public sealed record FileUpload(string FileName, Func<Stream> Open)
 	public const int MaxDisplayNameLength = 255;
 
 	/// <summary>
-	/// The name as shown and offered back on download: the last path segment only, control and path characters
+	/// The name as shown and offered back on download: the last path segment only, control, format and path characters
 	/// removed, at most <see cref="MaxDisplayNameLength"/> characters with the extension kept;
 	/// <paramref name="fallback"/> when nothing is left.
 	/// </summary>
@@ -23,7 +25,11 @@ public sealed record FileUpload(string FileName, Func<Stream> Open)
 		var slash = name.LastIndexOfAny(['/', '\\']);
 		if (slash >= 0) name = name[(slash + 1)..];
 
-		name = new string(name.Where(c => !char.IsControl(c) && c is not ('"' or '<' or '>' or '|' or ':' or '*' or '?'))
+		// Plan 04 SEC L2: format characters too (U+200E/F marks, U+202A-U+202E embeddings and overrides, U+2066-U+2069
+		// isolates, zero-width characters), so a name cannot display its extension reversed (U+202E before "fdp.exe").
+		name = new string(name.Where(c => !char.IsControl(c)
+				&& char.GetUnicodeCategory(c) != UnicodeCategory.Format
+				&& c is not ('"' or '<' or '>' or '|' or ':' or '*' or '?'))
 			.ToArray()).Trim();
 		if (name.Length == 0 || name.Trim('.').Length == 0) return fallback;
 
