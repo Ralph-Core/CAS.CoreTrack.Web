@@ -189,8 +189,8 @@ should have been automatic:
    (`LocalFileStore`) resolves its root from configuration the first time a service that uploads or
    downloads is built. `appsettings.json` ships it empty on purpose, so an unconfigured machine fails
    closed with `InvalidOperationException: Files:Root is not configured` rather than writing HR
-   documents somewhere servable. Set an absolute folder outside the web root (for example
-   `C:\CoreTrackFiles`) in `appsettings.Development.json` / `appsettings.Production.json`, restart
+   documents somewhere servable. Set the agreed folder `C:\systemroot\cas\system_documents\coretrack`
+   (see `docs/modules/access.md`) in `appsettings.Development.json` / `appsettings.Production.json`, restart
    the API, and list it as step 0 of the module's test guide next to its SQL scripts. Each
    `FilePurpose` writes to its own subfolder (`FilePurposes.cs`). Coaching (Plan 04) was the first
    module to need it.

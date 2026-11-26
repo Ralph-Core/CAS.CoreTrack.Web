@@ -151,7 +151,12 @@ The record rules apply to every module's endpoints. The foundation itself expose
 - **`StaffingLogsView` reads `[system_hris]`, not `[core.hris]`.**
 - **`Files:Root` must be set** (absolute path, outside the web root) in the environment's appsettings
   before anything resolves `IFileStore`; the app throws a message naming the key otherwise. It is
-  unset in the shipped appsettings (only `.example` files show a placeholder).
+  unset in the shipped appsettings (only `.example` files show a placeholder). Agreed value, on the
+  server and on development machines alike: `C:\systemroot\cas\system_documents\coretrack`, next to
+  the old Ops Portal's `C:\systemroot\cas\system_documents\ops_portal` (its `BaseFileLocation`) and
+  outside the deployed site. Each `FilePurpose` gets its own subfolder (e.g. `coaching-attachments`).
+  Never point it inside the repo: the old portal's development rule (content root) committed real
+  uploads into its source tree.
 - **A user with no `app.UserAccess` row is an Agent only if they are an employee login.** Any other
   login gets no codes and no permissions. HR-only users have no own-record access (decision pending).
 - **Edit and delete of a record about yourself are refused for everyone** (409), Admin included. See

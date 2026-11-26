@@ -263,7 +263,8 @@ Upload limits: create and edit accept up to 70,000,000 bytes (`UploadRequestLimi
   (`references/database/Manual/`) and `App_Menus_And_Grants.sql` (`references/database/Sql/`) twice; the
   second run reports 0/0/0/0. Without `cch.Sessions.Status` and `cch.Attachments` the module fails.
 - Also step 0, on every machine and environment: set `Files:Root` to an absolute folder outside the
-  web root (for example `C:\CoreTrackFiles`) in that environment's `appsettings.<Environment>.json`, then
+  web root (the agreed value is `C:\systemroot\cas\system_documents\coretrack` on the server and on
+  development machines; see `docs/modules/access.md`) in that environment's `appsettings.<Environment>.json`, then
   restart the API. Coaching is the first module that stores files. With `Files:Root` empty, the first
   request that needs the file store fails with `InvalidOperationException: Files:Root is not
   configured` (`LocalFileRoot`, fail-closed by design; see `docs/modules/access.md`). Uploads land
@@ -303,7 +304,12 @@ Upload limits: create and edit accept up to 70,000,000 bytes (`UploadRequestLimi
 The lettered items are in `docs/BUSINESS-RULES.md` under "Open questions for Ralph".
 
 - (z) Migrated attachment files: the old files are not in the CoreTrack file store, so migrated
-  logs have no attachment download until Ralph copies them.
+  logs have no attachment download until Ralph copies them. Source on the production server:
+  `C:\systemroot\cas\system_documents\ops_portal\coaching\attachment_files\<CoachingId>\<original name>`
+  (old portal `BaseFileLocation` + `ops_portal\coaching\...`, CoachingService.cs:32/157; one file
+  per log). A copy script would store each file under `<Files:Root>\coaching-attachments\` with a
+  GUID name (as `IFileStore` does: PDF signature check, SHA-256, size) and insert the matching
+  `cch.Attachments` row (original name in `FileName`, `CreatedBy`/`CreatedAt` from the session).
 - (aa) `Migration/05_Coaching_Migration.sql` having run on the dev database is unconfirmed.
 - (ab) The 5-PDF cap, 409 instead of the old 403, and no approval email on a creator's delete of a
   signed log (the old portal answered 200 "forwarded for approval" and emailed the OM and BPM
