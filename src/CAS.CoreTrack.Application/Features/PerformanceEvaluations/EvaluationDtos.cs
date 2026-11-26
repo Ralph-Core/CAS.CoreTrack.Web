@@ -160,6 +160,13 @@ public sealed record EvaluationTemplateDto
 	/// <summary>True when the department has no active mapped template and the default applies (BR-PEV-009).</summary>
 	public bool IsDefault { get; init; }
 
+	/// <summary>
+	/// The department the template was chosen for. With <c>employeeId</c> it is the employee's placement department,
+	/// the one create stores and scores against (FR I4); otherwise the requested <c>departmentId</c>. Null when
+	/// neither is known (the default template).
+	/// </summary>
+	public int? DepartmentId { get; init; }
+
 	public IReadOnlyList<EvaluationTemplateSectionDto> Sections { get; init; } = [];
 	public IReadOnlyList<EvaluationRatingBandDto> RatingBands { get; init; } = [];
 }
@@ -231,6 +238,11 @@ public sealed record EvaluationScoreRequest
 /// </summary>
 public sealed record CreateEvaluationRequest
 {
+	/// <summary>
+	/// The form's department picker: required (BR-SCR-001, as Scorecard) but display-only. The stored department,
+	/// the template (BR-PEV-009) and the SFR3 cards come from the employee's placement (FR I4), the same lookup
+	/// <c>GET template?employeeId=</c> answers with.
+	/// </summary>
 	public int DepartmentId { get; init; }
 	public int EmployeeId { get; init; }
 	public DateOnly? EvaluationDate { get; init; }

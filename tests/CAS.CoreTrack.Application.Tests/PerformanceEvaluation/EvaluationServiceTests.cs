@@ -278,6 +278,47 @@ public sealed class EvaluationServiceTests : IDisposable
 		Assert.Equal(DefaultTemplate, (await As(TlB, s => s.GetTemplateAsync(OtherDepartment))).Data!.TemplateId);
 	}
 
+	[Fact]
+	public async Task BR_PEV_009_template_follows_the_employees_placement_department()
+	{
+		// HRIS repeats Agent10 under department 7 (mapped to template 2) besides 19 (unmapped: the default). The
+		// placement rule (active first, then the lowest DepartmentId; FR I4) puts them in 7, so create scores
+		// against template 2, whichever department the picker listed them under.
+		_db.Exec($"INSERT INTO pev.DepartmentTemplateMap (MapId, DepartmentId, TemplateId) VALUES (1, {OtherDepartment}, {OtherTemplate})");
+		_db.Exec($"INSERT INTO app.OperationEmployeeView VALUES (1, {Agent10}, 'First10', 'Last10', 'Position10', NULL, " +
+			$"{OtherDepartment}, {AlphaTeam}, 2, 'Department{OtherDepartment}', 'TeamA', 'e10@corp.test', 2)");
+
+		// The employee wins over the picker's department; the resolved department and template come back.
+		foreach (int? pickerDepartment in new int?[] { Sfr3Department, null })
+		{
+			var template = (await As(TlA, s => s.GetTemplateAsync(pickerDepartment, Agent10))).Data!;
+			Assert.Equal((OtherTemplate, false, (int?)OtherDepartment), (template.TemplateId, template.IsDefault, template.DepartmentId));
+			Assert.Equal(OtherCriteria, template.Sections.SelectMany(s => s.Criteria).Select(c => c.CriterionId));
+		}
+
+		// The department alone keeps the brief's shape.
+		Assert.Equal((DefaultTemplate, (int?)Sfr3Department),
+			((await As(TlA, s => s.GetTemplateAsync(Sfr3Department))).Data!.TemplateId,
+			 (await As(TlA, s => s.GetTemplateAsync(Sfr3Department))).Data!.DepartmentId));
+
+		// A create scored on the template GET returned succeeds, and stores that department and template.
+		var created = (await As(TlA, s => s.CreateAsync(NewEvaluation(Agent10) with
+		{
+			Responses = OtherCriteria.Select(id => new EvaluationScoreRequest { CriterionId = id, Score = 4 }).ToList()
+		}))).Data!;
+		Assert.Equal((OtherTemplate, (int?)OtherDepartment, 4.000m, "Exceeds"),
+			(created.TemplateId, created.DepartmentId, created.OverallScore, created.RatingLabel));
+	}
+
+	[Fact]
+	public async Task BR_PEV_009_template_by_employee_uses_the_create_scope()
+	{
+		// The employee's placement is personal data: the same scope as create (BR-ACC-004 / BR-ACC-005).
+		Assert.Equal(NotFoundException.For("Employee", Agent20).Message, (await Assert.ThrowsAsync<NotFoundException>(() =>
+			As(TlA, s => s.GetTemplateAsync(null, Agent20)))).Message);
+		await Assert.ThrowsAsync<ConflictException>(() => As(TlA, s => s.GetTemplateAsync(null, TlA)));
+	}
+
 	// ---- BR-PEV-011: HR view-only ---------------------------------------------------------------
 
 	[Fact]
@@ -820,12 +861,14 @@ public sealed class EvaluationServiceTests : IDisposable
 		var mine = (await As(TlA, s => s.GetTableAsync(new EvaluationTableRequest { Length = 50 }))).Data!;
 		Assert.Equal([a], mine.Data.Select(r => r.Id));
 		Assert.Equal((4.050m, "Exceeds"), (mine.Data[0].OverallScore, mine.Data[0].RatingLabel));
+		Assert.Equal((1, 1), (mine.RecordsTotal, mine.RecordsFiltered)); // scope applies before paging and counting
 
 		var all = (await As(Admin, s => s.GetTableAsync(new EvaluationTableRequest { Length = 50, SortColumn = "EmployeeName", SortDirection = "desc" }))).Data!;
 		Assert.Equal([c, a], all.Data.Select(r => r.Id));
 
 		var search = (await As(Admin, s => s.GetTableAsync(new EvaluationTableRequest { Length = 50, Search = "First20" }))).Data!;
 		Assert.Equal([c], search.Data.Select(r => r.Id));
+		Assert.Equal((2, 1), (search.RecordsTotal, search.RecordsFiltered));
 
 		var department = (await As(Admin, s => s.GetTableAsync(new EvaluationTableRequest { Length = 50, DepartmentId = Sfr3Department }))).Data!;
 		Assert.Equal([a], department.Data.Select(r => r.Id));

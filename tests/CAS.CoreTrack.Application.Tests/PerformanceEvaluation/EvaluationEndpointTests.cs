@@ -76,6 +76,7 @@ public sealed class EvaluationEndpointTests
 	[InlineData(nameof(PerformanceEvaluationsController.GetDashboardSummary))]
 	[InlineData(nameof(PerformanceEvaluationsController.DownloadPdf))]
 	[InlineData(nameof(PerformanceEvaluationsController.GetSummaryReport))]
+	[InlineData(nameof(PerformanceEvaluationsController.GetTemplate))] // with employeeId: the placement department
 	public void SEC_L1_record_reads_and_the_pdf_are_no_store(string action) =>
 		Assert.NotNull(Action(action).GetCustomAttribute<NoStoreAttribute>());
 

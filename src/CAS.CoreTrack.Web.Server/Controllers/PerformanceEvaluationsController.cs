@@ -47,12 +47,17 @@ public class PerformanceEvaluationsController(
 	public async Task<ActionResult<ApiResponse<EvaluationDetailDto>>> GetById(int id, CancellationToken ct) =>
 		Ok(await service.GetByIdAsync(id, ct));
 
-	/// <summary>BR-PEV-009: the department's evaluation form (sections, criteria, bands), or the default one.</summary>
+	/// <summary>
+	/// BR-PEV-009: the evaluation form (sections, criteria, bands) a create would score against. With
+	/// <c>employeeId</c> it is the employee's placement department's (the one create stores; it wins over
+	/// <c>departmentId</c>, and needs the create scope); otherwise the given department's, or the default one.
+	/// </summary>
 	[HttpGet("template")]
+	[NoStore] // with employeeId it carries the employee's placement department
 	[HasPermission("performanceevaluation.view")]
 	public async Task<ActionResult<ApiResponse<EvaluationTemplateDto>>> GetTemplate(
-		[FromQuery] int? departmentId, CancellationToken ct) =>
-		Ok(await service.GetTemplateAsync(departmentId, ct));
+		[FromQuery] int? departmentId, [FromQuery] int? employeeId, CancellationToken ct) =>
+		Ok(await service.GetTemplateAsync(departmentId, employeeId, ct));
 
 	/// <summary>The entry form's live Summary Report (nothing is saved).</summary>
 	[HttpGet("summary-report")]

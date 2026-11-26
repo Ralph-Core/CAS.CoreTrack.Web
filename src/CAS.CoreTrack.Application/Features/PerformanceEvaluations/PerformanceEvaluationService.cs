@@ -116,11 +116,21 @@ public sealed class PerformanceEvaluationService(
 		return ApiResponses.Ok(await _reader.DetailAsync(header, ct));
 	}
 
-	public async Task<ApiResponse<EvaluationTemplateDto>> GetTemplateAsync(int? departmentId, CancellationToken ct = default)
+	public async Task<ApiResponse<EvaluationTemplateDto>> GetTemplateAsync(int? departmentId, int? employeeId = null, CancellationToken ct = default)
 	{
+		if (employeeId is { } employee)
+		{
+			// The placement is personal data: the create scope first, before any lookup (BR-ACC-004 / BR-ACC-005).
+			await scope.EnsureCanCreateAboutAsync(Policy, employee, ct);
+
+			// FR I4: the SAME placement lookup CreateAsync uses, so this is the form create scores against; it wins
+			// over the picker's department (an employee HRIS lists under several departments has one placement).
+			departmentId = (await _reader.PlacementAsync(employee, ct))?.DepartmentId;
+		}
+
 		// BR-PEV-009: the mapped active template, else the default.
 		var form = await _templates.ForDepartmentAsync(departmentId, ct);
-		return ApiResponses.Ok(EvaluationTemplateReader.ToDto(form, await _templates.BandsAsync(form.TemplateId, ct)));
+		return ApiResponses.Ok(EvaluationTemplateReader.ToDto(form, await _templates.BandsAsync(form.TemplateId, ct), departmentId));
 	}
 
 	public async Task<ApiResponse<ScorecardSummaryReportDto>> GetSummaryReportAsync(

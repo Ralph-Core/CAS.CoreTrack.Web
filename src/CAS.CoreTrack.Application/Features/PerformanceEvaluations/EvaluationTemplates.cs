@@ -121,12 +121,13 @@ internal sealed class EvaluationTemplateReader(IUnitOfWork unitOfWork, IQueryExe
 			}).ToList();
 	}
 
-	public static EvaluationTemplateDto ToDto(EvaluationForm form, IReadOnlyList<EvaluationRatingBandDto> bands) => new()
+	public static EvaluationTemplateDto ToDto(EvaluationForm form, IReadOnlyList<EvaluationRatingBandDto> bands, int? departmentId) => new()
 	{
 		TemplateId = form.TemplateId,
 		TemplateName = form.TemplateName,
 		Description = form.Description,
 		IsDefault = form.IsDefault,
+		DepartmentId = departmentId,
 		Sections = form.Sections.Select(s => new EvaluationTemplateSectionDto
 		{
 			SectionId = s.SectionId,

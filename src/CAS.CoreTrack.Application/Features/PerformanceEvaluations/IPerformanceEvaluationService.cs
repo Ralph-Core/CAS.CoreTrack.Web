@@ -22,8 +22,12 @@ public interface IPerformanceEvaluationService
 	/// <summary>The saved evaluation and its stored Summary Report (BR-PEV-008, BR-PEV-010).</summary>
 	Task<ApiResponse<EvaluationDetailDto>> GetByIdAsync(int id, CancellationToken ct = default);
 
-	/// <summary>BR-PEV-009: the department's evaluation form, or the default one.</summary>
-	Task<ApiResponse<EvaluationTemplateDto>> GetTemplateAsync(int? departmentId, CancellationToken ct = default);
+	/// <summary>
+	/// BR-PEV-009: the form create would score against. <paramref name="employeeId"/> (create scope; wins over
+	/// <paramref name="departmentId"/>) resolves the employee's placement department as create does; otherwise the
+	/// given department's form, or the default one.
+	/// </summary>
+	Task<ApiResponse<EvaluationTemplateDto>> GetTemplateAsync(int? departmentId, int? employeeId = null, CancellationToken ct = default);
 
 	/// <summary>The live Summary Report for the entry form (not saved). Same scope as create.</summary>
 	Task<ApiResponse<ScorecardSummaryReportDto>> GetSummaryReportAsync(EvaluationSummaryReportRequest request, CancellationToken ct = default);
