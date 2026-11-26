@@ -116,7 +116,7 @@ The endpoints mirror Scorecard (Plan 02 Task 4), plus:
 | `POST /{id}/acknowledge` | Signature only → Completed (BR-PEV-005). Snapshot frozen (BR-PEV-010). PDF emailed to the evaluator and the employee (BR-PEV-007). |
 
 - [ ] HR view-only:
-  - `ICurrentUser.Email` in `app.HrAccessEmails` → the HR policy;
+  - `ICurrentUser.Email` in `app.HrAccessEmails` → the HR policy; (as built: the match is on the directory's canonical email for the login, not the token claim, which is always null)
   - lists show SFR3-mapped departments only;
   - every write throws 409 "View-only access" (BR-PEV-011);
   - a downloadable record is available via `GET /{id}/pdf`.

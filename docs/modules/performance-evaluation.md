@@ -68,8 +68,7 @@ mappings follow `references/database/Current/pev_tables.sql`, ADR 0008):
 - `pev.DepartmentTemplateMap`: department to template (BR-PEV-009).
 - `pev.AttendanceRecords`, `pev.ScoreRecords`: the Summary Report snapshot, sharing `scr.ScoreSources`
   and `scr.DepartmentScoreSourceMap` with the Scorecard (BR-PEV-010).
-- `app.HrAccessEmails` (Scope SFR3_PEV): the authorised HR emails (BR-PEV-011). Not yet in
-  `references/database/Sql/` or `Current/`: see Preconditions.
+- `app.HrAccessEmails` (Scope SFR3_PEV): the authorised HR emails (BR-PEV-011). Created by `Manual/app_align_3_HrAccessEmails.sql` (design in `Sql/App_Schema.sql` section 7); in `Current/` once Ralph refreshes it: see Preconditions.
 
 The Summary Report builder is shared with the Scorecard (`docs/modules/scorecard.md`).
 
@@ -142,7 +141,7 @@ Test names use the rule ID, e.g. `BR_PEV_003_OverallOnBoundary_GetsHigherBand`.
   create, edit, delete, sign or email is attempted, then each answers 403 (missing permission).
 - BR-PEV-011: Given a caller who holds the write permission through another access type (e.g. Team
   Lead) but reaches the evaluation only through HR reach, when a write is attempted, then it answers
-  409 "View-only access" (BR-ACC-001: each access type judged on its own).
+  409 "Your access is view-only." (BR-ACC-001: each access type judged on its own).
 - BR-PEV-011: Given an HR caller, then no other module and no Administration page is reachable
   (beyond their own My Records, open question (d)).
 - BR-PEV-011: Given two HR emails in active rows, then both callers hold HR_PERSONNEL.
@@ -158,22 +157,60 @@ BR-ACC-001; the table shows the action permissions only.
 | Admin, OM, BPM, DL, STL, TL | `performanceevaluation.create` | Submit an evaluation for someone else (BR-ACC-004) |
 | Admin, OM, BPM, DL, STL, TL | `performanceevaluation.edit` | Edit until the employee signs (Admin/OM/BPM any, DL/STL/TL their own, BR-SIG-002) |
 | Admin, OM, BPM, DL, STL, TL | `performanceevaluation.delete` | Delete (Admin/OM/BPM any, even signed; DL/STL/TL their own, unsigned only, BR-SIG-002) |
-| Admin, OM, BPM, DL, STL, TL | `performanceevaluation.email` | Send the evaluation to the employee to sign (open question (e)) |
+| Admin, OM, BPM, DL, STL, TL | `performanceevaluation.email` | Send the evaluation to the employee to sign; re-send the signed copy (open question (e)) |
 | Every access type except HR Personnel | `performanceevaluation.acknowledge` | Open and sign evaluations about themselves (BR-ACC-002) |
 | Agent | `performanceevaluation.view` | Own evaluations only |
 | HR Personnel | `performanceevaluation.view` | SFR3 evaluations only, read-only (BR-PEV-011) |
 
 HR Personnel holds `performanceevaluation.view` and nothing else for this module (decision #2), so
-every write is refused: 403 for an HR-only caller (missing permission, design §3.5), 409 "View-only access" for a caller who holds the write permission through another access type but reaches the record only through HR reach; an HR user
+every write is refused: 403 for an HR-only caller (missing permission, design §3.5), 409 "Your access is view-only." for a caller who holds the write permission through another access type but reaches the record only through HR reach; an HR user
 cannot sign an evaluation about themselves unless they also hold another access type. The My Records
 row is granted to all 8 access types including HR (BR-ACC-002); that deviates from the prototype's HR
 sidebar (open question (d)).
 
 ## Endpoints
 
-Not built yet. The controller and route list are added with Plan 03's API task. The same status
-rules as the Scorecard apply: outside the caller's scope answers 404, a refused action on a visible
-record 409, a missing permission 403; record and PDF responses are no-store.
+`api/performance-evaluations`, `PerformanceEvaluationsController` (one-line actions; scope is applied
+in the services, ADR 0006). Outside the caller's scope answers 404, a refused action on a visible
+record 409, a missing permission 403. Record, list and PDF responses are `[NoStore]`.
+
+| Method | Route | Permission | Notes |
+|--------|-------|------------|-------|
+| POST | `/table` | `.view` | DataTable body plus `departmentId?`, `businessUnitId?` (the employee's CURRENT HRIS values). `[ReadDuringPreview]` |
+| GET | `/dashboard-summary` | `.view` | `{ records, completed, pending, sfr3Employees }` over the rows the table lists |
+| GET | `/mine` | `.view` | Evaluations about the caller, every status, newest first |
+| GET | `/{id}` | `.view` | `EvaluationDetailDto`, including `version` (BR-SIG-001) |
+| GET | `/template?employeeId=&departmentId=` | `.view` (+ `.create` with `employeeId`) | The form a create scores against (BR-PEV-009). With `employeeId` it is the employee's placement department's template, needs `.create` (403 otherwise) and the create scope; `departmentId` alone (or neither) gives that department's or the default template |
+| GET | `/summary-report` | `.create` | Live Summary Report for the entry form; nothing is saved |
+| POST | `/` | `.create` | Submit; Pending. Request limit 16 MB (rich action-plan fields carry screenshots; IIS `maxAllowedContentLength` must stay above it) |
+| PUT | `/{id}` | `.edit` | Edit and re-score from the SAVED weights; 409 once the employee has signed. Same size limit |
+| DELETE | `/{id}` | `.delete` | Soft delete (BR-SIG-002) |
+| POST | `/{id}/acknowledge` | `.acknowledge` | `{ signature, version }`; Completed; then best-effort completed handlers and the signed email |
+| GET | `/{id}/pdf` | `.view` | Attachment "{Last} {First} - Performance Evaluation.pdf", `nosniff`; HR may download an evaluation it can see |
+| POST | `/{id}/email` | `.email` | Pending: to-sign email to the employee, Cc the sender. Signed: re-sends the signed email |
+| GET | `/dropdowns/departments`, `/dropdowns/business-units?departmentId=`, `/dropdowns/employees?departmentId=&businessUnitId=` | `.view` | Departments and business units are scoped under the Performance Evaluation policy (HR sees the SFR3 ones); employees under `EmployeeRecord` (no HR reach, never includes the caller) |
+
+(`.view` etc. abbreviate `performanceevaluation.view` etc.)
+
+Emails (BR-PEV-007): the signed email goes To the evaluator, Cc the employee, PDF attached, subject
+"Performance Evaluation Acknowledgement | {employee name}"; the to-sign email goes To the employee, Cc
+the requesting user, with the same subject. The old portal's "Scorecard Acknowledgement" wording was a
+copy-paste and is not carried over. The HR copy is BR-NTF-001 (Plan 11): `IEvaluationCompletedHandler`
+is the hook, and none is registered yet.
+
+### Deviations from the Scorecard and from the old portal
+
+- `POST /{id}/email` checks the caller as the supervisor signer (`EnsureCanSignAsync` with
+  `SignerRole.Supervisor`); Scorecard checks view. So a caller whose only reach is HR gets 409
+  view-only (BR-PEV-011), and the evaluation's own subject gets 409 even if they hold `.email` through
+  another type. Status does not matter: a Completed evaluation can be re-sent.
+- The PDF omits the SFR3 section when the evaluation has no frozen SFR3 card flag (as the Scorecard
+  does); the old Word template printed "Not applicable". Section ratings print to 3 decimals.
+- The template follows the employee's placement department, not the department the form sends: the
+  client calls `GET /template?employeeId=` after picking the employee and scores that template; the
+  request's `departmentId` is display only.
+- On edit the saved rating label is kept while the overall is unchanged; when the overall changes the
+  band is re-picked from the template's CURRENT bands, the only band table there is.
 
 ## Dependencies on other modules
 
@@ -192,32 +229,65 @@ record 409, a missing permission 403; record and PDF responses are no-store.
 
 ## Preconditions before merge or deploy
 
-All are Ralph's steps (the SQL under `references/database/` is his, ADR 0008 section 5); the
-business analyst only lists them. Raised for **database-engineer**:
+All are Ralph's steps (the SQL under `references/database/` is his, ADR 0008 section 5; agents write
+the scripts and do not run them). The code maps objects that are not deployed yet, so **run these
+before the API is used and before testing**, in this order:
 
-1. `pev.Evaluations` has no `HasSfr3MetricsCard` / `HasSfr3AggregateCard` columns in
-   `Current/pev_tables.sql`; BR-PEV-010 needs them (as `Manual/scr_align_1_Sfr3CardFlags.sql` did for
-   Scorecard).
-2. `app.HrAccessEmails` is in neither `Sql/` nor `Current/`. BR-PEV-011 needs it (Scope SFR3_PEV, an
-   active flag, seed HR1@onecoredevit.com).
-3. A live-only unique index on `pev.Signatures` (EvaluationId, Role), as in BR-SIG-006.
-4. A rule for "the default template" (open question (w)).
-5. Re-run `Sql/App_Menus_And_Grants.sql` for the Performance sidebar pattern used by Scorecard
-   (Dashboard and My Records pages).
+1. `Manual/app_align_3_HrAccessEmails.sql` **first** (after `app_align_2_EmployeeSystemName.sql`).
+   It creates `app.HrAccessEmails`; until it has run, **every authenticated request answers 500**,
+   because the access lookup reads that table. It fails closed (nobody is granted HR), but the whole
+   API is down, so this is a deploy precondition. Step 0 of the script sets `@SeedDevHrEmail`: `1`
+   seeds HR1@onecoredevit.com (dev, 172.16.254.4); on production (172.16.254.3) set `0` unless Ralph
+   confirms who owns that mailbox, because a listed email can view every SFR3 evaluation.
+2. `Manual/pev_align_1_Sfr3CardFlags.sql`: adds `pev.Evaluations.HasSfr3MetricsCard` and
+   `HasSfr3AggregateCard` (BR-PEV-010).
+3. `Manual/pev_align_2_SignatureRoleUnique.sql`: the live-only unique index on `pev.Signatures`
+   (EvaluationId, Role), BR-SIG-006.
+4. `Sql/App_Menus_And_Grants.sql`, run twice on the same database; the second run must report 0
+   changed. It carries the Performance Evaluation group (Data Entry, Dashboard, My Records).
+5. Refresh `references/database/Current/` so it matches what is deployed (ADR 0008).
+6. Migration `07_PerformanceEvaluation_Migration.sql`: its INSERT into `pev.Evaluations` must name both
+   flag columns once step 2 has run. As read in the working copy the column list names neither, so
+   migrated rows would carry NULL flags. Check this before running it.
+
+Not a script: confirm in the super application that `login_credentials.user_email` is unique and
+cannot be edited by the user, because the HR list trusts it (`docs/SECURITY-NOTES.md`, M1). The rule
+for "the default template" is open question (w); as built it is TemplateId 1.
 
 ## Known gotchas
 
 - The rounding order matters: average per section, weight, sum, round once to 3 decimals, then pick the
-  band from the rounded value (BR-PEV-003). Rounding a section to 2 decimals first, or comparing the
-  band to an unrounded value, gives 2.901 instead of 2.900 or puts 4.8995 in Exceeds.
+  band from the rounded value (BR-PEV-003). Rounding a section to 2 decimals first gives 2.901 instead
+  of 2.900. Band edges: an overall of exactly 4.000 is Exceeds; 4.899 is Exceeds; 4.8995 rounds to
+  4.900 and is Outstanding.
+- Section ratings print to 3 decimals on the PDF, each rounded on its own, so the printed ratings can
+  miss the printed overall by one rounding step; the overall is never recomputed from them.
+- The client preview rounds with exact fractions, the server with C# `decimal`; at a .xxx5 midpoint of
+  a repeating average they can differ in the last digit (BR-PEV-003). The server value is the saved one.
 - The old bands have gaps (4.89 to 4.90); never compare with BETWEEN. Use "highest minimum reached"
   (BR-PEV-004).
 - A band or template edit never reaches a saved evaluation: read the stored weights and label, not the
-  live template (BR-PEV-008).
+  live template (BR-PEV-008). The one exception is an edit that changes the overall, which re-picks the
+  band from the current bands.
+- The SFR3 card flags are frozen on the evaluation at create and on each edit before signing; the PDF
+  and the detail follow the flags, not the current setting (BR-PEV-010).
+- HR mode is judged differently from the cards: HR reach uses the evaluation's stored `DepartmentId`
+  against the CURRENT SFR3-metrics setting (open question (x)). Removing a department from the setting
+  hides its evaluations from HR even though their frozen cards still print.
+- HR sees a non-SFR3 evaluation as a missing one: 404, not 403 or 409 (BR-ACC-005, BR-PEV-011). An
+  HR-only caller gets 403 on writes (no permission); a caller whose only reach is HR gets 409 "Your
+  access is view-only.". HR reaches no Scorecard, Coaching, PIP or OVR record (ADR 0006 amendment).
+- An email on the HR list makes the caller hold HR_PERSONNEL for the request, beside any real access
+  type.
 - "Signed" means the EMPLOYEE signed (glossary); a supervisor-signed evaluation is Pending and still
   editable.
-- HR sees a non-SFR3 evaluation as a missing one: 404, not 403 or 409 (BR-ACC-005, BR-PEV-011).
-- The old PDF and the old email said "Scorecard Acknowledgement" for evaluations
-  (`PerformanceEvaluationHelper.cs:48`, `:101`); CoreTrack wording is to be set in the email task.
+- The employee signs the version they read: `acknowledge` needs the `version` from the detail and
+  answers 409 if the evaluation was edited since. The client closes the signature dialog on that 409
+  and reloads, so the employee reviews and signs again.
+- A migrated evaluation with no `pev.Responses` rows can never be edited (the posted scores must match
+  the saved criteria exactly, so an empty set is refused). Not checked against the migration output.
 - The old portal recomputed the Summary Report on every open and PDF; any test comparing a signed PDF
   before and after an SFR3 re-upload must expect no difference (BR-PEV-010).
+- Template weights are not forced to add up to 100 (open question (y)).
+- The three rich-text fields (Strengths, Areas for Improvement, Additional Remarks) share the open
+  Scorecard PDF size-bound issue R21 (`docs/SECURITY-NOTES.md`).

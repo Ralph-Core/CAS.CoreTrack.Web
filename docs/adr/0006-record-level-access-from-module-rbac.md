@@ -1,6 +1,6 @@
 # 0006. Record-level access follows each module's RBAC matrix; out of scope is 404
 
-- **Status:** Accepted
+- **Status:** Accepted; amended 2026-11-26 (per-type department limits; HR reach narrowed, see Amendments)
 - **Date:** 2026-11-20
 - **Deciders:** Ralph Magat
 
@@ -10,10 +10,11 @@
 record modules (Scorecard, Performance Evaluation, Coaching, PIP, OVR, and the others
 in the RBAC matrix of 2026-10-14) also limit which records a user may see or change:
 
-- **Scope by role.** Admin, OM, BPM and HR see all records; Department Lead and STL see
+- **Scope by role.** Admin, OM and BPM see all records (HR was written here as seeing all
+  records too; decision #2 narrowed it, see the amendment of 2026-11-26); Department Lead and STL see
   their department; TL sees their team; Agent sees only their own records.
 - **Senior-staff overlay.** Records about OM, BPM or STL are visible only to higher
-  ranks, Admin and HR.
+  ranks, Admin and, in Performance Evaluation only, HR (amendment of 2026-11-26).
 - **No self-records.** Nobody creates a record about themselves.
 - **Edit and delete rules.** Records can be edited until the employee signs. The
   delete rules differ for signed and unsigned records.
@@ -74,7 +75,8 @@ for reach. Department reach includes inactive employees, so records about former
 who holds any of OM, BPM or STL (even alongside a higher code such as ADMIN, or DL beside STL) is an
 overlay subject. The caller must outrank the subject's best senior rank, or be Admin, HR or the
 subject. Ranks: ADMIN 0; OM and BPM 1 (peers); DL 2; STL 3; TL 4; AGENT 5. HR sits outside the ranks
-and sees overlay subjects read-only.
+and, where it has reach at all (Performance Evaluation only, amendment of 2026-11-26), sees overlay
+subjects read-only.
 
 **Multi-type users are judged per type.** A caller may do an action if any one of their types allows
 it; they are read-only only when every type is read-only. Each type must itself reach the subject to
@@ -96,3 +98,26 @@ their own record through `EnsureCanSignAsync` with `SignerRole.Employee`, never 
 `EnsureCanEditAsync`. (4) List and table queries go through `ApplyAsync` before paging. The caller's
 access types come only from `ICurrentUser.GetAccessTypeCodesAsync`, so Admin previews (ADR 0007)
 narrow scope automatically.
+
+**2026-11-26: a policy can narrow an access type to a department set (`ScopePolicy.DepartmentLimits`).**
+Added with Plan 03 (BR-PEV-011). A policy may map an access type to a named department set
+(`RecordDepartmentSet.Sfr3Metrics`: the departments the SFR3-metrics setting maps, BR-SCR-003). Reach
+through that type then also requires the record's department to be in the set.
+
+- The limit is applied in both places: the list filter (the `ApplyAsync` overload that takes the
+  department column, `e => e.DepartmentId`) and every single-record check (the record header carries
+  its `DepartmentId`). It is judged on the department STORED on the record against the set as
+  configured now, so a settings change moves the reach retroactively.
+- The subject-only `ApplyAsync` overload throws `InvalidOperationException` for a policy that has
+  limits, so a module cannot forget the department column.
+- Types are still judged one by one (see "Multi-type users" above): the limit narrows only the type
+  it names.
+
+**2026-11-26: HR reach is decision #2 = D2.** HR_PERSONNEL has reach `None` in `EmployeeRecord`
+(Scorecard, Coaching, PIP, OVR): HR reaches no record there. In `PerformanceEvaluation` HR has reach
+`All` narrowed by `DepartmentLimits` to the SFR3-mapped departments, read-only, Pending included
+(decision #5). This corrects the Context line that listed HR among the roles that see all records.
+An email on the authorised-HR list makes the caller hold HR_PERSONNEL (BR-PEV-011), so a test
+(`ScopePolicyHrReachGuardTests`) fails if any policy other than `PerformanceEvaluation` gives HR
+reach. If decision #2 is re-answered as "all modules", widen `EmployeeRecord` and revisit how far the
+list is trusted (`docs/SECURITY-NOTES.md`, Plan 03 residuals).

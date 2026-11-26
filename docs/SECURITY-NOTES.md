@@ -120,7 +120,7 @@ DTOs have no such guarantee.
 - **`TrustServerCertificate=True` is the only connection-string example given**
   (`README.md:131`, `docs/CONVENTIONS.md:232`). It disables certificate
   validation, and examples get copied into production.
-- **`ICurrentUser.Email` is always null.** `CurrentUser.cs:42` reads
+- **`ICurrentUser.Email` is always null.** `CurrentUser.cs:43` reads
   `FindFirst("email")`, but `MapInboundClaims` is not set and defaults to `true`,
   so inbound `email` claims are renamed to the long `ClaimTypes.Email` URI before
   that lookup runs. The property silently returns null rather than failing.
@@ -174,7 +174,7 @@ guarantees:
 - Identity does not change: audit stamps and "own" checks still name the Admin.
 - Every request that is not GET, HEAD or OPTIONS answers 409 "Preview is read-only" before an
   endpoint runs, unless the endpoint carries `[ReadDuringPreview]`.
-- A test checks that ADMIN's record reach covers the reach of each previewable type.
+- A test checks that ADMIN's record reach covers the reach of each previewable type. Previewing HR gives the same reach as a real HR holder: in Performance Evaluation only the evaluations whose stored department is SFR3-mapped (`ScopePolicy.DepartmentLimits`, ADR 0006 amendment of 2026-11-26), and nothing in the other record modules; the preview is read-only as ever.
 - Only the length of an unrecognised header value is logged.
 
 **Residual risk:** `[ReadDuringPreview]` is only as safe as the service behind it. The reflection test
@@ -315,6 +315,53 @@ access-control endpoints onto their own permission codes remains a possible late
   and never re-serialises it), add a test that every value the service accepts gives
   `RendersAsHtml == true`, and cap whitespace runs or the PDF's text size (next to R14, the fallback
   log).
+
+## Plan 03 residuals (security audit, 2026-11-26)
+
+Performance Evaluation and HR view-only (BR-PEV-011). Fixed items name what closed them; the rest are
+accepted or owned by a later plan.
+
+- **H1 (fixed): collation conflict in the HR list match.** `app.HrAccessEmails.Email` carries an
+  explicit collation, so comparing it with the login email raised SQL Server error 468 (500 on every
+  request). The match in `CurrentUser.HrAccessListMatch` now states `COLLATE Latin1_General_CI_AS` on
+  BOTH sides, trimmed (`EF.Functions.Collate`), so it is case-insensitive whatever the database default
+  is; a test pins the generated SQL text. It was not executed on SQL Server by an agent: Ralph sees a
+  500 on .4 if the collation needs adjusting. The trimmed, collated comparison cannot seek the unique
+  index; the table is tiny.
+- **Fail mode until `app_align_3` runs:** every authenticated request answers 500 (the access lookup
+  reads `app.HrAccessEmails`). It fails closed, nobody is granted HR, but the API is unusable, so
+  running `Manual/app_align_3_HrAccessEmails.sql` first is a deploy precondition
+  (`docs/modules/performance-evaluation.md`).
+- **M1 (merge condition): the HR grant trusts `login_credentials.user_email` in the super
+  application.** A listed email grants HR to whichever employee login carries it. Before merge confirm
+  that column is unique, not editable by the user, and compared width-insensitively (the collation
+  treats trailing spaces as equal; the match also trims). Plan 10 keys the list on EmployeeId instead.
+- **M2: a list email holds the whole HR_PERSONNEL role, not just SFR3 evaluation reach.** Any grant
+  HR_PERSONNEL gets later would reach list emails too. Guard:
+  `ScopePolicyHrReachGuardTests.SEC_M2_HrPersonnel_ReachesNothing_OutsidePerformanceEvaluation` fails if
+  any other policy gives HR reach. It reflects over the public static fields of `ScopePolicies` only,
+  so the convention is: every `ScopePolicy` lives in `ScopePolicies`. A separate HR_SFR3_PEV access
+  type waits for decision #2.
+- **M3: R21 extends to three Performance Evaluation rich fields** (Strengths, Areas for Improvement,
+  Additional Remarks), rendered synchronously on acknowledge (PDF for the signed email) as well as on
+  download. Not fixed here; the open R21 item (Plan 02 residuals above) covers it.
+- **M4 (fixed, both modules): acknowledge signs the version read.** The detail carries `version`
+  (`UpdatedAt ?? CreatedAt`), acknowledge requires it and answers 409 if the record changed. Residual:
+  an edit committing within milliseconds of the acknowledge, between the load and the save, is not
+  caught, because only `Status` is a concurrency token (the reverse order already answers 409). Closing
+  it means `UpdatedAt` as a concurrency token on `scr.Scorecards` and `pev.Evaluations`; deferred.
+- **L1 (fixed): `GET /template?employeeId=` leaked SFR3 membership to HR.** It now needs
+  `performanceevaluation.create` (403 before any scope check).
+- **L2 (fixed): the dev HR seed.** HR1@onecoredevit.com is seeded only when `@SeedDevHrEmail = 1` in
+  the working-copy `app_align_3`; set 0 on production unless Ralph confirms the owner of the mailbox.
+- **L3: HR reach follows `scr.DepartmentScoreSourceMap`.** Whoever edits the SFR3-metrics mapping
+  changes which evaluations HR sees, retroactively (BR-PEV-011, open question (x)). Its future editor
+  must be real-Admin-only.
+- **L4: no throttle on `POST /api/performance-evaluations/{id}/email`.** As Scorecard L2; Plan 12.
+- **L5: HR list management rules for Plan 10:** real Admin only, no adding yourself, only an existing
+  employee login, every change audited.
+- **L6: one cross-database view query per request.** The HR check reads the login email from the
+  super-application view on each request; measure on dev.
 
 ---
 

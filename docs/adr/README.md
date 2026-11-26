@@ -11,7 +11,7 @@ Never edit an accepted ADR. When a decision changes, write a new ADR and set the
 | [0003](0003-ef-mapping-follows-the-schema-files.md) | EF Core mapping follows the schema files exactly | Accepted | 2026-11-20 |
 | [0004](0004-module-generator-targets-coretrack-schema.md) | The module generator produces CoreTrack-shaped modules | Accepted | 2026-11-20 |
 | [0005](0005-access-control-uses-the-app-schema.md) | Access control uses the `app` schema tables | Accepted; implemented | 2026-11-20 |
-| [0006](0006-record-level-access-from-module-rbac.md) | Record-level access follows each module's RBAC matrix; out of scope is 404 | Accepted | 2026-11-20 |
+| [0006](0006-record-level-access-from-module-rbac.md) | Record-level access follows each module's RBAC matrix; out of scope is 404 | Accepted; amended 2026-11-26 | 2026-11-20 |
 | [0007](0007-admin-role-previews-narrow-scope-and-are-read-only.md) | Admin role previews narrow scope and are read-only | Accepted | 2026-11-21 |
 | [0008](0008-code-maps-the-deployed-schema-in-current.md) | Code maps the deployed schema in `references/database/Current/` (amends 0001) | Accepted | 2026-11-24 |
 | [0009](0009-stored-times-are-manila-time-servers-run-utc-minus-8.md) | Every stored date and time is Manila time; the database servers run at UTC-8 | Accepted | 2026-11-24 |

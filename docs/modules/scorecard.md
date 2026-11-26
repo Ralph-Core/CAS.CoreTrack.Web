@@ -170,7 +170,7 @@ caller's scope answers 404, a refused action on a visible record 409, a missing 
 | POST | `/` | `scorecard.create` | Submit: supervisor signature, Status Pending, snapshot saved. |
 | PUT | `/{id}` | `scorecard.edit` | Edit and refresh the snapshot; 409 once the employee has signed. |
 | DELETE | `/{id}` | `scorecard.delete` | Soft delete (BR-SIG-002). |
-| POST | `/{id}/acknowledge` | `scorecard.acknowledge` | Employee comments and signature; Completed; then a best-effort signed email. |
+| POST | `/{id}/acknowledge` | `scorecard.acknowledge` | Employee comments, signature and the `version` read from the detail (400 if missing; 409 "This record changed after you opened it. Reload and review it before signing." if the scorecard was edited since, nothing saved, security M4); Completed; then a best-effort signed email. |
 | GET | `/{id}/pdf` | `scorecard.view` | Signed-or-current PDF built from the stored snapshot, `Content-Disposition: attachment`, `nosniff`. No-store. |
 | POST | `/{id}/email` | `scorecard.email` | Pending: to-sign email to the employee. Signed by the employee: re-send of the signed email. |
 | GET | `/dropdowns/departments` | `scorecard.view` | Department list for the entry form. |
@@ -306,6 +306,7 @@ All are Ralph's steps (the SQL under `references/database/` is his, ADR 0008 sec
 - 409 after signing: edit or delete (non-admin) of an employee-signed scorecard answers 409, as does
   any concurrency conflict (two acknowledges, edit versus acknowledge; `UnitOfWork.SaveChangesAsync`
   maps `DbUpdateConcurrencyException` to 409 for every module).
+- The employee signs the version they read (`ScorecardDetailDto.Version` = `UpdatedAt` else `CreatedAt`, `RecordVersion`, shared with Performance Evaluation; BR-SIG-001). A supervisor edit committing within milliseconds of the signature is not caught (SECURITY-NOTES).
 - The email after acknowledge is best-effort: a PDF or send failure is logged and never undoes the
   signature. The failure text shown to callers is generic.
 - `POST /{id}/email` depends on status: if the employee has signed (Completed, or a live employee
