@@ -1,3 +1,4 @@
+using CAS.CoreTrack.Application.Common.Records;
 using CAS.CoreTrack.Application.Common.Text;
 using CAS.CoreTrack.Application.Features.Scorecards;
 using FluentValidation;
@@ -140,12 +141,13 @@ public sealed class UpdateEvaluationRequestValidator : AbstractValidator<UpdateE
 	}
 }
 
-/// <summary>BR-PEV-005: the signature alone.</summary>
+/// <summary>BR-PEV-005: the signature alone, plus the version the employee read (SEC M4; not a form field).</summary>
 public sealed class AcknowledgeEvaluationRequestValidator : AbstractValidator<AcknowledgeEvaluationRequest>
 {
 	public AcknowledgeEvaluationRequestValidator()
 	{
 		ScorecardRules.Signature(RuleFor(x => x.Signature), EvaluationMessages.EmployeeSignatureRequired);
+		RuleFor(x => x.Version).NotNull().WithMessage(RecordVersion.RequiredMessage);
 	}
 }
 

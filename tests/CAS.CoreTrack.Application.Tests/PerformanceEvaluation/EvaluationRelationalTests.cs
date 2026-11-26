@@ -38,7 +38,7 @@ public sealed class EvaluationRelationalTests : IDisposable
 	{
 		await using var request = Db.Request(employeeId);
 		await request.ServiceProvider.GetRequiredService<IPerformanceEvaluationService>()
-			.AcknowledgeAsync(id, new AcknowledgeEvaluationRequest { Signature = Png });
+			.AcknowledgeAsync(id, new AcknowledgeEvaluationRequest { Signature = Png, Version = Db.EvaluationVersion(id) });
 	}
 
 	[Fact]

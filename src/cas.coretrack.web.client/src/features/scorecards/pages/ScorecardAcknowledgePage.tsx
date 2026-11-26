@@ -43,7 +43,7 @@ function ScorecardAcknowledge({ record }: { record: ScorecardDetailDto }) {
         ) : null
       }
     >
-      {showForm ? <AcknowledgeFormPanel id={record.id} employeeName={record.employeeName} /> : null}
+      {showForm ? <AcknowledgeFormPanel id={record.id} version={record.version} employeeName={record.employeeName} /> : null}
     </ScorecardRecordShell>
   );
 }

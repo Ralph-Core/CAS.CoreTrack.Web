@@ -89,7 +89,7 @@ public sealed class ScorecardRelationalTests : IDisposable
 	{
 		await using var request = _db.Request(employeeId);
 		await request.ServiceProvider.GetRequiredService<IScorecardService>()
-			.AcknowledgeAsync(id, new AcknowledgeScorecardRequest { AgentComments = "Noted", Signature = Png });
+			.AcknowledgeAsync(id, new AcknowledgeScorecardRequest { AgentComments = "Noted", Signature = Png, Version = _db.ScorecardVersion(id) });
 	}
 
 	[Fact]

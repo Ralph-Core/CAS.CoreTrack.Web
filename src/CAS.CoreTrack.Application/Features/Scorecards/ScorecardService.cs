@@ -232,6 +232,10 @@ public sealed class ScorecardService(
 		await lifecycle.AddSignatureAsync(Policy, ScorecardReader.Ref(id), record,
 			ScorecardSigning.Employee, ScorecardSigning.Roles, request.Signature!, ct);
 
+		// BR-SIG-001 / BR-SIG-008 (SEC M4): the employee signs the scorecard they read. After the checks above (a hidden
+		// record stays 404, a completed one keeps its own 409); the signature just added is never saved.
+		RecordVersion.EnsureUnchanged(scorecard!, request.Version);
+
 		scorecard!.AgentComments = request.AgentComments;
 		// BR-SIG-005: Completed in the same unit of work as the signature. BR-SCR-005: the snapshot rows
 		// are left as they are, frozen from here on (edit now answers 409).

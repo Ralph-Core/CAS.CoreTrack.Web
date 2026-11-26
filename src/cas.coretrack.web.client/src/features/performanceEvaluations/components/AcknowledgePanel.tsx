@@ -10,9 +10,11 @@ import { useAcknowledgeSignature } from "@features/performanceEvaluations/hooks/
  * shared signature dialog (Draw / Saved); confirming the signature submits the acknowledgement at once
  * (BR-PEV-005). There is no comments field.
  */
-export function AcknowledgePanel({ id, employeeName }: { id: number; employeeName?: string | null }) {
+export function AcknowledgePanel({
+  id, version, employeeName,
+}: { id: number; version: string; employeeName?: string | null }) {
   const [open, setOpen] = useState(false);
-  const { sign, isSigning } = useAcknowledgeSignature(id);
+  const { sign, isSigning } = useAcknowledgeSignature(id, version);
 
   return (
     <Panel title="Your Acknowledgement">

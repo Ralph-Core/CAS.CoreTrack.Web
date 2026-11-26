@@ -87,7 +87,7 @@ function record(id: number, employeeId: number, evaluatorId: number, start: stri
     agentComments: signedByEmployee ? "I will arrive on time." : undefined,
     status: signedByEmployee ? "Completed" : "Pending",
     isSignedByEmployee: signedByEmployee,
-    snapshotAt: `${end}T09:00:00`, createdAt: `${end}T09:00:00`, createdBy: evaluatorId,
+    snapshotAt: `${end}T09:00:00`, createdAt: `${end}T09:00:00`, createdBy: evaluatorId, version: `${end}T09:00:00`,
     signatures: [],
     summaryReport: report(employeeId, start),
   };
@@ -100,6 +100,10 @@ let rows: ScorecardDetailDto[] = [
   record(28, 2002, 3001, "2026-09-01", "2026-09-30", true),
 ];
 let nextId = 32;
+
+/** SEC M4: the server's RecordVersion messages (an acknowledgement of a record edited since it was opened). */
+export const RECORD_CHANGED = "This record changed after you opened it. Reload and review it before signing.";
+export const RECORD_CHANGED_RELOAD = "Reload the record and review it before signing.";
 
 const ok = <T,>(data?: T, message = "") => HttpResponse.json({ isSuccess: true, message, data });
 const fail = (status: number, message: string, errors?: Record<string, string[]>) =>
@@ -207,7 +211,7 @@ export const scorecardHandlers = [
     const created = record(nextId++, body.employeeId, ME, body.periodStartDate!, body.periodEndDate!, false);
     created.evaluationDate = body.evaluationDate!;
     created.supervisorComments = body.supervisorComments;
-    created.createdAt = created.snapshotAt = manilaNow();
+    created.createdAt = created.snapshotAt = created.version = manilaNow();
     created.signatures = [{ role: "supervisor", signedByEmployeeId: ME, signerName: nameOf(person(ME)!), signature: body.supervisorSignature!, signedAt: manilaNow() }];
     rows = [created, ...rows];
     return ok(created, "Scorecard submitted successfully!");
@@ -225,9 +229,11 @@ export const scorecardHandlers = [
     if (!body.agentComments?.trim()) errors.AgentComments = [SCORECARD_MESSAGES.agentCommentsRequired];
     const sig = body.signature ? signatureProblem(body.signature) : SCORECARD_MESSAGES.employeeSignatureRequired;
     if (sig) errors.Signature = [sig];
+    if (!body.version) errors.Version = [RECORD_CHANGED_RELOAD];
     if (Object.keys(errors).length > 0) return invalid(errors);
     if (found.employeeId !== ME) return fail(409, "Only the employee this scorecard is about can acknowledge it.");
     if (found.isSignedByEmployee) return fail(409, "This record is completed and can no longer be signed.");
+    if (body.version !== found.version) return fail(409, RECORD_CHANGED); // SEC M4
     const signed = {
       ...found, status: "Completed", isSignedByEmployee: true, agentComments: body.agentComments,
       signatures: [...found.signatures, { role: "employee", signedByEmployeeId: ME, signerName: found.employeeName, signature: body.signature!, signedAt: manilaNow() }],

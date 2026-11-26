@@ -13,10 +13,12 @@ import { acknowledgeDefaults, acknowledgeSchema, type AcknowledgeValues } from "
 /**
  * The employee's acknowledgement (BR-SCR-004): comments or commitments and a signature, both
  * required. On success the scorecard is Completed and the signed email goes out (best effort, on
- * the server); the employee returns to My records. A 409 (already signed, or not the subject)
- * shows the server's message and reloads the record.
+ * the server); the employee returns to My records. It carries the `version` of the scorecard on
+ * screen, so a supervisor edit made since the page loaded is refused (409, SEC M4). A 409 (changed
+ * since opened, already signed, or not the subject) shows the server's message and reloads the
+ * record; the comments and signature stay filled in for a reviewed resubmit.
  */
-export function useAcknowledgeForm(id: number) {
+export function useAcknowledgeForm(id: number, version: string) {
   const navigate = useNavigate();
   const client = useQueryClient();
   const acknowledge = useAcknowledgeScorecard();
@@ -28,7 +30,7 @@ export function useAcknowledgeForm(id: number) {
 
   const submit = form.handleSubmit(async (values) => {
     try {
-      await acknowledge.mutateAsync({ id, body: { agentComments: values.agentComments, signature: values.signature } });
+      await acknowledge.mutateAsync({ id, body: { agentComments: values.agentComments, signature: values.signature, version } });
       toast.success("Scorecard acknowledged.");
       void navigate(ROUTES.scorecardMyRecords);
     } catch (error) {

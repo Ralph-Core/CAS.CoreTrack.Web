@@ -53,7 +53,7 @@ public sealed class ScorecardServiceTests : IDisposable
 		(await As(creator, s => s.CreateAsync(NewScorecard(employeeId)))).Data!.Id;
 
 	private Task<ApiResponse> AcknowledgeAsync(int employeeId, int id, string comments = "I will arrive on time") =>
-		As(employeeId, s => s.AcknowledgeAsync(id, new AcknowledgeScorecardRequest { AgentComments = comments, Signature = Png }));
+		As(employeeId, s => s.AcknowledgeAsync(id, new AcknowledgeScorecardRequest { AgentComments = comments, Signature = Png, Version = _db.ScorecardVersion(id) }));
 
 	private Task<ScorecardDetailDto> DetailAsync(int caller, int id) =>
 		As(caller, async s => (await s.GetByIdAsync(id)).Data!);
@@ -704,6 +704,51 @@ public sealed class ScorecardServiceTests : IDisposable
 		await Assert.ThrowsAsync<ConflictException>(() => AcknowledgeAsync(TlA, id));
 		await Assert.ThrowsAsync<NotFoundException>(() => AcknowledgeAsync(Agent11, id));
 		Assert.Equal("Pending", _db.Text($"SELECT Status FROM scr.Scorecards WHERE ScorecardId = {id}"));
+	}
+
+	private Task<ApiResponse> AcknowledgeSeenAsync(int employeeId, int id, DateTime? seen) =>
+		As(employeeId, s => s.AcknowledgeAsync(id,
+			new AcknowledgeScorecardRequest { AgentComments = "Noted", Signature = Png, Version = seen }));
+
+	[Fact]
+	public async Task BR_SIG_001_SEC_M4_acknowledging_a_scorecard_edited_since_it_was_opened_is_409()
+	{
+		var id = await CreateAsync(TlA, Agent10);
+		var opened = (await DetailAsync(Agent10, id)).Version;
+		Assert.Equal(Now, opened); // never edited: CreatedAt
+
+		// The supervisor edits after the employee opened the page.
+		_db.SetNow(Now.AddMinutes(5));
+		await As(TlA, s => s.UpdateAsync(id, Edit("Changed after you read it.")));
+
+		var error = await Assert.ThrowsAsync<ConflictException>(() => AcknowledgeSeenAsync(Agent10, id, opened));
+		Assert.Equal("This record changed after you opened it. Reload and review it before signing.", error.Message);
+		await Assert.ThrowsAsync<ConflictException>(() => AcknowledgeSeenAsync(Agent10, id, null));
+		Assert.Equal(0, _db.Scalar($"SELECT COUNT(*) FROM scr.Signatures WHERE ScorecardId = {id} AND Role = 'employee'"));
+		Assert.Equal(("Pending", (string?)null),
+			(_db.Text($"SELECT Status FROM scr.Scorecards WHERE ScorecardId = {id}"),
+			 _db.Text($"SELECT AgentComments FROM scr.Scorecards WHERE ScorecardId = {id}")));
+		Assert.Empty(_db.Email.Sent);
+
+		// Reloaded: the new version (UpdatedAt) signs what the employee now sees.
+		var reloaded = await DetailAsync(Agent10, id);
+		Assert.Equal(Now.AddMinutes(5), reloaded.Version);
+		Assert.True((await AcknowledgeSeenAsync(Agent10, id, reloaded.Version)).IsSuccess);
+		Assert.Equal("Completed", _db.Text($"SELECT Status FROM scr.Scorecards WHERE ScorecardId = {id}"));
+	}
+
+	[Fact]
+	public async Task BR_SIG_001_SEC_M4_a_hidden_or_completed_scorecard_keeps_its_own_answer_whatever_the_version()
+	{
+		var id = await CreateAsync(TlA, Agent10);
+		var stale = Now.AddDays(-1);
+
+		// Out of scope stays 404 (ADR 0006), not the version's 409.
+		await Assert.ThrowsAsync<NotFoundException>(() => AcknowledgeSeenAsync(Agent11, id, stale));
+
+		await AcknowledgeAsync(Agent10, id);
+		var error = await Assert.ThrowsAsync<ConflictException>(() => AcknowledgeSeenAsync(Agent10, id, stale));
+		Assert.Equal("This record is completed and can no longer be signed.", error.Message);
 	}
 
 	[Fact]

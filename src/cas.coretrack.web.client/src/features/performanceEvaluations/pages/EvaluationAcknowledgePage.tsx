@@ -43,7 +43,7 @@ function EvaluationAcknowledge({ record }: { record: EvaluationDetailDto }) {
         ) : null
       }
     >
-      {showSign ? <AcknowledgePanel id={record.id} employeeName={record.employeeName} /> : null}
+      {showSign ? <AcknowledgePanel id={record.id} version={record.version} employeeName={record.employeeName} /> : null}
     </EvaluationRecordShell>
   );
 }

@@ -105,6 +105,8 @@ export interface EvaluationDetailDto {
   snapshotAt?: string | null;
   createdAt: string;
   createdBy?: number | null;
+  /** `UpdatedAt ?? CreatedAt`: sent back unchanged with the acknowledgement; an edit since answers 409 (SEC M4). */
+  version: string;
   signatures: EvaluationSignatureDto[];
   /** The stored snapshot with its frozen SFR3 card flags (BR-PEV-010); the same shape as Scorecard's. */
   summaryReport: ScorecardSummaryReportDto;
@@ -204,10 +206,12 @@ export interface UpdateEvaluationRequest {
   additionalRemarks: string | null;
 }
 
-/** `AcknowledgeEvaluationRequest` (BR-PEV-005): the signature alone. */
+/** `AcknowledgeEvaluationRequest` (BR-PEV-005): the signature alone, with the version of the evaluation read. */
 export interface AcknowledgeEvaluationRequest {
   /** D5 PNG data URL; stored as the 'employee' signature. */
   signature: string | null;
+  /** The loaded `EvaluationDetailDto.version` (required; SEC M4). */
+  version: string;
 }
 
 /** `EvaluationSummaryReportRequest` (query string of `GET /summary-report`). */

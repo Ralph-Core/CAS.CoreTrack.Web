@@ -87,7 +87,7 @@ public sealed class EvaluationServiceTests : IDisposable
 		(await As(creator, s => s.CreateAsync(NewEvaluation(employeeId)))).Data!.Id;
 
 	private Task<ApiResponse> AcknowledgeAsync(int employeeId, int id, params string[] codes) =>
-		As(employeeId, s => s.AcknowledgeAsync(id, new AcknowledgeEvaluationRequest { Signature = Png }), codes);
+		As(employeeId, s => s.AcknowledgeAsync(id, new AcknowledgeEvaluationRequest { Signature = Png, Version = _db.EvaluationVersion(id) }), codes);
 
 	private Task<EvaluationDetailDto> DetailAsync(int caller, int id, params string[] codes) =>
 		As(caller, async s => (await s.GetByIdAsync(id)).Data!, codes);
@@ -449,7 +449,9 @@ public sealed class EvaluationServiceTests : IDisposable
 		// D6: SignedAt from IDateTimeProvider, never the column default.
 		Assert.Equal((Agent10, Now), (employee.SignedByEmployeeId, employee.SignedAt));
 		Assert.Equal(1, _db.Scalar($"SELECT COUNT(*) FROM pev.Signatures WHERE EvaluationId = {id} AND Role = 'employee' AND SignedAt = '2026-12-03 10:00:00'"));
-		Assert.DoesNotContain(typeof(AcknowledgeEvaluationRequest).GetProperties(), p => p.Name != nameof(AcknowledgeEvaluationRequest.Signature));
+		// The signature is the employee's only input: the version is the page's, sent back unseen (SEC M4).
+		Assert.Equal([nameof(AcknowledgeEvaluationRequest.Signature), nameof(AcknowledgeEvaluationRequest.Version)],
+			typeof(AcknowledgeEvaluationRequest).GetProperties().Select(p => p.Name).Order());
 	}
 
 	[Fact]
@@ -461,6 +463,50 @@ public sealed class EvaluationServiceTests : IDisposable
 		await Assert.ThrowsAsync<ConflictException>(() => AcknowledgeAsync(TlA, id));
 		await Assert.ThrowsAsync<NotFoundException>(() => AcknowledgeAsync(Agent11, id));
 		Assert.Equal("Pending", Column(id, "Status"));
+	}
+
+	private Task<ApiResponse> AcknowledgeSeenAsync(int id, DateTime? seen) =>
+		As(Agent10, s => s.AcknowledgeAsync(id, new AcknowledgeEvaluationRequest { Signature = Png, Version = seen }));
+
+	[Fact]
+	public async Task BR_SIG_001_SEC_M4_acknowledging_an_evaluation_edited_since_it_was_opened_is_409()
+	{
+		var id = await CreateAsync(TlA, Agent10);
+		var opened = (await DetailAsync(Agent10, id)).Version;
+		Assert.Equal(Now, opened); // never edited: CreatedAt
+
+		// The supervisor edits after the employee opened the page.
+		_db.SetNow(Now.AddMinutes(5));
+		await As(TlA, s => s.UpdateAsync(id, Edit(Scores(1, 1, 1), "Changed after you read it.")));
+
+		var error = await Assert.ThrowsAsync<ConflictException>(() => AcknowledgeSeenAsync(id, opened));
+		Assert.Equal("This record changed after you opened it. Reload and review it before signing.", error.Message);
+		await Assert.ThrowsAsync<ConflictException>(() => AcknowledgeSeenAsync(id, null));
+		Assert.Equal(0, _db.Scalar($"SELECT COUNT(*) FROM pev.Signatures WHERE EvaluationId = {id} AND Role = 'employee'"));
+		Assert.Equal("Pending", Column(id, "Status"));
+		Assert.Empty(_handler.Calls);
+		Assert.Empty(_db.Email.Sent);
+
+		// Reloaded: the new version (UpdatedAt) signs what the employee now sees.
+		var reloaded = await DetailAsync(Agent10, id);
+		Assert.Equal(Now.AddMinutes(5), reloaded.Version);
+		Assert.True((await AcknowledgeSeenAsync(id, reloaded.Version)).IsSuccess);
+		Assert.Equal("Completed", Column(id, "Status"));
+	}
+
+	[Fact]
+	public async Task BR_SIG_001_SEC_M4_a_hidden_or_completed_evaluation_keeps_its_own_answer_whatever_the_version()
+	{
+		var id = await CreateAsync(TlA, Agent10);
+		var stale = Now.AddDays(-1);
+
+		// Out of scope stays 404 (ADR 0006), not the version's 409.
+		await Assert.ThrowsAsync<NotFoundException>(() =>
+			As(Agent11, s => s.AcknowledgeAsync(id, new AcknowledgeEvaluationRequest { Signature = Png, Version = stale })));
+
+		await AcknowledgeAsync(Agent10, id);
+		var error = await Assert.ThrowsAsync<ConflictException>(() => AcknowledgeSeenAsync(id, stale));
+		Assert.Equal("This record is completed and can no longer be signed.", error.Message);
 	}
 
 	[Fact]

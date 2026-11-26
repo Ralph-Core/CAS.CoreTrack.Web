@@ -1,3 +1,4 @@
+using CAS.CoreTrack.Application.Common.Records;
 using CAS.CoreTrack.Application.Features.PerformanceEvaluations;
 using FluentValidation.Results;
 
@@ -7,6 +8,7 @@ namespace CAS.CoreTrack.Application.Tests.PerformanceEvaluation;
 public sealed class EvaluationValidatorTests
 {
 	private const string Png = Records.TestPngs.DataUrl;
+	private static readonly DateTime Seen = new(2026, 12, 3, 10, 0, 0);
 
 	private static CreateEvaluationRequest Valid() => new()
 	{
@@ -89,12 +91,12 @@ public sealed class EvaluationValidatorTests
 	}
 
 	[Fact]
-	public void BR_PEV_005_acknowledgement_needs_only_a_valid_signature()
+	public void BR_PEV_005_acknowledgement_needs_a_valid_signature_and_the_version_read()
 	{
 		var validator = new AcknowledgeEvaluationRequestValidator();
 
-		Assert.True(validator.Validate(new AcknowledgeEvaluationRequest { Signature = Png }).IsValid);
-		Assert.Equal(["Employee signature is required."],
+		Assert.True(validator.Validate(new AcknowledgeEvaluationRequest { Signature = Png, Version = Seen }).IsValid);
+		Assert.Equal(["Employee signature is required.", RecordVersion.RequiredMessage],
 			validator.Validate(new AcknowledgeEvaluationRequest()).Errors.Select(e => e.ErrorMessage));
 	}
 }

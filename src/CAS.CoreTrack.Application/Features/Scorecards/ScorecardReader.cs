@@ -15,6 +15,9 @@ internal sealed record ScorecardHeader : IScopedRecord
 	public int EvaluatorId { get; init; }
 	public int? CreatedBy { get; init; }
 	public DateTime CreatedAt { get; init; }
+
+	/// <summary>UpdatedAt ?? CreatedAt (RecordVersion, SEC M4).</summary>
+	public DateTime Version { get; init; }
 	public int? DepartmentId { get; init; }
 	public string? DepartmentName { get; init; }
 	public string? EmployeePosition { get; init; }
@@ -89,6 +92,7 @@ internal sealed class ScorecardReader(IUnitOfWork unitOfWork, IQueryExecutor exe
 				EvaluatorId = s.EvaluatorId,
 				CreatedBy = s.CreatedBy,
 				CreatedAt = s.CreatedAt,
+				Version = s.UpdatedAt ?? s.CreatedAt,
 				DepartmentId = s.DepartmentId,
 				DepartmentName = s.DepartmentName,
 				EmployeePosition = s.EmployeePosition,
@@ -176,6 +180,7 @@ internal sealed class ScorecardReader(IUnitOfWork unitOfWork, IQueryExecutor exe
 			SnapshotAt = header.SnapshotAt,
 			CreatedAt = header.CreatedAt,
 			CreatedBy = header.CreatedBy,
+			Version = header.Version,
 			Signatures = signatures.Select(g => new ScorecardSignatureDto
 			{
 				Role = g.Role,

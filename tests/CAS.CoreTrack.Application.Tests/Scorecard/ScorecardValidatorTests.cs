@@ -1,3 +1,4 @@
+using CAS.CoreTrack.Application.Common.Records;
 using CAS.CoreTrack.Application.Features.Scorecards;
 using CAS.CoreTrack.Infrastructure.Documents;
 using CAS.CoreTrack.Application.Common.Interfaces;
@@ -9,6 +10,7 @@ namespace CAS.CoreTrack.Application.Tests.Scorecard;
 public class ScorecardValidatorTests
 {
 	private const string Png = Records.TestPngs.DataUrl;
+	private static readonly DateTime Seen = new(2026, 12, 3, 10, 0, 0);
 
 	private static readonly CreateScorecardRequest Valid = new()
 	{
@@ -68,8 +70,8 @@ public class ScorecardValidatorTests
 
 		var errors = validator.Validate(new AcknowledgeScorecardRequest { AgentComments = " " }).Errors.Select(e => e.ErrorMessage);
 
-		Assert.Equal([ScorecardMessages.AgentCommentsRequired, ScorecardMessages.EmployeeSignatureRequired], errors);
-		Assert.True(validator.Validate(new AcknowledgeScorecardRequest { AgentComments = "I will improve.", Signature = Png }).IsValid);
+		Assert.Equal([ScorecardMessages.AgentCommentsRequired, ScorecardMessages.EmployeeSignatureRequired, RecordVersion.RequiredMessage], errors);
+		Assert.True(validator.Validate(new AcknowledgeScorecardRequest { AgentComments = "I will improve.", Signature = Png, Version = Seen }).IsValid);
 	}
 
 	// ---- SEC L5: bounded comments and period ----
@@ -108,9 +110,9 @@ public class ScorecardValidatorTests
 	{
 		var validator = new AcknowledgeScorecardRequestValidator();
 
-		Assert.True(validator.Validate(new AcknowledgeScorecardRequest { AgentComments = new string('x', 4000), Signature = Png }).IsValid);
+		Assert.True(validator.Validate(new AcknowledgeScorecardRequest { AgentComments = new string('x', 4000), Signature = Png, Version = Seen }).IsValid);
 		Assert.Equal([ScorecardMessages.AgentCommentsTooLong],
-			validator.Validate(new AcknowledgeScorecardRequest { AgentComments = new string('x', 4001), Signature = Png })
+			validator.Validate(new AcknowledgeScorecardRequest { AgentComments = new string('x', 4001), Signature = Png, Version = Seen })
 				.Errors.Select(e => e.ErrorMessage));
 		Assert.Equal("Agent comments/commitments must be 4,000 characters or fewer.", ScorecardMessages.AgentCommentsTooLong);
 	}

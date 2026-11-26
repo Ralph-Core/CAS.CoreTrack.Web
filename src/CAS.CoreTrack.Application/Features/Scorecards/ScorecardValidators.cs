@@ -126,7 +126,7 @@ public sealed class UpdateScorecardRequestValidator : AbstractValidator<UpdateSc
 	}
 }
 
-/// <summary>BR-SCR-004: comments or commitments, and a signature, are both required.</summary>
+/// <summary>BR-SCR-004: comments or commitments, and a signature, are both required; so is the version the employee read (SEC M4).</summary>
 public sealed class AcknowledgeScorecardRequestValidator : AbstractValidator<AcknowledgeScorecardRequest>
 {
 	public AcknowledgeScorecardRequestValidator()
@@ -136,6 +136,7 @@ public sealed class AcknowledgeScorecardRequestValidator : AbstractValidator<Ack
 		RuleFor(x => x.AgentComments).MaximumLength(ScorecardRules.MaxCommentLength)
 			.WithMessage(ScorecardMessages.AgentCommentsTooLong); // SEC L5
 		ScorecardRules.Signature(RuleFor(x => x.Signature), ScorecardMessages.EmployeeSignatureRequired);
+		RuleFor(x => x.Version).NotNull().WithMessage(RecordVersion.RequiredMessage);
 	}
 }
 

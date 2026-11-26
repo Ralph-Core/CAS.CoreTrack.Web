@@ -22,6 +22,9 @@ internal sealed record EvaluationHeader : IScopedRecord
 	public int EvaluatorId { get; init; }
 	public int? CreatedBy { get; init; }
 	public DateTime CreatedAt { get; init; }
+
+	/// <summary>UpdatedAt ?? CreatedAt (RecordVersion, SEC M4).</summary>
+	public DateTime Version { get; init; }
 	public int? DepartmentId { get; init; }
 	public string? DepartmentName { get; init; }
 	public string? EmployeePosition { get; init; }
@@ -81,6 +84,7 @@ internal sealed class EvaluationReader(IUnitOfWork unitOfWork, IQueryExecutor ex
 				EvaluatorId = e.EvaluatorId,
 				CreatedBy = e.CreatedBy,
 				CreatedAt = e.CreatedAt,
+				Version = e.UpdatedAt ?? e.CreatedAt,
 				DepartmentId = e.DepartmentId,
 				DepartmentName = e.DepartmentName,
 				EmployeePosition = e.EmployeePosition,
@@ -169,6 +173,7 @@ internal sealed class EvaluationReader(IUnitOfWork unitOfWork, IQueryExecutor ex
 			SnapshotAt = header.SnapshotAt,
 			CreatedAt = header.CreatedAt,
 			CreatedBy = header.CreatedBy,
+			Version = header.Version,
 			Signatures = signatures.Select(g => new EvaluationSignatureDto
 			{
 				Role = g.Role,

@@ -8,8 +8,10 @@ import { SignatureField } from "@features/scorecards/components/SignatureField";
 import { useAcknowledgeForm } from "@features/scorecards/hooks/useAcknowledgeForm";
 
 /** The acknowledgement form: Agent Comments/Commitments, the employee's signature, Submit (old EmployeeAcknowledgement.jsx). */
-export function AcknowledgeFormPanel({ id, employeeName }: { id: number; employeeName?: string | null }) {
-  const { form, submit, isSubmitting } = useAcknowledgeForm(id);
+export function AcknowledgeFormPanel({
+  id, version, employeeName,
+}: { id: number; version: string; employeeName?: string | null }) {
+  const { form, submit, isSubmitting } = useAcknowledgeForm(id, version);
   const { errors } = form.formState;
   const commentsId = useId();
 

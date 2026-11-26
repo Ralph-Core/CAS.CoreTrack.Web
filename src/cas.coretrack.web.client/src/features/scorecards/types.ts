@@ -96,6 +96,8 @@ export interface ScorecardDetailDto {
   snapshotAt?: string | null;
   createdAt: string;
   createdBy?: number | null;
+  /** `UpdatedAt ?? CreatedAt`: sent back unchanged with the acknowledgement; an edit since answers 409 (SEC M4). */
+  version: string;
   signatures: ScorecardSignatureDto[];
   /** The stored snapshot, never recomputed on read (BR-SCR-005). */
   summaryReport: ScorecardSummaryReportDto;
@@ -151,6 +153,8 @@ export interface AcknowledgeScorecardRequest {
   agentComments: string | null;
   /** D5 PNG data URL; stored as the 'employee' signature. */
   signature: string | null;
+  /** The loaded `ScorecardDetailDto.version` (required; SEC M4). */
+  version: string;
 }
 
 /** `ScorecardSummaryReportRequest` (query string of `GET /summary-report`). */

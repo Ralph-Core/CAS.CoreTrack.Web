@@ -283,6 +283,10 @@ public sealed class PerformanceEvaluationService(
 		var signature = await lifecycle.AddSignatureAsync(Policy, EvaluationReader.Ref(id), record,
 			EvaluationSigning.Employee, EvaluationSigning.Roles, request.Signature!, ct);
 
+		// BR-SIG-001 / BR-SIG-008 (SEC M4): the employee signs the evaluation they read. After the checks above (a hidden
+		// record stays 404, a completed one keeps its own 409); the signature just added is never saved.
+		RecordVersion.EnsureUnchanged(evaluation!, request.Version);
+
 		// BR-SIG-005: Completed in the same unit of work as the signature (Status is a concurrency token: a race is
 		// 409). BR-PEV-010: the snapshot rows are left as they are, frozen from here on.
 		lifecycle.Complete(record!, EvaluationSigning.Completion);

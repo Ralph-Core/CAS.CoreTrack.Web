@@ -13,7 +13,9 @@ import type {
   UpdateEvaluationRequest,
 } from "@features/performanceEvaluations/types";
 import { MOCK_ROLE, mockUser } from "./fixtures";
-import { DEPARTMENTS, PDF, PEOPLE, SFR3, TEAMS, manilaNow, nameOf, person, report } from "./scorecards";
+import {
+  DEPARTMENTS, PDF, PEOPLE, RECORD_CHANGED, RECORD_CHANGED_RELOAD, SFR3, TEAMS, manilaNow, nameOf, person, report,
+} from "./scorecards";
 
 /**
  * Mirrors PerformanceEvaluationsController for UI work: the DTO shapes, the envelope, 400 field keys, 404
@@ -118,7 +120,7 @@ function evaluation(
     additionalRemarks: id % 2 === 0 ? "Keep it up." : null,
     status: signed ? "Completed" : "Pending",
     isSignedByEmployee: signed,
-    snapshotAt: `${end}T09:00:00`, createdAt: `${end}T09:00:00`, createdBy: evaluatorId,
+    snapshotAt: `${end}T09:00:00`, createdAt: `${end}T09:00:00`, createdBy: evaluatorId, version: `${end}T09:00:00`,
     signatures: [
       { role: "supervisor", signedByEmployeeId: evaluatorId, signerName: evaluatorName, signature: TINY_PNG, signedAt: `${end}T09:00:00` },
       ...(signed ? [{ role: "employee", signedByEmployeeId: employeeId, signerName: nameOf(employee), signature: TINY_PNG, signedAt: `${end}T15:30:00` }] : []),
@@ -283,7 +285,7 @@ export const evaluationHandlers = [
       evaluationDate: body.evaluationDate!, sections: result.sections, overallScore: result.overall,
       ratingId: result.band?.ratingId, ratingLabel: result.band?.label,
       strengths: body.strengths, areasForImprovement: body.areasForImprovement, additionalRemarks: body.additionalRemarks,
-      createdAt: manilaNow(), snapshotAt: manilaNow(),
+      createdAt: manilaNow(), snapshotAt: manilaNow(), version: manilaNow(),
       signatures: [{ role: "supervisor", signedByEmployeeId: ME, signerName: nameOf(person(ME)!), signature: body.supervisorSignature!, signedAt: manilaNow() }],
     });
     rows = [created, ...rows];
@@ -303,6 +305,7 @@ export const evaluationHandlers = [
     const updated: EvaluationDetailDto = {
       ...found, sections: result.sections, overallScore: result.overall, ratingId: band?.ratingId, ratingLabel: band?.label,
       strengths: body.strengths, areasForImprovement: body.areasForImprovement, additionalRemarks: body.additionalRemarks, snapshotAt: manilaNow(),
+      version: manilaNow(), // SEC M4: every edit moves the version
     };
     rows = rows.map((r) => (r.id === found.id ? updated : r));
     return ok(updated, "Performance evaluation updated successfully.");
@@ -320,8 +323,10 @@ export const evaluationHandlers = [
     const body = (await request.json()) as AcknowledgeEvaluationRequest;
     const sig = body.signature ? signatureProblem(body.signature) : SCORECARD_MESSAGES.employeeSignatureRequired;
     if (sig) return invalid({ Signature: [sig] });
+    if (!body.version) return invalid({ Version: [RECORD_CHANGED_RELOAD] });
     if (found.employeeId !== ME) return fail(409, "Only the employee this evaluation is about can acknowledge it.");
     if (found.isSignedByEmployee) return fail(409, "This record is completed and can no longer be signed.");
+    if (body.version !== found.version) return fail(409, RECORD_CHANGED); // SEC M4
     const signed: EvaluationDetailDto = {
       ...found, status: "Completed", isSignedByEmployee: true,
       signatures: [...found.signatures, { role: "employee", signedByEmployeeId: ME, signerName: found.employeeName, signature: body.signature!, signedAt: manilaNow() }],

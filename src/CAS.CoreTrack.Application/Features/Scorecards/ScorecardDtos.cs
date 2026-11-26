@@ -64,6 +64,12 @@ public sealed record ScorecardDetailDto
 	public DateTime CreatedAt { get; init; }
 	public int? CreatedBy { get; init; }
 
+	/// <summary>
+	/// The record's version (<c>UpdatedAt ?? CreatedAt</c>, <see cref="Common.Records.RecordVersion"/>). The acknowledgement
+	/// sends back the one it loaded; a record edited since answers 409 (BR-SIG-001, SEC M4).
+	/// </summary>
+	public DateTime Version { get; init; }
+
 	public IReadOnlyList<ScorecardSignatureDto> Signatures { get; init; } = [];
 
 	/// <summary>The stored snapshot, never recomputed on read (BR-SCR-005).</summary>
@@ -188,6 +194,9 @@ public sealed record AcknowledgeScorecardRequest
 
 	/// <summary>D5 PNG data URL; stored as the 'employee' signature.</summary>
 	public string? Signature { get; init; }
+
+	/// <summary>Required: <see cref="ScorecardDetailDto.Version"/> as loaded; a different one is 409 (SEC M4).</summary>
+	public DateTime? Version { get; init; }
 }
 
 /// <summary>The live Summary Report preview on the entry form, before anything is saved.</summary>
