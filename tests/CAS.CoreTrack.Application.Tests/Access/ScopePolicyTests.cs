@@ -615,3 +615,36 @@ public class ScopePolicyTests
 	public void BR_ACC_003_BestSeniorRank(string[] codes, int? expected) =>
 		Assert.Equal(expected, AccessTypeCodes.BestSeniorRank(codes));
 }
+
+/// <summary>
+/// SEC M2 guard: decision #2 = D2 (BR-PEV-011) gives HR_PERSONNEL record reach in Performance Evaluation ONLY. The
+/// HR access list grants HR_PERSONNEL to whoever holds a listed email, so any other policy that lets HR reach a
+/// record would open that module to every listed login too (the HR-list residual). Reflects over every static
+/// policy, so a policy added later is covered without editing this test.
+/// </summary>
+public class ScopePolicyHrReachGuardTests
+{
+	private static IEnumerable<string> OtherPolicyNames() =>
+		typeof(ScopePolicies).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
+			.Where(f => f.FieldType == typeof(ScopePolicy) && f.Name != nameof(ScopePolicies.PerformanceEvaluation))
+			.Select(f => f.Name);
+
+	public static TheoryData<string> PoliciesOtherThanPerformanceEvaluation() => new(OtherPolicyNames());
+
+	[Theory]
+	[MemberData(nameof(PoliciesOtherThanPerformanceEvaluation))]
+	public void SEC_M2_HrPersonnel_ReachesNothing_OutsidePerformanceEvaluation(string policyName)
+	{
+		var policy = (ScopePolicy)typeof(ScopePolicies).GetField(policyName)!.GetValue(null)!;
+
+		Assert.True(policy.ReachOf(HrPersonnel) == RecordReach.None,
+			$"ScopePolicies.{policyName} gives {HrPersonnel} reach {policy.ReachOf(HrPersonnel)}. Decision #2 = D2 " +
+			"(BR-PEV-011): HR reaches SFR3 Performance Evaluation only, and every login on the HR access list holds " +
+			$"{HrPersonnel}, so any other reach opens this module to the whole list (the HR-list residual). Widen it only " +
+			"when decision #2 is re-answered, and then revisit the HR access list.");
+	}
+
+	[Fact]
+	public void SEC_M2_TheGuardSeesThePolicies() =>
+		Assert.Contains(nameof(ScopePolicies.EmployeeRecord), OtherPolicyNames());
+}
