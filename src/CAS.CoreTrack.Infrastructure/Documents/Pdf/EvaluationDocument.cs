@@ -107,7 +107,8 @@ public sealed class EvaluationDocument(EvaluationDetailDto evaluation) : IDocume
 					SummaryReportPdf.BodyCell(table.Cell(), Grade(item.Score));
 				}
 			});
-			// BR-PEV-002: the weighted contribution (average x weight / 100), as saved; the column adds up to the overall.
+			// BR-PEV-002: the weighted contribution (average x weight / 100), as saved, printed to 3 dp; the unrounded
+			// contributions add up to the overall; the printed ones may miss it by a rounding step (see SectionRating).
 			column.Item().AlignRight().PaddingTop(2).Text($"Section Rating: {SectionRating(section.Rating)}").Bold();
 		});
 
@@ -179,8 +180,10 @@ public sealed class EvaluationDocument(EvaluationDetailDto evaluation) : IDocume
 			column.Item().Text(signature is null ? "" : signature.SignedAt.ToString("MMMM dd, yyyy h:mm tt", Culture));
 		});
 
-	// Formats pinned by tests. BR-PEV-002/003: ratings and the overall print to 3 dp so the column adds up to the overall
-	// exactly as stored (2.4 + 1.596 = 3.996, never "2.40 + 1.60 = 4.00" beside 3.996).
+	// Formats pinned by tests. BR-PEV-002/003: ratings and the overall print to 3 dp, the overall's own precision, so the
+	// column reads against the stored overall (2.4 + 1.596 = 3.996, never "2.40 + 1.60 = 4.00" beside 3.996). Each rating
+	// is rounded on its own, so when a contribution has more than 3 decimals the printed column can miss the printed
+	// overall (rounded once, BR-PEV-003) by a thousandth or so; the overall is never recomputed from the printed figures.
 	internal static string SectionRating(decimal rating) => rating.ToString("0.000", Culture);
 	internal static string Overall(decimal? overall) => overall?.ToString("0.000", Culture) ?? "-";
 	internal static string Grade(decimal score) => score.ToString("0.00", Culture);
