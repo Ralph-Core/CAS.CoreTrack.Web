@@ -1,5 +1,5 @@
 using System.Globalization;
-using System.Text.RegularExpressions;
+
 using CAS.CoreTrack.Application.Features.Scorecards;
 using QuestPDF.Fluent;
 using QuestPDF.Helpers;
@@ -12,11 +12,10 @@ namespace CAS.CoreTrack.Infrastructure.Documents.Pdf;
 /// table columns, date formats), filled from the STORED record (BR-SCR-005). The SFR3 cards appear only
 /// as the record's frozen flags say (BR-SCR-003); this class never decides which cards apply.
 /// </summary>
-public sealed partial class ScorecardDocument(ScorecardDetailDto scorecard) : IDocument, IDisposable
+public sealed class ScorecardDocument(ScorecardDetailDto scorecard) : IDocument, IDisposable
 {
 	private const float FontSize = 10;
 	private static readonly CultureInfo Culture = CultureInfo.InvariantCulture;
-	private static readonly string Header = "#F0F0F0";
 
 	private readonly List<Image> _images = [];
 
@@ -32,7 +31,7 @@ public sealed partial class ScorecardDocument(ScorecardDetailDto scorecard) : ID
 	/// FR Minor 4: the SFR3 METRICS REPORT section exists only when a frozen card flag says so; with neither
 	/// card it is left out entirely, as in the old template (SFR3 departments only).
 	/// </summary>
-	internal bool HasSfr3Section => scorecard.SummaryReport.ShowSfr3Metrics || scorecard.SummaryReport.ShowSfr3Aggregates;
+	internal bool HasSfr3Section => SummaryReportPdf.HasSfr3Section(scorecard.SummaryReport);
 
 	public void Compose(IDocumentContainer container) =>
 		container.Page(page =>
@@ -45,8 +44,8 @@ public sealed partial class ScorecardDocument(ScorecardDetailDto scorecard) : ID
 				column.Spacing(10);
 				column.Item().AlignCenter().Text("SCORECARD REPORT").Bold().FontSize(16);
 				column.Item().Element(EmployeeInformation);
-				column.Item().Element(EvaluationSummary);
-				if (HasSfr3Section) column.Item().Element(Sfr3Report);
+				column.Item().Element(c => SummaryReportPdf.Summary(c, scorecard.SummaryReport, Period()));
+				if (HasSfr3Section) column.Item().Element(c => SummaryReportPdf.Sfr3Report(c, scorecard.SummaryReport, Period()));
 				column.Item().Element(Comments);
 				column.Item().Element(Signatures);
 			});
@@ -75,157 +74,6 @@ public sealed partial class ScorecardDocument(ScorecardDetailDto scorecard) : ID
 		table.Cell().PaddingVertical(2).Text(label).Bold();
 		table.Cell().PaddingVertical(2).Text(value);
 	}
-
-	// ---- Evaluation Summary Report ----
-
-	private void EvaluationSummary(IContainer container) =>
-		container.Column(column =>
-		{
-			var summary = scorecard.SummaryReport;
-			column.Spacing(6);
-			column.Item().Text("EVALUATION SUMMARY REPORT").Bold().FontSize(12);
-			column.Item().Row(row =>
-			{
-				row.RelativeItem().Border(1).BorderColor(Colors.Grey.Lighten1).Padding(6).Column(c =>
-				{
-					c.Item().AlignCenter().Text("Absences").Bold();
-					c.Item().AlignCenter().Text(summary.AbsenceCount.ToString(Culture));
-				});
-				row.ConstantItem(10);
-				row.RelativeItem().Border(1).BorderColor(Colors.Grey.Lighten1).Padding(6).Column(c =>
-				{
-					c.Item().AlignCenter().Text("Lates").Bold();
-					c.Item().AlignCenter().Text(summary.LateCount.ToString(Culture));
-				});
-			});
-
-			column.Item().Text("Attendance List").Bold();
-			column.Item().Text($"{Period()} attendance and absence records.").Italic();
-			column.Item().Table(table =>
-			{
-				table.ColumnsDefinition(c =>
-				{
-					c.RelativeColumn(2);
-					c.RelativeColumn(3);
-					c.RelativeColumn(3);
-					c.RelativeColumn(2);
-					c.RelativeColumn(2);
-					c.RelativeColumn(2);
-				});
-				table.Header(h =>
-				{
-					foreach (var title in new[] { "Shift Date", "Shift Start", "Shift End", "Late", "Undertime", "Tag" })
-						HeaderCell(h.Cell(), title);
-				});
-				foreach (var a in summary.Attendance)
-				{
-					BodyCell(table.Cell(), a.ShiftDate.ToString("MM/dd/yyyy", Culture));
-					BodyCell(table.Cell(), a.ShiftStart?.ToString("MM/dd/yyyy hh:mm tt", Culture) ?? "");
-					BodyCell(table.Cell(), a.ShiftEnd?.ToString("MM/dd/yyyy hh:mm tt", Culture) ?? "");
-					BodyCell(table.Cell(), a.Late?.ToString() ?? "-");
-					BodyCell(table.Cell(), a.Undertime?.ToString() ?? "-");
-					BodyCell(table.Cell(), string.IsNullOrEmpty(a.AttendanceRemarks) ? "-" : a.AttendanceRemarks);
-				}
-			});
-		});
-
-	// ---- SFR3 Metrics Report ----
-
-	private void Sfr3Report(IContainer container) =>
-		container.Column(column =>
-		{
-			column.Spacing(4);
-			column.Item().Text("SFR3 METRICS REPORT").Bold().FontSize(12);
-			var summary = scorecard.SummaryReport;
-
-			if (summary.ShowSfr3Metrics)
-			{
-				column.Item().Text("SFR3 Performance Metrics").Bold();
-				column.Item().Text($"Performance metrics over the evaluation period {Period()}").Italic();
-				if (summary.Sfr3Metrics.Count == 0)
-					column.Item().Text("No available report — SFR3 performance metrics have not been recorded for this evaluation period yet.")
-						.Italic().FontColor(Colors.Grey.Medium);
-				else
-					column.Item().Element(c => MetricsTable(c, summary.Sfr3Metrics));
-			}
-
-			if (summary.ShowSfr3Aggregates)
-			{
-				column.Item().PaddingTop(6).Text("SFR3 Scorecard Aggregate").Bold();
-				column.Item().Text($"Scorecard aggregate over the evaluation period {Period()}").Italic();
-				if (summary.Sfr3Aggregates.Count == 0)
-					column.Item().Text("No available report — the SFR3 scorecard aggregate has not been recorded for this evaluation period yet.")
-						.Italic().FontColor(Colors.Grey.Medium);
-				else
-					column.Item().Element(c => AggregateTable(c, summary.Sfr3Aggregates));
-			}
-		});
-
-	private static void MetricsTable(IContainer container, IReadOnlyList<ScorecardScoreDto> rows)
-	{
-		// Same column rules as the old helper: PPH/Points/Hours when the notes carry them, the three win
-		// rates when they carry those, always Start of Period, Score and Notes.
-		var sample = rows.FirstOrDefault(r => !string.IsNullOrEmpty(r.Notes))?.Notes ?? "";
-		var pph = PphRegex().IsMatch(sample) || PointsRegex().IsMatch(sample);
-		var winRate = TotalWinRegex().IsMatch(sample) || FairSignRegex().IsMatch(sample);
-
-		var titles = new List<string> { "Start of Period", "Score" };
-		if (pph) titles.AddRange(["PPH", "Points", "Hours"]);
-		if (winRate) titles.AddRange(["Total Win Rate", "Fair Sign Rate", "Move In Success"]);
-		titles.Add("Notes");
-
-		container.Table(table =>
-		{
-			table.ColumnsDefinition(c =>
-			{
-				foreach (var title in titles)
-					if (title == "Notes") c.RelativeColumn(3); else c.RelativeColumn();
-			});
-			table.Header(h =>
-			{
-				foreach (var title in titles) HeaderCell(h.Cell(), title);
-			});
-			foreach (var row in rows)
-			{
-				var notes = row.Notes ?? "";
-				var fill = TierColor(notes);
-				BodyCell(table.Cell(), row.PeriodStartDate.ToString("MM/dd/yyyy", Culture), fill);
-				BodyCell(table.Cell(), row.PerformanceScore?.ToString("0.00", Culture) ?? "-", fill);
-				if (pph)
-				{
-					BodyCell(table.Cell(), Capture(PphRegex(), notes), fill);
-					BodyCell(table.Cell(), Capture(PointsRegex(), notes), fill);
-					BodyCell(table.Cell(), Capture(HoursRegex(), notes), fill);
-				}
-				if (winRate)
-				{
-					BodyCell(table.Cell(), Capture(TotalWinValueRegex(), notes), fill);
-					BodyCell(table.Cell(), Capture(FairSignValueRegex(), notes), fill);
-					BodyCell(table.Cell(), Capture(MoveInRegex(), notes), fill);
-				}
-				table.Cell().Background(fill ?? Colors.White).Border(0.5f).BorderColor(Colors.Grey.Lighten1).Padding(3).Text(notes);
-			}
-		});
-	}
-
-	private static void AggregateTable(IContainer container, IReadOnlyList<ScorecardScoreDto> rows) =>
-		container.Table(table =>
-		{
-			table.ColumnsDefinition(c => { c.RelativeColumn(); c.RelativeColumn(); c.RelativeColumn(); c.RelativeColumn(); });
-			table.Header(h =>
-			{
-				foreach (var title in new[] { "Month", "Performance Score", "Scorecard Cadence", "Color" })
-					HeaderCell(h.Cell(), title);
-			});
-			foreach (var row in rows)
-			{
-				var fill = AggregateColor(row.Color);
-				BodyCell(table.Cell(), row.PeriodStartDate.ToString("MMM yyyy", Culture), fill);
-				BodyCell(table.Cell(), row.PerformanceScore?.ToString("0.00", Culture) ?? "-", fill);
-				BodyCell(table.Cell(), string.IsNullOrWhiteSpace(row.Cadence) ? "-" : row.Cadence, fill);
-				BodyCell(table.Cell(), string.IsNullOrWhiteSpace(row.Color) ? "-" : row.Color, fill);
-			}
-		});
 
 	// ---- Comments and Commitments ----
 
@@ -278,46 +126,11 @@ public sealed partial class ScorecardDocument(ScorecardDetailDto scorecard) : ID
 
 	// ---- helpers ----
 
+	/// <summary>Kept for the tests that pin the tint rule (FR Minor 2).</summary>
+	internal static string? TierColor(string notes) => SummaryReportPdf.TierColor(notes);
+
 	private string Period() => $"{Date(scorecard.PeriodStartDate)} - {Date(scorecard.PeriodEndDate)}";
 
 	private static string Date(DateOnly date) => date.ToString("MMMM dd, yyyy", Culture);
 
-	private static void HeaderCell(IContainer cell, string text) =>
-		cell.Background(Header).Border(0.5f).BorderColor(Colors.Grey.Lighten1).Padding(3).AlignCenter().Text(text).Bold();
-
-	private static void BodyCell(IContainer cell, string text, string? fill = null) =>
-		cell.Background(fill ?? Colors.White).Border(0.5f).BorderColor(Colors.Grey.Lighten1).Padding(3).AlignCenter().Text(text);
-
-	private static string Capture(Regex regex, string notes)
-	{
-		var match = regex.Match(notes);
-		return match.Success ? match.Groups[1].Value : "-";
-	}
-
-	// Row tint from "Tier: Green" style notes (old GetTierColorFromNotes); null = no tint. FR Minor 2: the
-	// "tier" prefix is required, as in the client (sfr3.ts metricTone), so "entered" is not red.
-	internal static string? TierColor(string notes) =>
-		TierRegex().Match(notes) is { Success: true } m ? Tint(m.Groups[1].Value) : null;
-
-	private static string? AggregateColor(string? color) =>
-		string.IsNullOrWhiteSpace(color) ? null : Tint(color.Trim());
-
-	private static string? Tint(string name) => name.ToLowerInvariant() switch
-	{
-		"green" => "#F0FDF4",
-		"yellow" => "#FFFBEB",
-		"red" => "#FEF2F2",
-		"grey" or "gray" => "#F3F4F6",
-		_ => null,
-	};
-
-	[GeneratedRegex(@"PPH:\s*([0-9.]+)", RegexOptions.IgnoreCase)] private static partial Regex PphRegex();
-	[GeneratedRegex(@"Points:\s*([0-9.]+)", RegexOptions.IgnoreCase)] private static partial Regex PointsRegex();
-	[GeneratedRegex(@"Hours:\s*([0-9.]+)", RegexOptions.IgnoreCase)] private static partial Regex HoursRegex();
-	[GeneratedRegex(@"Total Win Rate", RegexOptions.IgnoreCase)] private static partial Regex TotalWinRegex();
-	[GeneratedRegex(@"Fair Sign Rate", RegexOptions.IgnoreCase)] private static partial Regex FairSignRegex();
-	[GeneratedRegex(@"Total Win Rate\s*=\s*([0-9.]+%?)", RegexOptions.IgnoreCase)] private static partial Regex TotalWinValueRegex();
-	[GeneratedRegex(@"Fair Sign Rate\s*=\s*([0-9.]+%?)", RegexOptions.IgnoreCase)] private static partial Regex FairSignValueRegex();
-	[GeneratedRegex(@"Move In Success\s*=\s*([0-9.]+%?)", RegexOptions.IgnoreCase)] private static partial Regex MoveInRegex();
-	[GeneratedRegex(@"tier[:\-\s]*\s*(red|green|yellow)", RegexOptions.IgnoreCase)] private static partial Regex TierRegex();
 }

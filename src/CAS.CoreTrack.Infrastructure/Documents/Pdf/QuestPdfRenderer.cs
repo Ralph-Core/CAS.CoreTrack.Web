@@ -1,4 +1,5 @@
 using CAS.CoreTrack.Application.Common.Documents;
+using CAS.CoreTrack.Application.Features.PerformanceEvaluations;
 using CAS.CoreTrack.Application.Features.Scorecards;
 using QuestPDF.Fluent;
 using QuestPDF.Drawing;
@@ -18,6 +19,7 @@ public sealed class QuestPdfRenderer : IPdfRenderer
 		new Dictionary<string, (Type, Func<object, IDocument>)>(StringComparer.Ordinal)
 		{
 			[ScorecardDocumentService.PdfTemplate] = (typeof(ScorecardDetailDto), model => new ScorecardDocument((ScorecardDetailDto)model)),
+			[EvaluationDocumentService.PdfTemplate] = (typeof(EvaluationDetailDto), model => new EvaluationDocument((EvaluationDetailDto)model)),
 		};
 
 	public Task<byte[]> RenderAsync<TModel>(string templateName, TModel model, CancellationToken ct = default)
