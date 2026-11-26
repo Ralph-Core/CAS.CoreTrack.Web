@@ -175,6 +175,10 @@ Test names use the rule ID, e.g. `BR_CCH_002_OthersTickedWithoutText_Returns400`
 - BR-CCH-007: Given a Completed log, when its creator (a TL) deletes it, then the answer is 409.
 - BR-CCH-007: Given a Completed log, when Admin, OM or BPM deletes it, then it is deleted (soft).
 - BR-CCH-007: Given a Pending log, when its creator deletes it, then it is deleted.
+- BR-CCH-006: Given a create request whose DepartmentId (12) differs from the server-resolved department (7), then it is refused (400) on DepartmentId.
+- BR-ACC-004: Given a supervisor creates a log with themselves as the employee, then it is refused and nothing is saved.
+- BR-ACC-002: Given a Pending log, when anyone other than the coached employee who can see it tries to acknowledge, then the answer is 409; the coached employee succeeds.
+- BR-CCH-003: Given a log already holding 5 live PDFs, when an edit removes one and adds one, then it is accepted (the cap counts live attachments after the edit); when an edit adds a sixth live one, then it is refused (400).
 
 ## Roles and permissions
 
@@ -187,9 +191,9 @@ Reach per access type is BR-ACC-001; the table shows the action permissions. Gra
 | Admin, OM, BPM, DL, STL, TL | `coaching.create` | Save a log about someone else (BR-ACC-004) |
 | Admin, OM, BPM, DL, STL, TL | `coaching.edit` | Edit while Pending (Admin/OM/BPM any, DL/STL/TL their own) |
 | Admin, OM, BPM, DL, STL, TL | `coaching.delete` | Delete (Admin/OM/BPM any; DL/STL/TL their own, Pending only; BR-CCH-007) |
-| Every access type including Agent | `coaching.acknowledge` | Open and acknowledge logs about themselves (BR-ACC-002) |
+| Every access type except HR_PERSONNEL | `coaching.acknowledge` | Open and acknowledge logs about themselves (BR-ACC-002) |
 | Agent | `coaching.view` | Own logs only |
-| HR Personnel | none | No Coaching reach (decision #2 = D2, BR-ACC-001); HR reaches only its own logs through My Records, see open question (ac) |
+| HR Personnel | none | No coaching permission (decision #2 = D2, BR-ACC-001). HR is granted the My Records menu row (BR-ACC-002), but an HR-only caller is refused (403) on view and acknowledge until open question (d) is answered, as for Scorecard. A person holding HR plus another access type uses that type's grants. |
 
 Menus: a Coaching group under Performance with Data Entry, Dashboard and My Records (HR sees
 the group and My Records only).
@@ -225,8 +229,5 @@ The lettered items are in `docs/BUSINESS-RULES.md` under "Open questions for Ral
 - (z) Migrated attachment files: the old files are not in the CoreTrack file store, so migrated
   logs have no attachment download until Ralph copies them.
 - (aa) `Migration/05_Coaching_Migration.sql` having run on the dev database is unconfirmed.
-- (ab) The 5-PDF cap, 409 instead of the old 403, and no approval email on a creator's delete of a
-  signed log: confirm.
-- (ac) HR My Records for Coaching, as Scorecard (open question (d)). The grants working copy in
-  `App_Menus_And_Grants.sql` also still lists `coaching.view` for HR_PERSONNEL; the Plan 04 rule is
+- (ac) HR: holds no coaching permission (D2); the Coaching My Records menu row is granted to HR (BR-ACC-002) but an HR-only caller is refused until Scorecard open question (d) is answered.
   that HR holds none (D2). Reconcile before the grants are run.
