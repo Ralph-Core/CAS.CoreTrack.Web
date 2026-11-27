@@ -22,6 +22,13 @@ export const ROUTES = {
   coachingDetail: "/coaching/:id",
   coachingEdit: "/coaching/:id/edit",
   coachingAcknowledge: "/coaching/:id/acknowledge",
+  /** PIP (Plan 05). `my-records` is fixed by DashboardModuleCatalog (Home's module row links to it). */
+  pips: "/pips",
+  pipNew: "/pips/new",
+  pipMyRecords: "/pips/my-records",
+  pipDetail: "/pips/:id",
+  pipEdit: "/pips/:id/edit",
+  pipAcknowledge: "/pips/:id/acknowledge",
   unauthorized: "/unauthorized",
 } as const;
 
@@ -44,4 +51,7 @@ export const ROUTE_TITLES: Record<string, string> = {
   "/coaching": "Coaching",
   "/coaching/new": "Data Entry",
   "/coaching/my-records": "Coaching Records",
+  "/pips": "PIP",
+  "/pips/new": "Data Entry",
+  "/pips/my-records": "PIP Records",
 };

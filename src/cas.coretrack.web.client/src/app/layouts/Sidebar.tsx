@@ -52,14 +52,14 @@ const ICONS: Record<string, Icon> = { tags: IconTags, package: IconPackage, sett
  * The seed (App_Menus_And_Grants.sql) leaves most CoreTrack icons NULL, so the routes it
  * defines get one here; without them the collapsed rail would be a column of identical icons.
  * A server-set icon name still wins. A module group's pages carry no icon of their own (the group
- * has it), so "/scorecards", "/performance-evaluations" and "/coaching" are deliberately absent.
+ * has it), so "/scorecards", "/performance-evaluations", "/coaching" and "/pips" are deliberately absent.
  */
 const ICONS_BY_PATH: Record<string, Icon> = {
   "/": IconLayoutDashboard,
   "#scorecard": IconClipboardCheck,
   "#performance-evaluation": IconStar,
   "#coaching": IconMessages,
-  "/pips": IconTargetArrow,
+  "#pip": IconTargetArrow,
   "/violation-reports": IconAlertTriangle,
   "/policies": IconFileText,
   "/file-manager": IconFolder,

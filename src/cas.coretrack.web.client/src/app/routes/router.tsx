@@ -24,6 +24,12 @@ import CoachingDetailPage from "@features/coaching/pages/CoachingDetailPage";
 import CoachingEditPage from "@features/coaching/pages/CoachingEditPage";
 import CoachingEntryPage from "@features/coaching/pages/CoachingEntryPage";
 import MyCoachingPage from "@features/coaching/pages/MyCoachingPage";
+import MyPipsPage from "@features/pips/pages/MyPipsPage";
+import PipAcknowledgePage from "@features/pips/pages/PipAcknowledgePage";
+import PipDashboardPage from "@features/pips/pages/PipDashboardPage";
+import PipDetailPage from "@features/pips/pages/PipDetailPage";
+import PipEditPage from "@features/pips/pages/PipEditPage";
+import PipEntryPage from "@features/pips/pages/PipEntryPage";
 import { HrModeShell } from "@shared/coretrack/components/HrModeShell";
 
 export const router = createBrowserRouter(
@@ -111,6 +117,27 @@ export const router = createBrowserRouter(
                 {
                   element: <PermissionGuard permission="coaching.acknowledge" />,
                   children: [{ path: ROUTES.coachingAcknowledge, element: <CoachingAcknowledgePage /> }],
+                },
+                // PIP (Plan 05). Guards spell the PipsController [HasPermission] strings.
+                {
+                  element: <PermissionGuard permission="pip.view" />,
+                  children: [
+                    { path: ROUTES.pips, element: <PipDashboardPage /> },
+                    { path: ROUTES.pipMyRecords, element: <MyPipsPage /> },
+                    { path: ROUTES.pipDetail, element: <PipDetailPage /> },
+                  ],
+                },
+                {
+                  element: <PermissionGuard permission="pip.create" />,
+                  children: [{ path: ROUTES.pipNew, element: <PipEntryPage /> }],
+                },
+                {
+                  element: <PermissionGuard permission="pip.edit" />,
+                  children: [{ path: ROUTES.pipEdit, element: <PipEditPage /> }],
+                },
+                {
+                  element: <PermissionGuard permission="pip.acknowledge" />,
+                  children: [{ path: ROUTES.pipAcknowledge, element: <PipAcknowledgePage /> }],
                 },
                 // Dev-only component showcase. `import.meta.env.DEV` is the literal `false` in a
                 // production build, so this branch and its lazy import are dropped from the bundle.
