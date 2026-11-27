@@ -29,6 +29,21 @@ public static class PipRules
 	public const int MaxNotes = 50;
 
 	/// <summary>
+	/// SEC Info I1: every PIP and check-in date lies in this range (400 on the field), well inside SQL Server's DATETIME
+	/// (1753..9999), so an absurd date is a validation error and never a SqlDateTime overflow (500).
+	/// </summary>
+	public static readonly DateOnly MinDate = new(2000, 1, 1);
+
+	/// <inheritdoc cref="MinDate"/>
+	public static readonly DateOnly MaxDate = new(2100, 12, 31);
+
+	/// <summary>
+	/// SEC M1 (Plan 05 final review): a PIP holds at most this many live weekly check-ins, so one PIP (and its PDF)
+	/// cannot grow without bound. 26 = half a year of weekly check-ins; the old portal had no limit (open question).
+	/// </summary>
+	public const int MaxCheckIns = 26;
+
+	/// <summary>
 	/// Every rich field (Issue, IssueDetails, a check-in note) is an editor with tables and pasted screenshots in the
 	/// old portal (DataEntry.jsx:224-239, WeeklyCheckinLogModal.jsx), so each gets the Scorecard's Supervisor
 	/// Comments limits (BR-SCR-007) and the same order: PreCheck, sanitise, Check (Coaching's PerfConcerns pattern).

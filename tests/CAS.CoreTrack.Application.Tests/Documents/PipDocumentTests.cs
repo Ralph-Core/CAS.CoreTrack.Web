@@ -12,7 +12,7 @@ namespace CAS.CoreTrack.Application.Tests.Documents;
 /// bytes; content is asserted through the document's pinned texts and formats, which Compose prints verbatim, and the
 /// real renderer proves each variant lays out to a PDF.
 /// </summary>
-public sealed class PipDocumentTests
+public sealed class PipDocumentTests(Xunit.Abstractions.ITestOutputHelper output)
 {
 	static PipDocumentTests() => QuestPDF.Settings.License = LicenseType.Community;
 
@@ -156,6 +156,34 @@ public sealed class PipDocumentTests
 			CheckIns = [detail.CheckIns[0] with { Notes = [Note(1, "Objective 1", hostile)] }],
 		});
 
+		Assert.True(started.Elapsed < TimeSpan.FromSeconds(10), $"took {started.Elapsed}");
+	}
+
+	/// <summary>A single-colour 2000 x 4000 PNG (the largest image a rich field accepts), built once.</summary>
+	private static readonly Lazy<string> FullSizeImage = new(() => Records.TestPngs.SingleColour(2000, 4000));
+
+	[Fact]
+	public async Task SEC_H1_one_image_budget_per_pip_document_bounds_hundreds_of_full_size_images()
+	{
+		// Every rich field at its limit: 20 issues x 2 fields x 6 images, plus 3 check-ins x 6 notes x 6 images = 348
+		// images of 8,000,000 pixels. The document's budget (96,000,000) decodes twelve; the rest print the placeholder.
+		var field = string.Concat(Enumerable.Repeat($"<p><img src=\"{FullSizeImage.Value}\"></p>", 6));
+		Assert.True(RichTextPdf.RendersAsHtml(field));
+		Assert.Equal(96_000_000, PipDocument.DocumentPixelBudget);
+		var detail = Detail();
+		var started = System.Diagnostics.Stopwatch.StartNew();
+
+		await Render(detail with
+		{
+			Issues = Enumerable.Range(1, 20).Select(n => new PipIssueDto { IssueId = n, Issue = field, IssueDetails = field }).ToList(),
+			CheckIns = Enumerable.Range(1, 3).Select(n => detail.CheckIns[0] with
+			{
+				CheckInId = n,
+				Notes = Enumerable.Range(1, 6).Select(o => Note(o, $"Objective {o}", field)).ToList(),
+			}).ToList(),
+		}, "pip-image-budget");
+
+		output.WriteLine($"SEC H1 image-budget render: {started.Elapsed.TotalMilliseconds:F0} ms");
 		Assert.True(started.Elapsed < TimeSpan.FromSeconds(10), $"took {started.Elapsed}");
 	}
 

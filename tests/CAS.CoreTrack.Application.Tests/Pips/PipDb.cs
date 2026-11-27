@@ -7,7 +7,7 @@ namespace CAS.CoreTrack.Application.Tests.Pips;
 /// (references/database/Current/pip_tables.sql + pip_align_1's Status), so the PIP services run on the real
 /// CurrentApplicationDbContext model over SQLite.
 /// <para>Seed: review objectives 1-6 active in display order, 7 retired (the working assumption of six,
-/// BR-PIP-003).</para>
+/// BR-PIP-003). Admin is an "Operations Manager", TlA and TlB are "Team Lead"s (the L1 / L2 picker's set, SEC L1).</para>
 /// </summary>
 public sealed class PipDb : IDisposable
 {
@@ -76,6 +76,11 @@ public sealed class PipDb : IDisposable
 				(5, 'Communication', 5, 1),
 				(6, 'Process Compliance', 6, 1),
 				(7, 'Retired Objective', 7, 0);
+
+			-- SEC L1: L1 / L2 must be in the manager picker's set (a Team Lead or a Manager), so the people the tests
+			-- name as managers hold such titles: Admin (1) is the L2, TlA (2) the L1, TlB (3) another picker entry.
+			UPDATE app.OperationEmployeeView SET Position = 'Operations Manager' WHERE EmployeeId = 1;
+			UPDATE app.OperationEmployeeView SET Position = 'Team Lead' WHERE EmployeeId IN (2, 3);
 			""");
 	}
 

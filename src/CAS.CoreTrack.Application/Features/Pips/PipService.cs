@@ -120,10 +120,7 @@ public sealed class PipService(
 		// Ruling R7 / old EmployeeRepository.cs:42-55: active operations employees whose position names a Team Lead or a
 		// Manager, independent of the selected department. Managers are not record subjects, so no record scope.
 		var rows = await executor.ToListAsync(
-			_reader.Employees()
-				.Where(e => e.IsActive && (e.DepartmentId == OperationsEmployees.ExtraDepartmentId
-					|| e.CoreServiceId == OperationsEmployees.CoreServiceId))
-				.Where(e => e.Position != null && (e.Position.Contains("Team Lead") || e.Position.Contains("Manager")))
+			_reader.ManagerCandidates()
 				.Select(e => new { e.EmployeeId, Name = e.FirstName + " " + e.LastName })
 				.Distinct(), ct);
 
@@ -138,7 +135,7 @@ public sealed class PipService(
 
 		// BR-PIP-007 / ruling R7: the department and the position titles come from HRIS, decided by the server.
 		var placement = await _reader.PlacementAsync(request.EmployeeId, ct);
-		var (l1, l2) = await ManagersAsync(request.L1ManagerId, request.L2ManagerId, ct);
+		var (l1, l2) = await ManagersAsync(request.EmployeeId, request.L1ManagerId, request.L2ManagerId, current: (null, null), ct);
 
 		// BR-PIP-002: complete issues only, at least one; rich text sanitised and bounded.
 		var issues = _content.Issues(request.Issues);
@@ -180,11 +177,12 @@ public sealed class PipService(
 		Repository.Update(session!);
 
 		// After the scope and signed checks, so a 404 or 409 wins over a 400.
-		var (l1, l2) = await ManagersAsync(request.L1ManagerId, request.L2ManagerId, ct);
+		var (l1, l2) = await ManagersAsync(session!.EmployeeId, request.L1ManagerId, request.L2ManagerId,
+			current: (session.L1ManagerId, session.L2ManagerId), ct);
 		var issues = _content.Issues(request.Issues);
 
 		// Design §6.5 / ruling R7: the titles are refreshed on edit; the employee and department are not (BR-PIP-007).
-		var placement = await _reader.PlacementAsync(session!.EmployeeId, ct);
+		var placement = await _reader.PlacementAsync(session.EmployeeId, ct);
 		session.PositionTitle = placement?.Position ?? session.PositionTitle;
 		Apply(session, l1, l2, request.L1ManagerId, request.L2ManagerId, request.PeriodStart!.Value, request.PeriodEnd!.Value,
 			request.DurationStart, request.DurationEnd, request.FirstMonthEndReview, request.SecondMonthEndReview);
@@ -203,8 +201,12 @@ public sealed class PipService(
 	{
 		var session = await LoadTrackedAsync(id, ct, s => s.Signatures);
 
-		// BR-PIP-008: Admin/OM/BPM any, even signed; DL/STL/TL their own, only while the employee has not signed (409).
-		await scope.EnsureCanDeleteAsync(Policy, PipReader.Ref(id), PipSignedRecord.Of(session), ct);
+		// BR-PIP-008 (FR I2): Admin/OM/BPM any, even signed; DL/STL/TL their own, only while the employee has signed
+		// neither the PIP nor any live check-in (409). The check-ins are read AFTER the PIP, so a check-in signed in
+		// between has already moved the PIP's UpdatedAt token (its acknowledgement writes the PIP row) and the save 409s.
+		var checkInSigned = session is not null
+			&& (await _reader.CheckInSignedStatesAsync(id, exceptCheckInId: null, ct)).Any(signed => signed);
+		await scope.EnsureCanDeleteAsync(Policy, PipReader.Ref(id), PipSigning.DeleteRecord(PipSignedRecord.Of(session), checkInSigned), ct);
 
 		// BR-SIG-007 / ADR 0002: kept as history, no longer available; its check-ins are kept and unreachable with it.
 		session!.IsDeleted = true;
@@ -241,14 +243,37 @@ public sealed class PipService(
 
 	// ---- helpers ------------------------------------------------------------------------------
 
-	/// <summary>Ruling R7: L1 and L2 must be employees HRIS knows (400); their placements give the position titles.</summary>
-	private async Task<(ScorecardPlacement L1, ScorecardPlacement L2)> ManagersAsync(int? l1Id, int? l2Id, CancellationToken ct)
+	/// <summary>
+	/// Ruling R7: L1 and L2 must be employees HRIS knows (400); their placements give the position titles. SEC L1: a
+	/// NEW value (every value on create; on edit one that differs from <paramref name="current"/>) must also be in the
+	/// picker's set (<see cref="PipReader.ManagerCandidates"/>) and must not be the PIP's subject (400 keyed to the field).
+	/// An unchanged value is kept as it is, even when it has left the set (migrated PIPs).
+	/// </summary>
+	private async Task<(ScorecardPlacement L1, ScorecardPlacement L2)> ManagersAsync(int subjectEmployeeId, int? l1Id, int? l2Id,
+		(int? L1, int? L2) current, CancellationToken ct)
 	{
-		var l1 = await _reader.PlacementAsync(l1Id ?? 0, ct)
-			?? throw PipContent.Refused(nameof(CreatePipRequest.L1ManagerId), PipMessages.L1ManagerUnknown);
-		var l2 = await _reader.PlacementAsync(l2Id ?? 0, ct)
-			?? throw PipContent.Refused(nameof(CreatePipRequest.L2ManagerId), PipMessages.L2ManagerUnknown);
+		var l1 = await ManagerAsync(subjectEmployeeId, l1Id, current.L1, nameof(CreatePipRequest.L1ManagerId),
+			PipMessages.L1ManagerIsSubject, PipMessages.L1ManagerUnknown, PipMessages.L1ManagerNotOffered, ct);
+		var l2 = await ManagerAsync(subjectEmployeeId, l2Id, current.L2, nameof(CreatePipRequest.L2ManagerId),
+			PipMessages.L2ManagerIsSubject, PipMessages.L2ManagerUnknown, PipMessages.L2ManagerNotOffered, ct);
 		return (l1, l2);
+	}
+
+	private async Task<ScorecardPlacement> ManagerAsync(int subjectEmployeeId, int? id, int? current, string field,
+		string isSubject, string unknown, string notOffered, CancellationToken ct)
+	{
+		var changed = id != current;
+
+		// SEC L1: the employee is never their own manager on the PIP.
+		if (changed && id == subjectEmployeeId) throw PipContent.Refused(field, isSubject);
+
+		var placement = await _reader.PlacementAsync(id ?? 0, ct) ?? throw PipContent.Refused(field, unknown);
+
+		// SEC L1: only an id the picker offers (GetManagersAsync), so a crafted id cannot name anyone else.
+		if (changed && await executor.CountAsync(_reader.ManagerCandidates().Where(e => e.EmployeeId == id), ct) == 0)
+			throw PipContent.Refused(field, notOffered);
+
+		return placement;
 	}
 
 	/// <summary>The fields create and edit share; the review length is the server's (BR-PIP-001).</summary>

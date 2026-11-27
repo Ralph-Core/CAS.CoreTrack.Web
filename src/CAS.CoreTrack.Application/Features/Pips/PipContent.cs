@@ -124,7 +124,9 @@ internal sealed class PipAccess(IRecordScope scope, ICurrentUser currentUser, IE
 		return detail with
 		{
 			CanEdit = canEditAny && await Allowed(() => scope.EnsureCanEditAsync(PipReader.Policy, reference, header, ct)),
-			CanDelete = canDeleteAny && await Allowed(() => scope.EnsureCanDeleteAsync(PipReader.Policy, reference, header, ct)),
+			// BR-PIP-008 (FR I2): the delete endpoint's record (an employee-signed live check-in counts as signed).
+			CanDelete = canDeleteAny && await Allowed(() => scope.EnsureCanDeleteAsync(PipReader.Policy, reference,
+				PipSigning.DeleteRecord(header, header.AnyCheckInSignedByEmployee), ct)),
 			CanAddCheckIn = canEditAny && await Allowed(() => scope.EnsureCanEditAsync(PipReader.CheckInPolicy, reference, addRecord, ct)),
 			// BR-ACC-002 / ruling R10: the subject, once (the lifecycle's own checks: the subject signs, not twice).
 			CanAcknowledge = canSignAny && isSubject && !header.IsSignedByEmployee,

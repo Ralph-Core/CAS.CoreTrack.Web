@@ -97,7 +97,7 @@ public sealed class PipServiceTests : PipTestBase
 	{
 		var created = (await CreateAsync(Admin, NewPip(Agent20))).Data!;
 		Assert.Equal((OtherDepartment, "Department7"), (created.DepartmentId, created.DepartmentName));
-		Assert.Equal(("Position20", "Position2", "Position1"), (created.PositionTitle, created.L1PositionTitle, created.L2PositionTitle));
+		Assert.Equal(("Position20", "Team Lead", "Operations Manager"), (created.PositionTitle, created.L1PositionTitle, created.L2PositionTitle));
 		Assert.Equal(("First2 Last2", "First1 Last1"), (created.L1ManagerName, created.L2ManagerName));
 
 		// HRIS moves the employee and renames the positions: the department stays, the titles are refreshed on edit.
@@ -362,6 +362,124 @@ public sealed class PipServiceTests : PipTestBase
 		Assert.Equal(MissingCheckIn(checkInId),
 			(await Assert.ThrowsAsync<NotFoundException>(() => AcknowledgeCheckInAsync(Agent11, own, checkInId))).Message);
 		await Assert.ThrowsAsync<NotFoundException>(() => UpdateCheckInAsync(Admin, own, checkInId));
+	}
+
+	[Fact]
+	public async Task BR_PIP_008_tl_creator_cannot_delete_an_unsigned_pip_holding_an_employee_signed_check_in()
+	{
+		var id = await CreateIdAsync(TlA, Agent10);
+		var signedCheckIn = await AddCheckInIdAsync(TlA, id);
+		await AddCheckInIdAsync(TlA, id); // a second one, unsigned
+		await AcknowledgeCheckInAsync(Agent10, id, signedCheckIn);
+
+		// The PIP itself is unsigned, so its edit stays open (R9) ...
+		var detail = await DetailAsync(TlA, id);
+		Assert.Equal((false, true, false), (detail.IsSignedByEmployee, detail.CanEdit, detail.CanDelete));
+		Assert.True((await UpdateAsync(TlA, id, Edit())).IsSuccess);
+
+		// ... but the delete rule counts the employee-signed check-in: 409 for the DL/STL/TL creator.
+		await Assert.ThrowsAsync<ConflictException>(() => As(TlA, s => s.DeleteAsync(id)));
+		Assert.Equal("0", Column(id, "IsDeleted"));
+
+		// Admin/OM/BPM: any, even signed.
+		Assert.True((await DetailAsync(Admin, id)).CanDelete);
+		Assert.True((await As(Admin, s => s.DeleteAsync(id))).IsSuccess);
+		Assert.Equal("1", Column(id, "IsDeleted"));
+	}
+
+	[Fact]
+	public async Task BR_PIP_008_tl_creator_deletes_an_unsigned_pip_whose_check_ins_are_unsigned_or_deleted()
+	{
+		// Only unsigned check-ins: 200.
+		var unsigned = await CreateIdAsync(TlA, Agent10);
+		await AddCheckInIdAsync(TlA, unsigned);
+		await AddCheckInIdAsync(TlA, unsigned);
+		Assert.True((await DetailAsync(TlA, unsigned)).CanDelete);
+		Assert.True((await As(TlA, s => s.DeleteAsync(unsigned))).IsSuccess);
+		Assert.Equal("1", Column(unsigned, "IsDeleted"));
+
+		// An employee-signed check-in that an Admin deleted is no longer live, so it no longer counts.
+		var id = await CreateIdAsync(TlA, Agent11);
+		var checkInId = await AddCheckInIdAsync(TlA, id);
+		await AcknowledgeCheckInAsync(Agent11, id, checkInId);
+		await DeleteCheckInAsync(Admin, id, checkInId);
+		Assert.True((await DetailAsync(TlA, id)).CanDelete);
+		Assert.True((await As(TlA, s => s.DeleteAsync(id))).IsSuccess);
+	}
+
+	[Fact]
+	public async Task BR_PIP_008_list_rows_flag_an_employee_signature_on_the_pip_or_a_live_check_in()
+	{
+		var none = await CreateIdAsync(TlA, Agent10);
+		await AddCheckInIdAsync(TlA, none);
+
+		var pipSigned = await CreateIdAsync(TlA, Agent10);
+		await AcknowledgeAsync(Agent10, pipSigned);
+
+		var checkInSigned = await CreateIdAsync(TlA, Agent10);
+		var signed = await AddCheckInIdAsync(TlA, checkInSigned);
+		await AcknowledgeCheckInAsync(Agent10, checkInSigned, signed);
+
+		var deletedSigned = await CreateIdAsync(TlA, Agent10);
+		var removed = await AddCheckInIdAsync(TlA, deletedSigned);
+		await AcknowledgeCheckInAsync(Agent10, deletedSigned, removed);
+		await DeleteCheckInAsync(Admin, deletedSigned, removed);
+
+		var expected = new Dictionary<int, bool> { [none] = false, [pipSigned] = true, [checkInSigned] = true, [deletedSigned] = false };
+
+		var table = (await As(TlA, s => s.GetTableAsync(new PipTableRequest { Length = 10 }))).Data!;
+		Assert.Equal(expected, table.Data.ToDictionary(r => r.Id, r => r.HasEmployeeSignature));
+		var mine = (await As(Agent10, s => s.GetMineAsync())).Data!;
+		Assert.Equal(expected, mine.ToDictionary(r => r.Id, r => r.HasEmployeeSignature));
+	}
+
+	// ---- SEC L1: the L1 / L2 managers ----------------------------------------------------------------
+
+	[Fact]
+	public async Task SEC_L1_a_manager_outside_the_picker_set_is_400_and_nothing_is_saved()
+	{
+		// Agent11 is a known employee but not a Team Lead or Manager.
+		var l1 = await Assert.ThrowsAsync<ValidationException>(() => CreateAsync(TlA, NewPip(Agent10) with { L1ManagerId = Agent11 }));
+		Assert.Equal([PipMessages.L1ManagerNotOffered], l1.Errors["L1ManagerId"]);
+
+		// An inactive Team Lead has left the picker too.
+		Db.Exec("UPDATE app.OperationEmployeeView SET IsActive = 0 WHERE EmployeeId = 3");
+		var l2 = await Assert.ThrowsAsync<ValidationException>(() => CreateAsync(TlA, NewPip(Agent10) with { L2ManagerId = TlB }));
+		Assert.Equal([PipMessages.L2ManagerNotOffered], l2.Errors["L2ManagerId"]);
+
+		Assert.Equal(0, Count("Sessions"));
+	}
+
+	[Fact]
+	public async Task SEC_L1_the_subject_as_their_own_manager_is_400()
+	{
+		// TlB is in the picker set, but is the PIP's subject here.
+		var l1 = await Assert.ThrowsAsync<ValidationException>(() => CreateAsync(Admin, NewPip(TlB) with { L1ManagerId = TlB }));
+		Assert.Equal([PipMessages.L1ManagerIsSubject], l1.Errors["L1ManagerId"]);
+		var l2 = await Assert.ThrowsAsync<ValidationException>(() => CreateAsync(Admin, NewPip(TlB) with { L2ManagerId = TlB }));
+		Assert.Equal([PipMessages.L2ManagerIsSubject], l2.Errors["L2ManagerId"]);
+
+		Assert.Equal(0, Count("Sessions"));
+	}
+
+	[Fact]
+	public async Task SEC_L1_an_unchanged_migrated_manager_is_kept_on_edit_a_changed_one_is_checked()
+	{
+		var id = await CreateIdAsync(TlA, Agent10);
+		// Migrated shapes: the L1 has since left the picker set (no longer a Team Lead) and the L2 is the subject.
+		Db.Exec("UPDATE app.OperationEmployeeView SET Position = 'Senior Agent' WHERE EmployeeId = 2");
+		Db.Exec($"UPDATE pip.Sessions SET L2ManagerId = {Agent10} WHERE SessionId = {id}");
+
+		var kept = (await UpdateAsync(TlA, id, Edit() with { L2ManagerId = Agent10 })).Data!;
+		Assert.Equal((TlA, (int?)Agent10), (kept.L1ManagerId!.Value, kept.L2ManagerId));
+		Assert.Equal("Senior Agent", kept.L1PositionTitle);
+
+		// A changed value meets the create rule.
+		var l1 = await Assert.ThrowsAsync<ValidationException>(() => UpdateAsync(TlA, id, Edit() with { L1ManagerId = Agent11, L2ManagerId = Agent10 }));
+		Assert.Equal([PipMessages.L1ManagerNotOffered], l1.Errors["L1ManagerId"]);
+		var l2 = await Assert.ThrowsAsync<ValidationException>(() => UpdateAsync(TlA, id, Edit() with { L2ManagerId = Agent11 }));
+		Assert.Equal([PipMessages.L2ManagerNotOffered], l2.Errors["L2ManagerId"]);
+		Assert.True((await UpdateAsync(TlA, id, Edit() with { L2ManagerId = Admin })).IsSuccess);
 	}
 
 	// ---- lists, flags, form, pickers, PDF ----------------------------------------------------------------

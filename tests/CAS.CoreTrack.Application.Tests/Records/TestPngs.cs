@@ -43,6 +43,23 @@ public static class TestPngs
 		return ToDataUrl([.. Signature, .. Ihdr(size, size, bitDepth: 1, colorType: 0), .. Chunk("IDAT", idat.ToArray()), .. Chunk("IEND", [])]);
 	});
 
+	/// <summary>
+	/// SEC H1 (Plan 05): a VALID <paramref name="width"/> x <paramref name="height"/> 8-bit RGB PNG of one colour. Its
+	/// rows deflate to almost nothing, so a 2000 x 4000 image (8,000,000 pixels, the largest a rich field accepts) is a
+	/// few tens of KB and fits the 1 MB cap, but decodes to the full size.
+	/// </summary>
+	public static string SingleColour(int width, int height)
+	{
+		var row = new byte[1 + 3 * width]; // filter byte 0, then RGB
+		for (var x = 0; x < width; x++) (row[1 + 3 * x], row[2 + 3 * x], row[3 + 3 * x]) = (0x3B, 0x82, 0xF6);
+		using var idat = new MemoryStream();
+		using (var zlib = new ZLibStream(idat, CompressionLevel.Optimal, leaveOpen: true))
+			for (var y = 0; y < height; y++)
+				zlib.Write(row);
+
+		return ToDataUrl([.. Signature, .. Ihdr(width, height, bitDepth: 8, colorType: 2), .. Chunk("IDAT", idat.ToArray()), .. Chunk("IEND", [])]);
+	}
+
 	/// <summary>A JPEG (SOI + JFIF APP0) behind the PNG prefix.</summary>
 	public static string JpegBehindPngPrefix =>
 		ToDataUrl([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, .. "JFIF"u8, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00,

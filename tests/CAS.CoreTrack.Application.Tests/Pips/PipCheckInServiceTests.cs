@@ -98,6 +98,46 @@ public sealed class PipCheckInServiceTests : PipTestBase
 		Assert.Equal(6, Count("ReviewObjectiveRecords", $"WeeklyCheckInId = {checkInId} AND UpdatedBy = {TlA}"));
 	}
 
+	[Fact]
+	public async Task BR_PIP_003_no_active_review_objective_is_409()
+	{
+		var id = await CreateIdAsync(TlA, Agent10);
+		var checkInId = await AddCheckInIdAsync(TlA, id);
+		Db.Exec("UPDATE pip.ReviewObjectives SET IsActive = 0");
+
+		var refused = await Assert.ThrowsAsync<ConflictException>(() => AddCheckInAsync(TlA, id));
+		Assert.Equal("No review objectives are configured. Ask an administrator to set them up.", refused.Message);
+		Assert.Equal(1, Count("WeeklyCheckInLogs"));
+
+		// A hidden PIP is still 404 first; an existing check-in keeps its own objectives on edit.
+		await Assert.ThrowsAsync<NotFoundException>(() => AddCheckInAsync(TlB, id));
+		Assert.True((await UpdateCheckInAsync(TlA, id, checkInId)).IsSuccess);
+	}
+
+	// ---- SEC M1: the check-in cap ------------------------------------------------------------------
+
+	[Fact]
+	public async Task SEC_M1_the_27th_live_check_in_is_409()
+	{
+		var id = await CreateIdAsync(TlA, Agent10);
+		var first = 0;
+		for (var n = 0; n < PipRules.MaxCheckIns; n++)
+		{
+			var added = await AddCheckInIdAsync(TlA, id);
+			if (n == 0) first = added;
+		}
+		Assert.Equal(26, PipRules.MaxCheckIns);
+
+		var refused = await Assert.ThrowsAsync<ConflictException>(() => AddCheckInAsync(Admin, id));
+		Assert.Equal("This PIP already has the maximum of 26 weekly check-ins.", refused.Message);
+		Assert.Equal(26, Count("WeeklyCheckInLogs", $"SessionId = {id}"));
+
+		// The cap counts live check-ins: after a delete there is room for one more.
+		await DeleteCheckInAsync(TlA, id, first);
+		Assert.True((await AddCheckInAsync(TlA, id)).IsSuccess);
+		Assert.Equal(26, Count("WeeklyCheckInLogs", $"SessionId = {id} AND IsDeleted = 0"));
+	}
+
 	// ---- BR-PIP-004: completion ------------------------------------------------------------------
 
 	[Fact]
@@ -232,7 +272,7 @@ public sealed class PipCheckInServiceTests : PipTestBase
 	{
 		var id = await CreateIdAsync(TlA, Agent10);
 		// Even as an Admin (BR-ACC-004 holds for every type).
-		var byAdmin = await CreateIdAsync(Admin, TlA);
+		var byAdmin = (await CreateAsync(Admin, NewPip(TlA) with { L1ManagerId = TlB })).Data!.Id; // SEC L1: TlA cannot be their own L1
 
 		await Assert.ThrowsAsync<ConflictException>(() => AddCheckInAsync(Agent10, id));
 		await Assert.ThrowsAsync<ConflictException>(() => AddCheckInAsync(TlA, byAdmin, null, AccessTypeCodes.Admin));

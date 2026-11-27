@@ -252,6 +252,36 @@ public sealed class RichTextPdfTests
 		Assert.Equal((360f, 120f), (picture.Width, picture.Height)); // 480 x 160 px at 0.75 pt/px
 	}
 
+	[Fact]
+	public void SEC_H1_a_document_budget_is_shared_across_fields_and_without_one_each_field_keeps_its_own()
+	{
+		var image = TestPngs.ToDataUrl(TestPngs.Header(2000, 4000)); // 8,000,000 declared pixels
+		var field = string.Concat(Enumerable.Repeat($"<p><img src=\"{image}\"></p>", 6)); // a full field: 48,000,000
+		var decodes = 0;
+		IDisposable Decode(byte[] _)
+		{
+			decodes++;
+			return new MemoryStream();
+		}
+
+		bool[] Shown(RichTextPdf.ImageBudget? budget) =>
+			RichTextPdf.Convert(field, RichTextPdf.A4Content, Decode, budget)
+				.OfType<RichTextPdf.Picture>().Select(p => !p.CannotBeShown).ToArray();
+
+		// No document budget (Scorecard, PEV, Coaching): each field has its own, so two full fields show all twelve.
+		Assert.Equal(Enumerable.Repeat(true, 6), Shown(null));
+		Assert.Equal(Enumerable.Repeat(true, 6), Shown(null));
+		Assert.Equal(12, decodes);
+
+		// A shared budget of ten images: the first field shows six, the second four; the rest are never decoded.
+		decodes = 0;
+		var budget = new RichTextPdf.ImageBudget(80_000_000);
+		Assert.Equal(Enumerable.Repeat(true, 6), Shown(budget));
+		Assert.Equal([true, true, true, true, false, false], Shown(budget));
+		Assert.Equal(10, decodes);
+		Assert.Equal(0, budget.Remaining);
+	}
+
 	[Theory]
 	[InlineData(60)] // printed as text lines
 	[InlineData(17)] // the narrowest columns still drawn as a table

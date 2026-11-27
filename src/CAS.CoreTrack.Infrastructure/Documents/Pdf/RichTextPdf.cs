@@ -90,15 +90,21 @@ internal static class RichTextPdf
 	/// </summary>
 	private const long PixelBudget = 6L * 2000 * 4000;
 
-	/// <summary>Draws <paramref name="stored"/> into <paramref name="container"/> on an A4 page with 40 pt margins.</summary>
-	public static void Compose(IContainer container, string? stored, string emptyText = "N/A") =>
-		Compose(container, stored, emptyText, A4Content);
+	/// <summary>
+	/// Draws <paramref name="stored"/> into <paramref name="container"/> on an A4 page with 40 pt margins.
+	/// <paramref name="documentBudget"/>, when given, is shared by every field of one document (SEC H1, Plan 05): an
+	/// image is shown only while it fits both this field's budget and the document's. Without it a field has only its
+	/// own budget, as before.
+	/// </summary>
+	public static void Compose(IContainer container, string? stored, string emptyText = "N/A", ImageBudget? documentBudget = null) =>
+		Compose(container, stored, emptyText, A4Content, documentBudget);
 
 	/// <summary>
 	/// Draws <paramref name="stored"/>. <paramref name="content"/> is the page's content area: images are sized to its
 	/// width and to one page's height. Never throws for any stored value.
 	/// </summary>
-	internal static void Compose(IContainer container, string? stored, string emptyText, Size content)
+	internal static void Compose(IContainer container, string? stored, string emptyText, Size content,
+		ImageBudget? documentBudget = null)
 	{
 		if (string.IsNullOrWhiteSpace(stored))
 		{
@@ -116,7 +122,7 @@ internal static class RichTextPdf
 		List<Block> blocks;
 		try
 		{
-			blocks = Convert(stored, content);
+			blocks = Convert(stored, content, documentBudget);
 		}
 		catch (Exception)
 		{
@@ -261,26 +267,54 @@ internal static class RichTextPdf
 
 	internal readonly record struct Style(bool Bold, bool Italic, bool Underline);
 
-	/// <summary>One conversion's settings and running pixel budget. <see cref="Decode"/> is the trial decoder.</summary>
-	private sealed class Context(float maxHeight, Func<byte[], IDisposable> decode)
+	/// <summary>
+	/// SEC H1 (Plan 05): declared pixels several fields of ONE document may decode together. The per-field budget bounds
+	/// a single field; a document with many rich fields (a PIP: 20 issues of two fields plus six notes per check-in)
+	/// passes one of these to every <see cref="Compose(IContainer, string?, string, ImageBudget?)"/> call, so the whole
+	/// document decodes at most this many pixels; an image past it prints <see cref="ImageFailed"/>. Create one per
+	/// document render: it is used up as fields are composed.
+	/// </summary>
+	internal sealed class ImageBudget(long pixels)
+	{
+		public long Remaining { get; private set; } = pixels;
+
+		internal void Take(long pixels) => Remaining -= pixels;
+	}
+
+	/// <summary>
+	/// One conversion's settings and running pixel budget (this field's), plus the document's shared budget when the
+	/// caller gave one. <see cref="Decode"/> is the trial decoder.
+	/// </summary>
+	private sealed class Context(float maxHeight, Func<byte[], IDisposable> decode, ImageBudget? document)
 	{
 		public float MaxHeight { get; } = maxHeight;
 		public Func<byte[], IDisposable> Decode { get; } = decode;
 		public long Pixels { get; set; } = PixelBudget;
+		public ImageBudget? Document { get; } = document;
+
+		/// <summary>The image fits this field's budget and, when there is one, the document's.</summary>
+		public bool Fits(long pixels) => pixels <= Pixels && (Document is null || pixels <= Document.Remaining);
+
+		public void Take(long pixels)
+		{
+			Pixels -= pixels;
+			Document?.Take(pixels);
+		}
 	}
 
-	private static List<Block> Convert(string html, Size content) =>
-		Convert(html, content, bytes => QuestPDF.Infrastructure.Image.FromBinaryData(bytes));
+	private static List<Block> Convert(string html, Size content, ImageBudget? documentBudget) =>
+		Convert(html, content, bytes => QuestPDF.Infrastructure.Image.FromBinaryData(bytes), documentBudget);
 
 	/// <summary>
 	/// The blocks <paramref name="html"/> is drawn from. <paramref name="decode"/> is the trial image decoder; tests pass
-	/// one that records whether it ran.
+	/// one that records whether it ran. <paramref name="documentBudget"/> is the document's shared budget, if any.
 	/// </summary>
-	internal static List<Block> Convert(string html, Size content, Func<byte[], IDisposable> decode)
+	internal static List<Block> Convert(string html, Size content, Func<byte[], IDisposable> decode,
+		ImageBudget? documentBudget = null)
 	{
 		var parser = new HtmlParser();
 		using var document = parser.ParseDocument("<!doctype html><html><body>" + html);
-		var context = new Context(Math.Max(1, content.Height - PageReserve), decode);
+		var context = new Context(Math.Max(1, content.Height - PageReserve), decode, documentBudget);
 		var blocks = new List<Block>();
 		BlockFlow(document.Body!.ChildNodes, content.Width, context, blocks);
 		return blocks;
@@ -469,7 +503,7 @@ internal static class RichTextPdf
 		if (!sized || pixelWidth > Limits.MaxImageWidth || pixelHeight > Limits.MaxImageHeight) return failed;
 
 		var pixels = (long)pixelWidth * pixelHeight;
-		if (pixels > context.Pixels) return failed;
+		if (!context.Fits(pixels)) return failed;
 
 		try
 		{
@@ -481,7 +515,7 @@ internal static class RichTextPdf
 			return failed;
 		}
 
-		context.Pixels -= pixels;
+		context.Take(pixels);
 		var (boxWidth, boxHeight) = ImageBox(pixelWidth, pixelHeight, width, context.MaxHeight);
 		return new Picture(bytes, boxWidth, boxHeight);
 	}

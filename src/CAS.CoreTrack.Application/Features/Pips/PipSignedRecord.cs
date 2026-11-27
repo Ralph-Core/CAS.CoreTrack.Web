@@ -25,6 +25,17 @@ public static class PipSigning
 	public static bool IsSignedByEmployee(PipSession session) =>
 		session.Signatures.Any(s => SignatureRoles.Same(s.Role, Employee));
 
+	/// <summary>
+	/// BR-PIP-008 (FR I2): the PIP as the DELETE rule sees it. A DL/STL/TL creator deletes only an unsigned PIP, and for
+	/// delete the PIP counts as signed when the employee signed the PIP itself OR any live check-in (Admin/OM/BPM delete
+	/// even signed, so they are unaffected). Edit (BR-SIG-002 / ruling R9) keeps the PIP's own signature. The service and
+	/// the detail's CanDelete flag both build their record here, so the flag and the endpoint agree. Null in, null out.
+	/// </summary>
+	internal static ScopedRecord? DeleteRecord(IScopedRecord? pip, bool anyLiveCheckInSignedByEmployee) =>
+		pip is null ? null
+			: new ScopedRecord(pip.SubjectEmployeeId, pip.CreatedBy, pip.DepartmentId,
+				IsSignedByEmployee: pip.IsSignedByEmployee || anyLiveCheckInSignedByEmployee);
+
 	/// <summary>The employee signed this check-in (BR-PIP-005: it is locked).</summary>
 	public static bool IsSignedByEmployee(PipWeeklyCheckIn checkIn) =>
 		checkIn.Signatures.Any(s => SignatureRoles.Same(s.Role, Employee));

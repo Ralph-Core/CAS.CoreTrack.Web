@@ -14,11 +14,7 @@ public sealed class PipDocumentService(
 	IRecordScope scope,
 	IPdfRenderer pdfRenderer) : IPipDocumentService
 {
-	/// <summary>
-	/// The template name the <see cref="IPdfRenderer"/> knows; its model is <see cref="PipDocumentModel"/>. The QuestPDF
-	/// document behind it is Task 3b; until it is registered the renderer refuses the name (as Plan 04 staged
-	/// "coaching" before its document).
-	/// </summary>
+	/// <summary>The template name the <see cref="IPdfRenderer"/> knows; its model is <see cref="PipDocumentModel"/>.</summary>
 	public const string PdfTemplate = "pip";
 
 	private readonly PipReader _reader = new(unitOfWork, executor);

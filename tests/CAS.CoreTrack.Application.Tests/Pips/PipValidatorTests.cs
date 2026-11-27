@@ -103,6 +103,69 @@ public sealed class PipValidatorTests
 	}
 
 	[Fact]
+	public void SEC_I1_pip_dates_outside_2000_to_2100_are_400_on_their_field()
+	{
+		var errors = Errors(Valid() with
+		{
+			PeriodStart = new DateOnly(1999, 12, 31),
+			PeriodEnd = new DateOnly(2000, 1, 10),
+			DurationStart = new DateOnly(1753, 1, 1),
+			DurationEnd = new DateOnly(2101, 1, 1),
+			FirstMonthEndReview = new DateOnly(1, 1, 1),
+			SecondMonthEndReview = new DateOnly(9999, 12, 31)
+		});
+		foreach (var field in new[] { "PeriodStart", "DurationStart", "DurationEnd", "FirstMonthEndReview", "SecondMonthEndReview" })
+			Assert.Equal([PipMessages.DateOutOfRange], errors[field]);
+		Assert.False(errors.ContainsKey("PeriodEnd"));
+
+		// The bounds themselves are accepted, on create and on edit.
+		var edge = Valid() with
+		{
+			PeriodStart = new DateOnly(2000, 1, 1),
+			PeriodEnd = new DateOnly(2000, 1, 10),
+			DurationStart = new DateOnly(2100, 12, 1),
+			DurationEnd = new DateOnly(2100, 12, 31),
+			FirstMonthEndReview = new DateOnly(2000, 1, 1),
+			SecondMonthEndReview = new DateOnly(2100, 12, 31)
+		};
+		Assert.Empty(Errors(edge));
+		var edit = new UpdatePipRequest
+		{
+			L1ManagerId = TlA, L2ManagerId = Admin, PeriodStart = edge.PeriodStart, PeriodEnd = new DateOnly(2101, 1, 1),
+			DurationStart = edge.DurationStart, DurationEnd = edge.DurationEnd, FirstMonthEndReview = edge.FirstMonthEndReview,
+			Issues = edge.Issues
+		};
+		Assert.Contains(PipMessages.DateOutOfRange, new UpdatePipRequestValidator().Validate(edit).ToDictionary()["PeriodEnd"]);
+	}
+
+	[Fact]
+	public void SEC_I1_check_in_dates_outside_2000_to_2100_are_400_on_their_field()
+	{
+		var request = new CreatePipCheckInRequest
+		{
+			CheckInDate = new DateOnly(1999, 12, 31),
+			WeeklyCheckoutDate = new DateOnly(2101, 1, 1),
+			EvaluationStart = new DateOnly(1753, 1, 1),
+			EvaluationEnd = new DateOnly(9999, 12, 31),
+			Notes = [new PipCheckInNoteRequest { ObjectiveId = 1, Notes = "n" }],
+			ManagerSignature = Png
+		};
+		var errors = new CreatePipCheckInRequestValidator().Validate(request).ToDictionary();
+		foreach (var field in new[] { "CheckInDate", "WeeklyCheckoutDate", "EvaluationStart", "EvaluationEnd" })
+			Assert.Equal([PipMessages.DateOutOfRange], errors[field]);
+
+		var edit = new UpdatePipCheckInRequest
+		{
+			CheckInDate = new DateOnly(2000, 1, 1),
+			WeeklyCheckoutDate = new DateOnly(2100, 12, 31),
+			EvaluationStart = new DateOnly(2000, 1, 1),
+			EvaluationEnd = new DateOnly(2101, 1, 1),
+			Notes = request.Notes
+		};
+		Assert.Equal([PipMessages.DateOutOfRange], Assert.Single(new UpdatePipCheckInRequestValidator().Validate(edit).ToDictionary()).Value);
+	}
+
+	[Fact]
 	public void R10_acknowledgements_need_a_signature_and_the_version_read()
 	{
 		var pip = new AcknowledgePipRequestValidator().Validate(new AcknowledgePipRequest()).ToDictionary();

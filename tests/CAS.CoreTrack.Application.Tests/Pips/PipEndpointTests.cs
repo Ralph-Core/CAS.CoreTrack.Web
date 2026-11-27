@@ -74,6 +74,8 @@ public sealed class PipEndpointTests
 	[InlineData(nameof(PipsController.Update), PipsController.PipRequestLimit)]
 	[InlineData(nameof(PipsController.AddCheckIn), PipsController.CheckInRequestLimit)]
 	[InlineData(nameof(PipsController.UpdateCheckIn), PipsController.CheckInRequestLimit)]
+	[InlineData(nameof(PipsController.Acknowledge), 1_000_000L)]         // SEC Info I2
+	[InlineData(nameof(PipsController.AcknowledgeCheckIn), 1_000_000L)]  // SEC Info I2
 	public void BR_PIP_002_and_003_rich_text_requests_carry_their_size_limit(string action, long limit) =>
 		Assert.Equal(limit, ((IRequestSizeLimitMetadata)Action(action).GetCustomAttribute<RequestSizeLimitAttribute>()!).MaxRequestBodySize);
 

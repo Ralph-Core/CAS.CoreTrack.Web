@@ -30,7 +30,18 @@ public sealed class PipDocument(PipDocumentModel model) : IDocument, IDisposable
 
 	public DocumentMetadata GetMetadata() => new() { Title = "Performance Improvement Plan" };
 
-	public void Compose(IDocumentContainer container) =>
+	/// <summary>
+	/// SEC H1 (Plan 05): the declared image pixels ONE PIP document decodes, shared by every issue, issue detail and
+	/// check-in note: twice one field's budget (6 x 2000 x 4000), about 46 full-HD screenshots. Past it an image prints
+	/// <see cref="RichTextPdf.ImageFailed"/>, so 20 issues x 2 fields x 6 images plus the check-ins cannot decode
+	/// hundreds of full-size images.
+	/// </summary>
+	internal const long DocumentPixelBudget = 96_000_000;
+
+	public void Compose(IDocumentContainer container)
+	{
+		// A fresh budget per composition, so a document composed again starts with the whole budget.
+		var budget = new RichTextPdf.ImageBudget(DocumentPixelBudget);
 		container.Page(page =>
 		{
 			page.Size(PageSizes.A4);
@@ -44,17 +55,18 @@ public sealed class PipDocument(PipDocumentModel model) : IDocument, IDisposable
 				column.Item().Element(Participants);
 				column.Item().Element(Review);
 				column.Item().Element(Responsibilities);
-				column.Item().Element(Issues);
+				column.Item().Element(c => Issues(c, budget));
 				column.Item().Element(c => Signatures(c, "Employee’s Signature:", SignatureOf(_pip.Signatures, "Employee"), EmployeeName(),
 					"Supervisor’s Signature:", SignatureOf(_pip.Signatures, "Supervisor"), SupervisorName()));
 
 				foreach (var checkIn in _pip.CheckIns)
 				{
 					column.Item().PageBreak();
-					column.Item().Element(c => CheckIn(c, checkIn));
+					column.Item().Element(c => CheckIn(c, checkIn, budget));
 				}
 			});
 		});
+	}
 
 	private static void Row(TableDescriptor table, string label, string value)
 	{
@@ -112,7 +124,7 @@ public sealed class PipDocument(PipDocumentModel model) : IDocument, IDisposable
 			}
 		});
 
-	private void Issues(IContainer container) =>
+	private void Issues(IContainer container, RichTextPdf.ImageBudget budget) =>
 		container.Column(column =>
 		{
 			column.Spacing(6);
@@ -124,16 +136,16 @@ public sealed class PipDocument(PipDocumentModel model) : IDocument, IDisposable
 				{
 					c.Spacing(2);
 					c.Item().Text(IssueLabel(number)).Bold();
-					c.Item().Element(x => RichTextPdf.Compose(x, issue.Issue));
+					c.Item().Element(x => RichTextPdf.Compose(x, issue.Issue, documentBudget: budget));
 					if (!string.IsNullOrWhiteSpace(issue.IssueDetails))
-						c.Item().Element(x => RichTextPdf.Compose(x, issue.IssueDetails));
+						c.Item().Element(x => RichTextPdf.Compose(x, issue.IssueDetails, documentBudget: budget));
 				});
 			}
 		});
 
 	// ---- Check-ins ----
 
-	private void CheckIn(IContainer container, PipCheckInDto checkIn) =>
+	private void CheckIn(IContainer container, PipCheckInDto checkIn, RichTextPdf.ImageBudget budget) =>
 		container.Column(column =>
 		{
 			column.Spacing(8);
@@ -152,7 +164,7 @@ public sealed class PipDocument(PipDocumentModel model) : IDocument, IDisposable
 				{
 					c.Spacing(2);
 					c.Item().Text(note.ObjectiveName ?? "").Bold();
-					c.Item().Element(x => RichTextPdf.Compose(x, note.Notes, EmptyNote));
+					c.Item().Element(x => RichTextPdf.Compose(x, note.Notes, EmptyNote, budget));
 				});
 			}
 			column.Item().Text(ActionPlanNote).FontSize(8).Italic();

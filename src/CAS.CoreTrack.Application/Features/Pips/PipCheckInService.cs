@@ -1,4 +1,5 @@
 using CAS.CoreTrack.Application.Common.Access;
+using CAS.CoreTrack.Application.Common.Exceptions;
 using CAS.CoreTrack.Application.Common.Interfaces;
 using CAS.CoreTrack.Application.Common.Models;
 using CAS.CoreTrack.Application.Common.Records;
@@ -43,8 +44,17 @@ public sealed class PipCheckInService(
 			: new ScopedRecord(session.EmployeeId, session.CreatedBy, session.DepartmentId, IsSignedByEmployee: false);
 		await scope.EnsureCanEditAsync(Policy, PipReader.Ref(id), addRecord, ct);
 
-		// BR-PIP-003: a note for every ACTIVE objective, nothing else; after the scope checks, so a 404/409 wins.
+		// BR-PIP-003 (FR I3): with no active objective there is nothing to check in against; a configuration state, not
+		// the request's fault (409), and after the scope checks so a hidden PIP stays 404.
 		var objectives = await _reader.ActiveObjectivesAsync(ct);
+		if (objectives.Count == 0) throw new ConflictException(PipMessages.NoReviewObjectives);
+
+		// SEC M1: at most PipRules.MaxCheckIns live check-ins per PIP (409). The PIP row is written below, so two adds
+		// racing past this count cannot both commit (its UpdatedAt token, R2).
+		if (await executor.CountAsync(_reader.LiveCheckIns().Where(c => c.SessionId == id), ct) >= PipRules.MaxCheckIns)
+			throw new ConflictException(PipMessages.TooManyCheckIns);
+
+		// BR-PIP-003: a note for every ACTIVE objective, nothing else; after the 404/409 checks, so they win over a 400.
 		var notes = Notes(request.Notes, objectives.ToDictionary(o => o.ObjectiveId, o => o.ObjectiveName));
 
 		// Ruling R11 / old PipSessionService.cs:344-359: the employee is the PIP's subject and the manager the caller,

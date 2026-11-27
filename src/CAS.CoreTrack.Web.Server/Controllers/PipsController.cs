@@ -33,6 +33,12 @@ public class PipsController(
 	/// </summary>
 	public const long CheckInRequestLimit = 28_000_000;
 
+	/// <summary>
+	/// SEC Info I2: an acknowledgement is a signature image (500,000 characters at most) and a version, nothing rich, so
+	/// the PIP and check-in acknowledge actions accept at most this many bytes.
+	/// </summary>
+	public const long AcknowledgeRequestLimit = 1_000_000;
+
 	[HttpPost("table")]
 	[ReadDuringPreview] // a read sent as POST: allowed during an Admin role preview
 	[NoStore] // personal data, never cached
@@ -87,6 +93,7 @@ public class PipsController(
 		Ok(await service.DeleteAsync(id, ct));
 
 	[HttpPost("{id:int}/acknowledge")]
+	[RequestSizeLimit(AcknowledgeRequestLimit)] // SEC Info I2
 	[HasPermission("pip.acknowledge")]
 	public async Task<ActionResult<ApiResponse>> Acknowledge(
 		int id, [FromBody] AcknowledgePipRequest request, CancellationToken ct) =>
@@ -109,6 +116,7 @@ public class PipsController(
 		Ok(await checkIns.UpdateAsync(id, checkInId, request, ct));
 
 	[HttpPost("{id:int}/check-ins/{checkInId:int}/acknowledge")]
+	[RequestSizeLimit(AcknowledgeRequestLimit)] // SEC Info I2
 	[HasPermission("pip.acknowledge")]
 	public async Task<ActionResult<ApiResponse>> AcknowledgeCheckIn(
 		int id, int checkInId, [FromBody] AcknowledgePipCheckInRequest request, CancellationToken ct) =>

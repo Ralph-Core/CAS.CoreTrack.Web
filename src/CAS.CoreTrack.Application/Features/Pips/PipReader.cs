@@ -35,6 +35,9 @@ internal sealed record PipHeader : IScopedRecord
 
 	/// <summary>The employee signed the PIP itself ("Signed", glossary); check-ins do not count.</summary>
 	public bool IsSignedByEmployee { get; init; }
+
+	/// <summary>BR-PIP-008 (FR I2): the employee signed at least one live check-in (the delete rule counts it).</summary>
+	public bool AnyCheckInSignedByEmployee { get; init; }
 }
 
 /// <summary>
@@ -76,6 +79,17 @@ internal sealed class PipReader(IUnitOfWork unitOfWork, IQueryExecutor executor)
 
 	public IQueryable<VwOperationEmployee> Employees() => _people.Employees();
 
+	/// <summary>
+	/// Ruling R7 / old EmployeeRepository.cs:42-55: the L1 / L2 Manager picker's set, active operations employees whose
+	/// position names a Team Lead or a Manager (independent of any department). The picker lists it and create / edit
+	/// accept only an id in it (SEC L1).
+	/// </summary>
+	public IQueryable<VwOperationEmployee> ManagerCandidates() =>
+		Employees()
+			.Where(e => e.IsActive && (e.DepartmentId == OperationsEmployees.ExtraDepartmentId
+				|| e.CoreServiceId == OperationsEmployees.CoreServiceId))
+			.Where(e => e.Position != null && (e.Position.Contains("Team Lead") || e.Position.Contains("Manager")));
+
 	/// <summary>BR-PIP-007 / FR I4: the ONE ordered lookup of an employee's position and department (Scorecard, PEV, Coaching).</summary>
 	public Task<ScorecardPlacement?> PlacementAsync(int employeeId, CancellationToken ct) => _people.PlacementAsync(employeeId, ct);
 
@@ -97,8 +111,10 @@ internal sealed class PipReader(IUnitOfWork unitOfWork, IQueryExecutor executor)
 				.Select(c => c.Signatures.Any(g => g.Role == PipSigning.Employee)), ct);
 
 	/// <summary>The header with its scope fields, or null when missing or deleted (pass it straight to the scope).</summary>
-	public Task<PipHeader?> HeaderAsync(int id, CancellationToken ct) =>
-		executor.FirstOrDefaultAsync(
+	public Task<PipHeader?> HeaderAsync(int id, CancellationToken ct)
+	{
+		var checkIns = LiveCheckIns();
+		return executor.FirstOrDefaultAsync(
 			Available().Where(s => s.SessionId == id).Select(s => new PipHeader
 			{
 				SessionId = s.SessionId,
@@ -122,13 +138,18 @@ internal sealed class PipReader(IUnitOfWork unitOfWork, IQueryExecutor executor)
 				SecondMonthEndReview = s.SecondMonthEndReview,
 				Status = s.Status,
 				// Same rule as PipSigning.IsSignedByEmployee, in SQL (the column is case-insensitive in SQL Server).
-				IsSignedByEmployee = s.Signatures.Any(g => g.Role == PipSigning.Employee)
+				IsSignedByEmployee = s.Signatures.Any(g => g.Role == PipSigning.Employee),
+				// BR-PIP-008 (FR I2): live check-ins only, as CheckInSignedStatesAsync.
+				AnyCheckInSignedByEmployee = checkIns.Any(c => c.SessionId == s.SessionId
+					&& c.Signatures.Any(g => g.Role == PipSigning.Employee))
 			}), ct);
+	}
 
 	/// <summary>The table / My records row (ruling R15), names by correlated subquery (the view may repeat an employee).</summary>
 	public IQueryable<PipListItemDto> ListItems(IQueryable<PipSession> sessions)
 	{
 		var employees = Employees();
+		var checkIns = LiveCheckIns();
 		return sessions.Select(s => new PipListItemDto
 		{
 			Id = s.SessionId,
@@ -141,7 +162,11 @@ internal sealed class PipReader(IUnitOfWork unitOfWork, IQueryExecutor executor)
 			Status = s.Status,
 			EvaluatorId = s.CreatedBy,
 			EvaluatorName = employees.Where(e => e.EmployeeId == s.CreatedBy)
-				.OrderByDescending(e => e.IsActive).Select(e => e.FirstName + " " + e.LastName).FirstOrDefault()
+				.OrderByDescending(e => e.IsActive).Select(e => e.FirstName + " " + e.LastName).FirstOrDefault(),
+			// FR M3 / BR-PIP-008: the row's Delete rule. The PIP's own Employee signature, or one on a live check-in
+			// (LiveCheckIns filters both the check-in's and its PIP's IsDeleted).
+			HasEmployeeSignature = s.Signatures.Any(g => g.Role == PipSigning.Employee)
+				|| checkIns.Any(c => c.SessionId == s.SessionId && c.Signatures.Any(g => g.Role == PipSigning.Employee))
 		});
 	}
 

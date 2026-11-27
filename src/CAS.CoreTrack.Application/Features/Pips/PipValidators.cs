@@ -54,6 +54,22 @@ public static class PipMessages
 	public const string ObjectiveNotOffered = "This review objective is not available on this check-in. Reload the form.";
 	public const string ObjectiveDuplicated = "Each review objective can have only one note.";
 
+	// BR-PIP-003 (FR I3): a check-in needs at least one active review objective (409, a configuration state).
+	public const string NoReviewObjectives = "No review objectives are configured. Ask an administrator to set them up.";
+
+	// SEC M1: the check-in cap (409).
+	public static readonly string TooManyCheckIns =
+		$"This PIP already has the maximum of {PipRules.MaxCheckIns} weekly check-ins.";
+
+	// SEC L1: L1 / L2 come from the manager picker and are never the PIP's subject.
+	public const string L1ManagerNotOffered = "Choose the L1 Manager from the list of Team Leads and Managers.";
+	public const string L2ManagerNotOffered = "Choose the L2 Manager from the list of Team Leads and Managers.";
+	public const string L1ManagerIsSubject = "The employee on the PIP cannot be their own L1 Manager.";
+	public const string L2ManagerIsSubject = "The employee on the PIP cannot be their own L2 Manager.";
+
+	// SEC Info I1: dates SQL Server's DATETIME and the forms can hold.
+	public const string DateOutOfRange = "Enter a date between January 1, 2000 and December 31, 2100.";
+
 	/// <summary>The rich-text messages of one field (limits as BR-SCR-007).</summary>
 	public static RichTextMessages RichText(string label, string required) => new(
 		Required: required,
@@ -78,7 +94,7 @@ internal static class PipValidation
 		Func<T, int?> l1, Func<T, int?> l2,
 		Func<T, DateOnly?> periodStart, Func<T, DateOnly?> periodEnd,
 		Func<T, DateOnly?> durationStart, Func<T, DateOnly?> durationEnd,
-		Func<T, DateOnly?> firstMonth, Func<T, IReadOnlyList<PipIssueRequest>?> issues)
+		Func<T, DateOnly?> firstMonth, Func<T, DateOnly?> secondMonth, Func<T, IReadOnlyList<PipIssueRequest>?> issues)
 	{
 		v.RuleFor(x => l1(x)).Must(id => id is > 0).OverridePropertyName("L1ManagerId").WithMessage(PipMessages.L1ManagerRequired);
 		v.RuleFor(x => l2(x)).Must(id => id is > 0).OverridePropertyName("L2ManagerId").WithMessage(PipMessages.L2ManagerRequired);
@@ -101,6 +117,14 @@ internal static class PipValidation
 			.OverridePropertyName("DurationEnd").WithMessage(PipMessages.DurationEndBeforeStart);
 
 		v.RuleFor(x => firstMonth(x)).NotNull().OverridePropertyName("FirstMonthEndReview").WithMessage(PipMessages.FirstMonthReviewRequired);
+
+		// SEC Info I1: every date inside PipRules.MinDate..MaxDate (400 on that field), never SQL Server's DATETIME error.
+		DateInRange(v, periodStart, "PeriodStart");
+		DateInRange(v, periodEnd, "PeriodEnd");
+		DateInRange(v, durationStart, "DurationStart");
+		DateInRange(v, durationEnd, "DurationEnd");
+		DateInRange(v, firstMonth, "FirstMonthEndReview");
+		DateInRange(v, secondMonth, "SecondMonthEndReview");
 
 		// BR-PIP-002: bounded, each raw field capped before anything parses it. Which rows are complete, half-filled or
 		// empty is the service's call (it judges emptiness on the sanitised HTML, as the old isEmptyHtml).
@@ -128,11 +152,23 @@ internal static class PipValidation
 			.Must(x => evaluationStart(x) is not { } s || evaluationEnd(x) is not { } e || e >= s)
 			.OverridePropertyName("EvaluationEnd").WithMessage(PipMessages.EvaluationEndBeforeStart);
 
+		// SEC Info I1: as the PIP's dates.
+		DateInRange(v, checkInDate, "CheckInDate");
+		DateInRange(v, checkoutDate, "WeeklyCheckoutDate");
+		DateInRange(v, evaluationStart, "EvaluationStart");
+		DateInRange(v, evaluationEnd, "EvaluationEnd");
+
 		v.RuleFor(x => notes(x))
 			.Must(list => list is not null && list.Count <= PipRules.MaxNotes
 				&& list.All(n => n is not null && n.ObjectiveId > 0 && (n.Notes?.Length ?? 0) <= PipRules.MaxRawRichTextLength))
 			.OverridePropertyName("Notes").WithMessage(PipMessages.NotesInvalid);
 	}
+
+	/// <summary>SEC Info I1: a date, when given, inside <see cref="PipRules.MinDate"/>..<see cref="PipRules.MaxDate"/>.</summary>
+	private static void DateInRange<T>(AbstractValidator<T> v, Func<T, DateOnly?> date, string field) =>
+		v.RuleFor(x => date(x))
+			.Must(d => d is not { } value || (value >= PipRules.MinDate && value <= PipRules.MaxDate))
+			.OverridePropertyName(field).WithMessage(PipMessages.DateOutOfRange);
 }
 
 /// <summary>Ruling R7 / old validation.js: employee, managers, dates, issues and the supervisor signature.</summary>
@@ -142,7 +178,7 @@ public sealed class CreatePipRequestValidator : AbstractValidator<CreatePipReque
 	{
 		RuleFor(x => x.EmployeeId).GreaterThan(0).WithMessage(PipMessages.EmployeeRequired);
 		PipValidation.PipFields(this, x => x.L1ManagerId, x => x.L2ManagerId, x => x.PeriodStart, x => x.PeriodEnd,
-			x => x.DurationStart, x => x.DurationEnd, x => x.FirstMonthEndReview, x => x.Issues);
+			x => x.DurationStart, x => x.DurationEnd, x => x.FirstMonthEndReview, x => x.SecondMonthEndReview, x => x.Issues);
 		ScorecardRules.Signature(RuleFor(x => x.SupervisorSignature), PipMessages.SupervisorSignatureRequired);
 	}
 }
@@ -152,7 +188,7 @@ public sealed class UpdatePipRequestValidator : AbstractValidator<UpdatePipReque
 {
 	public UpdatePipRequestValidator() =>
 		PipValidation.PipFields(this, x => x.L1ManagerId, x => x.L2ManagerId, x => x.PeriodStart, x => x.PeriodEnd,
-			x => x.DurationStart, x => x.DurationEnd, x => x.FirstMonthEndReview, x => x.Issues);
+			x => x.DurationStart, x => x.DurationEnd, x => x.FirstMonthEndReview, x => x.SecondMonthEndReview, x => x.Issues);
 }
 
 /// <summary>Ruling R10: a signature and the version the employee read.</summary>

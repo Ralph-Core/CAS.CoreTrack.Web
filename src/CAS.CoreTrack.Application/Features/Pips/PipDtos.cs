@@ -24,6 +24,12 @@ public sealed record PipListItemDto
 	/// <summary>"Evaluator": who wrote the PIP (CreatedBy, the HRIS EmployeeId, ADR 0010).</summary>
 	public int? EvaluatorId { get; init; }
 	public string? EvaluatorName { get; init; }
+
+	/// <summary>
+	/// FR M3 / BR-PIP-008: the employee signed the PIP OR any live check-in. A DL/STL/TL creator may delete the PIP
+	/// only while this is false (Admin/OM/BPM any, even signed).
+	/// </summary>
+	public bool HasEmployeeSignature { get; init; }
 }
 
 /// <summary>A PIP with everything the detail page, the acknowledgement page, the edit page and the PDF show.</summary>
