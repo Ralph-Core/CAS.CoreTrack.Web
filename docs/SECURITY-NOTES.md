@@ -400,6 +400,38 @@ Coaching (`cch`). Fixed items name what closed them; the rest are accepted or ow
   is granted to HR (BR-ACC-002), so that page answers 403 for an HR-only user until open question (d)
   is answered; a person holding HR plus another access type uses that type's grants.
 
+## Plan 05 residuals (security audit, 2026-11-28)
+
+PIP (`pip`). Fixed items name what closed them; the rest are accepted or owned by a later plan.
+
+- **L2 (accepted by design, open question (ak)): an edit keeps the original signature.** A PIP edit
+  (until the employee signs, BR-SIG-002) and a check-in edit keep the Supervisor or Manager
+  signature and record no content history, so the signature can sit over text the signer did not
+  see. Ralph to confirm, or require re-signing, or add an edit history.
+- **Worst-case PIP PDF takes about 4 s.** With the document budget below, a PIP of 20 full issues
+  and 3 check-ins of full-size images rendered in 4.0 to 4.4 s (1.1 s with the budget at 0); the test
+  bound is 10 s. A hostile author needs `pip.create` or `pip.edit` (supervisor types only).
+- **The managers dropdown needs `pip.create`; an edit needs `pip.edit`.** All `pip.edit` holders
+  hold `pip.create` today, so nothing is blocked; revisit if a grant is split.
+- **Oversized bodies answer a bare 413 (project-wide).** Create and edit accept 50,000,000 bytes,
+  check-in add and edit 28,000,000. IIS `maxAllowedContentLength` already needs Coaching's
+  70,000,000.
+- **HR under D2 has no PIP reach.** As Coaching: HR_PERSONNEL holds no `pip.*` grant, so an HR-only
+  caller gets 403 until open question (d) is answered.
+- **H1 (fixed): one image budget per PIP document.** `RichTextPdf` now takes a per-document budget
+  (`PipDocument.DocumentPixelBudget`, 96,000,000 pixels) shared by every issue, issue-detail and
+  check-in note; an image past it prints the placeholder. Without it the same input took 91 s.
+- **M1 (fixed): at most 26 live check-ins per PIP** (409; the add writes the PIP row, so two racing
+  adds cannot both pass the count). The number is open question (ai).
+- **L1 (fixed): L1 / L2 Manager** must come from the managers picker and never be the subject (400);
+  an unchanged migrated value survives an edit (open question (aj)).
+- **Info I1 (fixed): date range.** PIP and check-in dates outside 2000-01-01 to 2100-12-31 are 400.
+- **Info I2 (fixed): acknowledge body limit.** Both acknowledge actions accept at most 1,000,000
+  bytes.
+- **Concurrency.** `UpdatedAt` is the only token on `pip.Sessions` and `pip.WeeklyCheckInLogs`, and
+  the PIP row is written on every check-in add, acknowledge and delete. Two writes stamped with the
+  same clock value do not conflict (the Plan 03 M4 granularity; not changed).
+
 ---
 
 ## Verified clean
