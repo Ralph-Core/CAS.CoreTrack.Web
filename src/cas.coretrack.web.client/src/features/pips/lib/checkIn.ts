@@ -27,17 +27,17 @@ export interface CheckInValues {
 }
 
 /**
- * A new check-in: empty dates, one empty card per ACTIVE objective in display order (`GET /form`).
+ * A new check-in: empty dates, one empty card per ACTIVE objective, in the order `GET /form` sends them (the
+ * server's display order, a missing one last; FR M2: not re-sorted here).
  *
  * @example
- * newCheckInValues([{ objectiveId: 2, name: "Quality", displayOrder: 2 }, { objectiveId: 1, name: "Attendance", displayOrder: 1 }]).notes
+ * newCheckInValues([{ objectiveId: 1, name: "Attendance", displayOrder: 1 }, { objectiveId: 2, name: "Quality", displayOrder: null }]).notes
  * // → [{ objectiveId: 1, name: "Attendance", notes: "" }, { objectiveId: 2, name: "Quality", notes: "" }]
  */
 export function newCheckInValues(objectives: readonly PipReviewObjectiveDto[]): CheckInValues {
-  const ordered = [...objectives].sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0));
   return {
     checkInDate: "", weeklyCheckoutDate: "", evaluationStart: "", evaluationEnd: "",
-    notes: ordered.map((o) => ({ objectiveId: o.objectiveId, name: o.name, notes: "" })),
+    notes: objectives.map((o) => ({ objectiveId: o.objectiveId, name: o.name, notes: "" })),
     managerSignature: "",
   };
 }
@@ -113,6 +113,18 @@ export function remapNoteErrors(error: unknown, notes: readonly CheckInNoteValue
     errors[renamed] = [...(errors[renamed] ?? []), ...messages];
   }
   return new ApiError(error.message, error.status, errors);
+}
+
+/**
+ * FR M4: the target of an "outside" pointer event lies in Sonner's toaster (`[data-sonner-toaster]`), which renders
+ * outside the dialog; closing or clicking a toast must not ask to discard the check-in.
+ *
+ * @example
+ * isInsideToaster(document.querySelector("[data-sonner-toaster] li")) // → true
+ * isInsideToaster(document.body)                                       // → false
+ */
+export function isInsideToaster(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest("[data-sonner-toaster]") !== null;
 }
 
 /** The form's fields a 400 can land on (the bare `notes` array is left out so its message is toasted). */

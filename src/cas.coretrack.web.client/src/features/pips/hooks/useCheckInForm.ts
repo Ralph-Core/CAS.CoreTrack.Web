@@ -18,7 +18,7 @@ import type { CheckInTarget } from "@features/pips/hooks/useCheckInDialog";
  * (GET /form) and the Manager / Team Leader signature. Edit: the check-in as recorded (its own objectives; the
  * signature is not asked again). Saving answers the whole PIP, which seeds the detail; every PIP key is then
  * refetched, since the PIP's version moved (R2). A 400 lands on its date or note card; a 409/404 shows the
- * server's message and reloads the PIP.
+ * server's message and reloads the PIP; a 404 also closes the modal (nothing left to save to), a 409 keeps it open.
  *
  * `requestClose` is the discard guard: with unsaved work it asks first (`confirmingDiscard`), otherwise it closes.
  * A successful save closes without asking.
@@ -62,6 +62,9 @@ export function useCheckInForm(target: CheckInTarget, close: () => void) {
       if (applyServerErrors(form, checkInFieldNames(values.notes), remapNoteErrors(error, values.notes))) return;
       toast.error(apiErrorMessage(error, "Failed to save the weekly check-in. Please try again."));
       if (error instanceof ApiError && (error.status === 409 || error.status === 404)) void invalidate();
+      // FR M5: a 404 means the PIP or this check-in is gone (or out of reach), so there is nothing left to save to:
+      // close without the discard guard. A 409 keeps the modal open so the work can be retried or copied.
+      if (error instanceof ApiError && error.status === 404) close();
     }
   });
 

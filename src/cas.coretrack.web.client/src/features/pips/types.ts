@@ -25,6 +25,8 @@ export interface PipListItemDto {
   /** "Evaluator": who wrote the PIP (CreatedBy). */
   evaluatorId?: number | null;
   evaluatorName?: string | null;
+  /** BR-PIP-008: the employee signed the PIP or any live check-in (a DL/STL/TL creator may no longer delete it). */
+  hasEmployeeSignature: boolean;
 }
 
 /** `PipIssueDto`: one performance issue, sanitised rich text (legacy rows may be plain text). */

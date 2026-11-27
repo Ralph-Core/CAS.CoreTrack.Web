@@ -1,13 +1,13 @@
 /**
  * PIP permission strings, paths and the row rules the TABLES use. A record page never uses these: it follows the
  * per-viewer flags the detail carries (`canEdit`, `canDelete`, `canAddCheckIn`, `canAcknowledge` on the PIP and on
- * each check-in), which the server computes with the same checks its endpoints run. A list row carries no flags,
- * so its menu offers what the role table allows as far as a row can tell; the server refuses the rest (409) and
+ * each check-in), which the server computes with the same checks its endpoints run. A list row carries no per-viewer
+ * flags (only `hasEmployeeSignature`, for Delete), so its menu offers what the role table allows as far as a row can tell; the server refuses the rest (409) and
  * the menu shows its message. UI convenience only: the server enforces every rule.
  */
 import { generatePath } from "react-router-dom";
 import { ROUTES } from "@app/routes/routes.config";
-import { canOfferDelete as canOfferDeleteRecord, isRecordAdmin } from "@features/scorecards/lib/scorecardRules";
+import { isRecordAdmin } from "@features/scorecards/lib/scorecardRules";
 import type { PipListItemDto } from "@features/pips/types";
 
 /** Exactly the `[HasPermission]` strings on `PipsController`. */
@@ -43,16 +43,23 @@ export function canOfferAddCheckIn(row: Pick<PipListItemDto, "employeeId" | "eva
 }
 
 /**
- * BR-PIP-008 / ruling R12, on a list row: Admin, OM and BPM any PIP, even signed; DL, STL and TL their own while
- * unsigned. A row shows only the status, so a Pending PIP the employee has already signed (a check-in is still
- * unsigned) is offered to its creator and refused by the server (409, message shown).
+ * BR-PIP-008 / ruling R12, on a list row: nobody deletes a PIP about themselves; Admin, OM and BPM any other PIP,
+ * even signed; DL, STL and TL their own only while `hasEmployeeSignature` is false, i.e. the employee has signed
+ * neither the PIP nor any live check-in (the server's delete rule, FR I2).
  *
  * @example
- * canOfferDelete({ status: "Completed", employeeId: 5, evaluatorId: 7 }, { accessTypes: ["ADMIN"], me: 9 })     // → true
- * canOfferDelete({ status: "Completed", employeeId: 5, evaluatorId: 9 }, { accessTypes: ["TEAM_LEAD"], me: 9 }) // → false
+ * canOfferDelete({ hasEmployeeSignature: true, employeeId: 5, evaluatorId: 7 }, { accessTypes: ["ADMIN"], me: 9 })      // → true
+ * canOfferDelete({ hasEmployeeSignature: true, employeeId: 5, evaluatorId: 9 }, { accessTypes: ["TEAM_LEAD"], me: 9 })  // → false
+ * canOfferDelete({ hasEmployeeSignature: false, employeeId: 5, evaluatorId: 9 }, { accessTypes: ["TEAM_LEAD"], me: 9 }) // → true
+ * canOfferDelete({ hasEmployeeSignature: false, employeeId: 5, evaluatorId: 7 }, { accessTypes: ["TEAM_LEAD"], me: 9 }) // → false
  */
-export function canOfferDelete(row: Pick<PipListItemDto, "status" | "employeeId" | "evaluatorId">, caller: Caller): boolean {
-  return canOfferDeleteRecord({ status: row.status, employeeId: row.employeeId, evaluatorId: row.evaluatorId ?? 0 }, caller);
+export function canOfferDelete(
+  row: Pick<PipListItemDto, "hasEmployeeSignature" | "employeeId" | "evaluatorId">,
+  caller: Caller,
+): boolean {
+  if (caller.me == null || row.employeeId === caller.me) return false;
+  if (isRecordAdmin(caller.accessTypes)) return true;
+  return !row.hasEmployeeSignature && row.evaluatorId === caller.me;
 }
 
 /**

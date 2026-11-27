@@ -12,8 +12,9 @@ import type { PipListItemDto } from "@features/pips/types";
  * The row menu (old dashboard menu): View PIP Detail, Add Weekly Check-in (opens the modal through
  * `onAddCheckIn`), Download PIP Document, then Delete PIP Record last and red, with confirmation (BR-SIG-004).
  * RowActionsMenu drops what the permission or the read-only view rules out; `mine` adds Review and Sign for My
- * records and leaves out the manager's actions. A row has no per-viewer flags, so Add and Delete follow the role
- * table as far as a row can tell (`lib/pipRules.ts`); the server refuses the rest and the menu shows its message.
+ * records and leaves out the manager's actions. A row has no per-viewer flags (only `hasEmployeeSignature`, for
+ * Delete), so Add and Delete follow the role table as far as a row can tell (`lib/pipRules.ts`); the server
+ * refuses the rest and the menu shows its message.
  */
 export function usePipRowActions({
   mine = false, onAddCheckIn,
@@ -49,7 +50,8 @@ export function usePipRowActions({
     {
       id: "delete", label: "Delete PIP Record", icon: IconTrash, destructive: true,
       permission: PIP_PERMISSIONS.delete,
-      // BR-PIP-008: Admin/OM/BPM any PIP, even signed; DL/STL/TL their own while unsigned.
+      // BR-PIP-008: Admin/OM/BPM any PIP, even signed; DL/STL/TL their own while the employee has signed neither the
+      // PIP nor any live check-in (the row's hasEmployeeSignature).
       when: !mine && canOfferDelete(row, { accessTypes, me }),
       confirm: {
         description: `The PIP record for ${row.employeeName ?? "this employee"} will be removed and will no longer be available.`,

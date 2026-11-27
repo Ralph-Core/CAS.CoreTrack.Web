@@ -7,6 +7,7 @@ import { ConfirmDialog } from "@shared/components/common/ConfirmDialog";
 import { LoadError } from "@features/scorecards/components/LoadError";
 import { CheckInFields } from "@features/pips/components/CheckInFields";
 import { useCheckInForm } from "@features/pips/hooks/useCheckInForm";
+import { isInsideToaster } from "@features/pips/lib/checkIn";
 import type { CheckInDialogState, CheckInTarget } from "@features/pips/hooks/useCheckInDialog";
 
 /**
@@ -22,7 +23,8 @@ export function CheckInDialog({ dialog }: { dialog: CheckInDialogState }) {
 /**
  * The discard guard (old modal `requestClose`): X, Esc and a click outside all go through `requestClose`, which
  * asks before throwing away unsaved work (create: any date, the signature or a note; edit: anything changed);
- * an outside click never closes the modal on its own. A successful save closes it without asking.
+ * an outside click never closes the modal on its own, and a click on a toast (Sonner renders outside the dialog)
+ * does nothing at all. A successful save closes it without asking.
  */
 function CheckInDialogBody({ target, close }: { target: CheckInTarget; close: () => void }) {
   const checkIn = useCheckInForm(target, close);
@@ -35,7 +37,11 @@ function CheckInDialogBody({ target, close }: { target: CheckInTarget; close: ()
         <DialogContent
           className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl"
           onEscapeKeyDown={(event) => { event.preventDefault(); checkIn.requestClose(); }}
-          onInteractOutside={(event) => { event.preventDefault(); checkIn.requestClose(); }}
+          onInteractOutside={(event) => {
+            event.preventDefault();
+            if (isInsideToaster(event.target)) return; // FR M4: dismissing a toast is not leaving the modal
+            checkIn.requestClose();
+          }}
         >
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>

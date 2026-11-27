@@ -80,13 +80,20 @@ function pip(id: number, employeeId: number, creator: number, date: string, sign
 /** BR-PIP-004: the PIP signed by the employee AND every live check-in signed. */
 const completed = (r: StoredPip) => r.isSignedByEmployee && r.checkIns.every((c) => c.isSignedByEmployee);
 
+/** BR-PIP-008 (FR I2): for delete, the PIP counts as signed when the employee signed it OR any live check-in. */
+const hasEmployeeSignature = (r: StoredPip) => r.isSignedByEmployee || r.checkIns.some((c) => c.isSignedByEmployee);
+
+/** SEC M1: PipRules.MaxCheckIns. */
+const MAX_CHECK_INS = 26;
+
 function signCheckIn(c: StoredCheckIn, employeeId: number, at: string): StoredCheckIn {
   return { ...c, isSignedByEmployee: true, version: at, signatures: [...c.signatures, sig("Employee", employeeId, at)] };
 }
 
 // 7: about Juan, by the fixture Admin, one unsigned check-in; 6: Completed (PIP and its check-in signed);
 // 5: about the fixture user, two unsigned check-ins (Review and Sign); 4: about the fixture user, Completed;
-// 3: signed by Ana but a check-in unsigned (Pending, no edit); legacy plain-text issues.
+// 3: signed by Ana but a check-in unsigned (Pending, no edit); legacy plain-text issues;
+// 2: by Maria (3001), the PIP unsigned but its check-in signed by Carlo: acting as 3001, Edit yes, Delete no (FR I2).
 let rows: StoredPip[] = [
   pip(7, 2001, ADMIN, "2026-11-24", false, [checkIn(ADMIN, "2026-12-05")]),
   pip(6, 2003, 3001, "2026-11-10", true, [signCheckIn(checkIn(3001, "2026-11-14"), 2003, "2026-11-15T09:00:00")]),
@@ -96,6 +103,7 @@ let rows: StoredPip[] = [
     issues: [{ issueId: 31, issue: "Late logins", issueDetails: "Logged in late 4 times in June.\nDiscussed on July 1." }],
     periodStart: "2025-07-15", periodEnd: "2025-08-15", reviewLength: 4.57,
   }),
+  pip(2, 2003, 3001, "2026-11-05", false, [signCheckIn(checkIn(3001, "2026-11-07"), 2003, "2026-11-08T09:00:00")]),
 ];
 let nextId = 8;
 
@@ -116,7 +124,7 @@ function detail(r: StoredPip): PipDetailDto {
   return {
     ...r,
     canEdit: editor && !r.isSignedByEmployee,
-    canDelete: !subject && (me === ADMIN || (r.createdBy === me && !r.isSignedByEmployee)),
+    canDelete: !subject && (me === ADMIN || (r.createdBy === me && !hasEmployeeSignature(r))),
     canAddCheckIn: editor,
     canAcknowledge: subject && !r.isSignedByEmployee,
     checkIns: r.checkIns.map(({ createdBy: _createdBy, ...c }) => ({
@@ -132,6 +140,7 @@ function listItem(r: StoredPip): PipListItemDto {
   return {
     id: r.id, employeeId: r.employeeId, employeeName: r.employeeName, employeePosition: r.positionTitle, departmentName: r.departmentName,
     reportDate: r.createdAt, status: r.status, evaluatorId: r.createdBy, evaluatorName: r.supervisorName,
+    hasEmployeeSignature: hasEmployeeSignature(r),
   };
 }
 
@@ -191,6 +200,22 @@ function validatePip(body: UpdatePipRequest): Record<string, string[]> {
     }
   });
   if (complete === 0 && !Object.keys(errors).some((k) => k.startsWith("Issues["))) errors.Issues = [PIP_MESSAGES.atLeastOneIssue];
+  return errors;
+}
+
+/**
+ * SEC L1: a NEW L1 / L2 (every value on create; on edit one that changed from `current`) must be in the manager
+ * picker's set and must not be the PIP's subject; an unchanged value is kept (migrated PIPs). The server's texts.
+ */
+function managerErrors(body: UpdatePipRequest, subjectId: number, current?: StoredPip): Record<string, string[]> {
+  const errors: Record<string, string[]> = {};
+  const check = (id: number | null | undefined, was: number | null | undefined, key: string, label: string) => {
+    if (!id || id === was) return;
+    if (id === subjectId) errors[key] = [`The employee on the PIP cannot be their own ${label}.`];
+    else if (!MANAGERS.some((m) => m.id === id)) errors[key] = [`Choose the ${label} from the list of Team Leads and Managers.`];
+  };
+  check(body.l1ManagerId, current?.l1ManagerId, "L1ManagerId", "L1 Manager");
+  check(body.l2ManagerId, current?.l2ManagerId, "L2ManagerId", "L2 Manager");
   return errors;
 }
 
@@ -268,6 +293,8 @@ export const pipHandlers = [
     if (Object.keys(errors).length > 0) return invalid(errors);
     if (body.employeeId === viewer()) return fail(409, "You cannot create a record about yourself.");
     if (!person(body.employeeId)) return fail(404, `Employee with id ${body.employeeId} was not found.`);
+    const managers = managerErrors(body, body.employeeId);
+    if (Object.keys(managers).length > 0) return invalid(managers);
     const now = manilaNow();
     const id = nextId++;
     const created: StoredPip = {
@@ -285,6 +312,8 @@ export const pipHandlers = [
     const errors = validatePip(body);
     if (Object.keys(errors).length > 0) return invalid(errors);
     if (!detail(found).canEdit) return fail(409, "This record has been signed by the employee and can no longer be edited.");
+    const managers = managerErrors(body, found.employeeId, found);
+    if (Object.keys(managers).length > 0) return invalid(managers);
     return ok(detail(save({ ...found, ...pipFields(body, found.id), version: manilaNow() })), "PIP updated successfully.");
   }),
   http.delete(`${base}/:id`, ({ request, params }) => {
@@ -321,6 +350,9 @@ export const pipHandlers = [
     };
     if (Object.keys(errors).length > 0) return invalid(errors);
     if (!detail(found).canAddCheckIn) return fail(409, "Only a record admin or the PIP's creator can add a weekly check-in.");
+    // BR-PIP-003 (FR I3) and SEC M1, as PipCheckInService.AddAsync.
+    if (OBJECTIVES.length === 0) return fail(409, "No review objectives are configured. Ask an administrator to set them up.");
+    if (found.checkIns.length >= MAX_CHECK_INS) return fail(409, `This PIP already has the maximum of ${MAX_CHECK_INS} weekly check-ins.`);
     const now = manilaNow();
     const added: StoredCheckIn = {
       checkInId: nextCheckInId++, checkInDate: body.checkInDate, weeklyCheckoutDate: body.weeklyCheckoutDate,
@@ -340,13 +372,20 @@ export const pipHandlers = [
     const body = (await request.json()) as UpdatePipCheckInRequest;
     const errors = validateCheckIn(body, current.notes.map((n) => n.objectiveId));
     if (Object.keys(errors).length > 0) return invalid(errors);
-    if (current.isSignedByEmployee) return fail(409, "This check-in has been signed by the employee and can no longer be edited.");
+    // BR-PIP-005: the same rule as DELETE, from the detail's per-check-in flag (Admin/OM/BPM or the PIP's creator,
+    // until the employee signs this check-in).
+    if (!detail(found).checkIns.find((c) => c.checkInId === current.checkInId)?.canEdit) {
+      return fail(409, current.isSignedByEmployee
+        ? "This check-in has been signed by the employee and can no longer be edited."
+        : "Only a record admin or the PIP's creator can edit this weekly check-in.");
+    }
     const now = manilaNow();
     const edited: StoredCheckIn = {
       ...current, checkInDate: body.checkInDate, weeklyCheckoutDate: body.weeklyCheckoutDate, evaluationStart: body.evaluationStart,
       evaluationEnd: body.evaluationEnd, version: now, notes: notesOf(body, (id) => current.notes.find((n) => n.objectiveId === id)?.objectiveName),
     };
-    return ok(detail(save({ ...found, version: now, checkIns: found.checkIns.map((c) => (c.checkInId === current.checkInId ? edited : c)) })));
+    // Server parity: a check-in edit moves the check-in's version only, not the PIP's.
+    return ok(detail(save({ ...found, checkIns: found.checkIns.map((c) => (c.checkInId === current.checkInId ? edited : c)) })), "Check-in updated successfully.");
   }),
   http.post(`${base}/:id/check-ins/:checkInId/acknowledge`, async ({ request, params }) => {
     if (isHr(request)) return forbidden();
