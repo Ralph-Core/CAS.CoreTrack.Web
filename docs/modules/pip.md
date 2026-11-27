@@ -135,13 +135,13 @@ Employee, on acknowledgement (the PIP and each check-in): a signature only; ther
    A signed PIP answers 409.
 3. Check-in: added by Admin, OM, BPM or the PIP's creator (not the subject), signed by the manager,
    whether or not the PIP is signed or Completed (BR-PIP-005). The PIP returns to Pending.
-4. Check-in edit: by the same people until the employee signs that check-in; then it is locked.
+4. Check-in edit: by Admin, OM, BPM or the PIP's creator until the employee signs that check-in; then it is locked (409).
 5. Acknowledge: only the PIP's subject (BR-ACC-002), for the PIP and for each check-in, with the
    version read; role `Employee`. Each signature may come in any order.
 6. Completion: after each acknowledge, add and delete the status is recomputed (BR-PIP-004).
 7. Delete: Admin, OM and BPM any PIP, even signed; DL, STL and TL their own and only while the
    employee has not signed it (BR-PIP-008). Soft delete; check-ins are kept and unreachable with
-   the PIP (BR-SIG-007). A check-in is deleted by the same rule on its own signature.
+   the PIP (BR-SIG-007). A check-in is deleted by Admin, OM or BPM at any time, even signed, and by the PIP's creator only while the employee has not signed that check-in (409 otherwise).
 8. PDF: one document, the PIP then each live check-in in the order created.
 
 ## Business rules
@@ -200,7 +200,7 @@ Test names start with the rule ID, e.g. `BR_PIP_001_ReviewLength_InclusiveDays`,
 - BR-PIP-005: Given another TL of the same team who did not create the PIP, when they add a
   check-in, then the answer is 409.
 - BR-PIP-005: Given the PIP's subject, when they add a check-in, then it is refused.
-- BR-PIP-005: Given a check-in the employee has signed, when its creator edits it, then the answer
+- BR-PIP-005: Given a check-in the employee has signed, when the PIP's creator (a TL) edits it, then the answer
   is 409; when Admin edits it, then the answer is 409 too (locked).
 - BR-PIP-005: Given the employee acknowledges a check-in with a version that is no longer current,
   then the answer is 409.
@@ -214,7 +214,7 @@ Test names start with the rule ID, e.g. `BR_PIP_001_ReviewLength_InclusiveDays`,
 - BR-PIP-008: Given a signed PIP, when Admin, OM or BPM deletes it, then it is deleted (soft).
 - BR-PIP-008: Given an unsigned PIP, when its creator deletes it, then it is deleted, and its
   check-ins are no longer reachable.
-- BR-PIP-008: Given a signed check-in, when its creator deletes it, then the answer is 409; when
+- BR-PIP-008: Given a signed check-in, when the PIP's creator (a TL) deletes it, then the answer is 409; when
   Admin deletes it, then it is deleted and the status is recomputed.
 - BR-SIG-002: Given a PIP the employee has not signed, when its creator edits the period to
   2026-12-01 to 2026-12-14, then the review length is 2.00; given the employee has signed the PIP,
