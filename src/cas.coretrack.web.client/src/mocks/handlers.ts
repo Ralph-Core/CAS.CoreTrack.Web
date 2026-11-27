@@ -12,6 +12,7 @@ import { savedSignatureHandlers } from "./savedSignatures";
 import { scorecardHandlers } from "./scorecards";
 import { evaluationHandlers } from "./performanceEvaluations";
 import { coachingHandlers } from "./coaching";
+import { pipHandlers } from "./pips";
 
 function ok<T>(data: T, message = ""): ApiResponse<T> {
   return { isSuccess: true, message, data };
@@ -76,4 +77,5 @@ export const handlers = [
   ...scorecardHandlers,
   ...evaluationHandlers,
   ...coachingHandlers,
+  ...pipHandlers,
 ];
