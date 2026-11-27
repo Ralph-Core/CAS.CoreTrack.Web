@@ -1,6 +1,7 @@
 using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.App;
 using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.Cch;
 using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.Pev;
+using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.Pip;
 using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.Scr;
 using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.Sfr3;
 using CAS.CoreTrack.Domain.Entities.CurrentApplication.Views;
@@ -60,6 +61,17 @@ public class CurrentApplicationDbContext(DbContextOptions<CurrentApplicationDbCo
 	public DbSet<CoachingSignature> CoachingSignatures => Set<CoachingSignature>();
 	public DbSet<CoachingAttachment> CoachingAttachments => Set<CoachingAttachment>();
 	public DbSet<CoachingTemplate> CoachingTemplates => Set<CoachingTemplate>();
+
+	// PIP (pip schema, references/database/Current/pip_tables.sql).
+	public DbSet<PipStatus> PipStatuses => Set<PipStatus>();
+	public DbSet<PipReviewObjective> PipReviewObjectives => Set<PipReviewObjective>();
+	public DbSet<PipTemplate> PipTemplates => Set<PipTemplate>();
+	public DbSet<PipSession> PipSessions => Set<PipSession>();
+	public DbSet<PipIssue> PipIssues => Set<PipIssue>();
+	public DbSet<PipSignature> PipSignatures => Set<PipSignature>();
+	public DbSet<PipWeeklyCheckIn> PipWeeklyCheckIns => Set<PipWeeklyCheckIn>();
+	public DbSet<PipCheckInSignature> PipCheckInSignatures => Set<PipCheckInSignature>();
+	public DbSet<PipObjectiveRecord> PipObjectiveRecords => Set<PipObjectiveRecord>();
 
 	// SFR3 score tables the summary report reads (sfr3 schema, references/database/Current/sfr3_tables.sql).
 	// Plan 08 (SFR3 module) extends these.
