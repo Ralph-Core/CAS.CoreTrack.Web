@@ -1,7 +1,9 @@
 using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.App;
 using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.Cch;
+using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.Fmg;
 using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.Pev;
 using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.Pip;
+using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.Pol;
 using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.Scr;
 using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.Sfr3;
 using CAS.CoreTrack.Domain.Entities.CurrentApplication.Views;
@@ -72,6 +74,22 @@ public class CurrentApplicationDbContext(DbContextOptions<CurrentApplicationDbCo
 	public DbSet<PipWeeklyCheckIn> PipWeeklyCheckIns => Set<PipWeeklyCheckIn>();
 	public DbSet<PipCheckInSignature> PipCheckInSignatures => Set<PipCheckInSignature>();
 	public DbSet<PipObjectiveRecord> PipObjectiveRecords => Set<PipObjectiveRecord>();
+
+	// Policies (pol schema, references/database/Current/pol_tables.sql + Manual/pol_align_1_StoredFileName.sql).
+	public DbSet<PolicyManagementRole> PolicyManagementRoles => Set<PolicyManagementRole>();
+	public DbSet<PolicyDocument> PolicyDocuments => Set<PolicyDocument>();
+	public DbSet<PolicyDocumentRoleMap> PolicyDocumentRoleMaps => Set<PolicyDocumentRoleMap>();
+	public DbSet<PolicyDocumentPermission> PolicyDocumentPermissions => Set<PolicyDocumentPermission>();
+	public DbSet<PolicyAcknowledgment> PolicyAcknowledgments => Set<PolicyAcknowledgment>();
+	public DbSet<PolicyManagementSignature> PolicyManagementSignatures => Set<PolicyManagementSignature>();
+	public DbSet<PolicyEmployeeAdminSignature> PolicyEmployeeAdminSignatures => Set<PolicyEmployeeAdminSignature>();
+
+	// File Manager (fmg schema, references/database/Current/fmg_tables.sql).
+	public DbSet<FileManagerAllowedFileType> FileManagerAllowedFileTypes => Set<FileManagerAllowedFileType>();
+	public DbSet<FileManagerFolder> FileManagerFolders => Set<FileManagerFolder>();
+	public DbSet<FileManagerFile> FileManagerFiles => Set<FileManagerFile>();
+	public DbSet<FileManagerFolderPermission> FileManagerFolderPermissions => Set<FileManagerFolderPermission>();
+	public DbSet<FileManagerActivity> FileManagerActivities => Set<FileManagerActivity>();
 
 	// SFR3 score tables the summary report reads (sfr3 schema, references/database/Current/sfr3_tables.sql).
 	// Plan 08 (SFR3 module) extends these.
