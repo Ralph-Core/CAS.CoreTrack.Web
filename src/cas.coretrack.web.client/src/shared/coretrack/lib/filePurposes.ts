@@ -17,7 +17,8 @@ export interface FilePurposeRule {
 
 export const FILE_PURPOSES = {
   CoachingAttachment: { extensions: ["pdf"], maxBytes: 10 * MB },
-  PolicyDocument: { extensions: ["docx", "doc"], maxBytes: 10 * MB },
+  /** .docx only (Plan 06 R7): a binary .doc cannot be stamped. */
+  PolicyDocument: { extensions: ["docx"], maxBytes: 10 * MB },
   /** Allowed types are data (fmg.AllowedFileTypes, Plan 06): pass them to FileDropzone's `accept`. */
   FileManager: { extensions: [], maxBytes: 10 * MB },
   Sfr3Import: { extensions: ["xlsx", "csv"], maxBytes: 20 * MB },

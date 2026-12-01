@@ -30,6 +30,10 @@ import PipDashboardPage from "@features/pips/pages/PipDashboardPage";
 import PipDetailPage from "@features/pips/pages/PipDetailPage";
 import PipEditPage from "@features/pips/pages/PipEditPage";
 import PipEntryPage from "@features/pips/pages/PipEntryPage";
+import MyPoliciesPage from "@features/policies/pages/MyPoliciesPage";
+import PolicyDashboardPage from "@features/policies/pages/PolicyDashboardPage";
+import PolicyDocumentPage from "@features/policies/pages/PolicyDocumentPage";
+import PolicySummaryPage from "@features/policies/pages/PolicySummaryPage";
 import { HrModeShell } from "@shared/coretrack/components/HrModeShell";
 
 export const router = createBrowserRouter(
@@ -138,6 +142,23 @@ export const router = createBrowserRouter(
                 {
                   element: <PermissionGuard permission="pip.acknowledge" />,
                   children: [{ path: ROUTES.pipAcknowledge, element: <PipAcknowledgePage /> }],
+                },
+                // Policies (Plan 06). Guards spell the PoliciesController [HasPermission] strings: the dashboard and the
+                // summary read with policy.view (manage reach decides the rows, ruling R10); My Records and the employee
+                // page read with policy.acknowledge (GET /mine, GET /{id}).
+                {
+                  element: <PermissionGuard permission="policy.view" />,
+                  children: [
+                    { path: ROUTES.policies, element: <PolicyDashboardPage /> },
+                    { path: ROUTES.policySummary, element: <PolicySummaryPage /> },
+                  ],
+                },
+                {
+                  element: <PermissionGuard permission="policy.acknowledge" />,
+                  children: [
+                    { path: ROUTES.policyMyRecords, element: <MyPoliciesPage /> },
+                    { path: ROUTES.policyDocument, element: <PolicyDocumentPage /> },
+                  ],
                 },
                 // Dev-only component showcase. `import.meta.env.DEV` is the literal `false` in a
                 // production build, so this branch and its lazy import are dropped from the bundle.

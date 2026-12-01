@@ -29,6 +29,15 @@ export const ROUTES = {
   pipDetail: "/pips/:id",
   pipEdit: "/pips/:id/edit",
   pipAcknowledge: "/pips/:id/acknowledge",
+  /**
+   * Policies (Plan 06, ruling R18). `my-records` is fixed by DashboardModuleCatalog (Home's module row links to it).
+   * The API's shapes: the manager's Document Summary at `/:id/summary` (GET /{id}/summary), the employee page at
+   * `/:id` (GET /{id}); there is no data-entry page (publishing is the dashboard's Upload dialog).
+   */
+  policies: "/policies",
+  policyMyRecords: "/policies/my-records",
+  policySummary: "/policies/:id/summary",
+  policyDocument: "/policies/:id",
   unauthorized: "/unauthorized",
 } as const;
 
@@ -54,4 +63,6 @@ export const ROUTE_TITLES: Record<string, string> = {
   "/pips": "PIP",
   "/pips/new": "Data Entry",
   "/pips/my-records": "PIP Records",
+  "/policies": "Policies",
+  "/policies/my-records": "Policy Documents",
 };
