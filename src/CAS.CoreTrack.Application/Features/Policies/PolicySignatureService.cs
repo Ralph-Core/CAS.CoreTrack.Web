@@ -29,7 +29,8 @@ public sealed class PolicySignatureService(
 	IQueryExecutor executor,
 	ICurrentUser currentUser,
 	IEmployeeDirectory directory,
-	IDateTimeProvider clock) : IPolicySignatureService
+	IDateTimeProvider clock,
+	IRecordScope scope) : IPolicySignatureService
 {
 	public const string AcknowledgmentUnique = "UQ_Acknowledgments_Document_Employee";
 	public const string ManagementSignatureUnique = "UX_ManagementSignatures_Document_Role_Active";
@@ -38,7 +39,7 @@ public sealed class PolicySignatureService(
 	private readonly PolicyReader _reader = new(unitOfWork, executor);
 	private PolicyAccess? _access;
 
-	private PolicyAccess Access => _access ??= new PolicyAccess(currentUser, directory, _reader, executor);
+	private PolicyAccess Access => _access ??= new PolicyAccess(currentUser, directory, _reader, executor, scope);
 
 	public async Task<ApiResponse> AcknowledgeAsync(int id, AcknowledgePolicyRequest request, CancellationToken ct = default)
 	{
@@ -48,6 +49,8 @@ public sealed class PolicySignatureService(
 		var document = await Access.VisibleAsync(id, ct);
 		if (document.AcknowledgedByMe) throw new ConflictException(PolicyMessages.AlreadyAcknowledged);
 		if (!document.Assigned) throw new ConflictException(PolicyMessages.NotAssigned);
+		// Final fix wave (final review I3): nobody signs what they cannot read (a migrated document not copied yet).
+		if (document.StoredFileName is null) throw new ConflictException(PolicyMessages.FileNotAvailable);
 		var me = (await Access.CallerAsync(ct)).EmployeeId!.Value;
 
 		// BR-POL-005: once per employee and document (review focus 1): the service check...
@@ -83,6 +86,8 @@ public sealed class PolicySignatureService(
 		var signers = (await _reader.SignersAsync([id], ct))[id];
 		if (signers.All(s => s.ManagementRoleId != request.ManagementRoleId))
 			throw PolicyService.Refused(nameof(SignPolicyRequest.ManagementRoleId), PolicyMessages.RoleNotRequired);
+		// Final fix wave (security audit M2): a Department Lead signs for the whole document only when it is wholly theirs.
+		await Access.EnsureWholeDocumentInMyDepartmentAsync(id, ct);
 		var signer = await SignerAsync(ct);
 
 		// BR-SIG-007: a re-sign keeps the old signature as history (the old portal overwrote it, OP§4a). The old row is
@@ -116,8 +121,10 @@ public sealed class PolicySignatureService(
 
 	public async Task<ApiResponse> SignCopyAsync(int id, int employeeId, SignPolicyCopyRequest request, CancellationToken ct = default)
 	{
-		// Ruling R6: manage reach (404), then the employee must have acknowledged (409, old DPS:564-574).
+		// Ruling R6: manage reach (404), the employee in the caller's reach (final fix wave M2: a Department Lead's
+		// other-department employee is 404 as a missing one), then the employee must have acknowledged (409, old DPS:564-574).
 		await Access.ManagedAsync(id, ct);
+		if (!await Access.EmployeeInReachAsync(employeeId, ct)) throw RecordRef.Employee(employeeId).NotFound();
 		if (await executor.CountAsync(_reader.Acknowledgments().Where(a => a.DocumentId == id && a.EmployeeId == employeeId), ct) == 0)
 			throw new ConflictException(PolicyMessages.NotAcknowledgedYet);
 		var signer = await SignerAsync(ct);
@@ -161,8 +168,11 @@ public sealed class PolicySignatureService(
 	private async Task<Signer> SignerAsync(CancellationToken ct)
 	{
 		var employeeId = (await Access.CallerAsync(ct)).EmployeeId;
-		if (employeeId is not { } me || currentUser.UserId is not { } userId)
+		if (employeeId is not { } me)
 			throw new ConflictException(PolicyMessages.NotAnEmployeeSigner);
+		// 3a M7: an HRIS employee whose session carries no login user id (SignedByUserId is NOT NULL) gets its own text.
+		if (currentUser.UserId is not { } userId)
+			throw new ConflictException(PolicyMessages.NoUserAccountSigner);
 
 		var person = (await _reader.PeopleAsync([me], ct)).GetValueOrDefault(me);
 		var name = person?.FullName;

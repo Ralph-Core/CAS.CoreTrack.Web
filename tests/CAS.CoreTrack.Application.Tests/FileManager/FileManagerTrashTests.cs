@@ -161,32 +161,54 @@ public sealed class FileManagerTrashTests : IDisposable
 		await Assert.ThrowsAsync<NotFoundException>(() => _fmg.Files(f => f.ViewAsync(file)));
 		await Assert.ThrowsAsync<NotFoundException>(() => _fmg.Files(f => f.DownloadAsync(file)));
 	}
-
 	[Fact]
-	public async Task BR_FMG_003_PurgeOfATrashedFolder_PurgesItsStampedFiles_AndTheFolderLeavesTheTrash()
+	public async Task BR_FMG_003_PurgeOfATrashedFolder_PurgesEverythingTrashedBelowIt_AndNothingIsLeftInTheTrash()
 	{
+		// Final review I1 / ruling (a): a file AND a sub-folder trashed on their own (stamp T1) inside F, then F trashed
+		// (stamp T2) and purged: everything below F is purged, whatever its stamp, so no dead-end Restore is left.
 		var f = await _fmg.CreateFolderAsync("F");
 		var sub = await _fmg.CreateFolderAsync("Sub", f);
 		var x = await _fmg.UploadAsync("x.pdf", f);
 		var y = await _fmg.UploadAsync("y.pdf", sub);
 		var earlier = await _fmg.UploadAsync("earlier.pdf", f);
+		var earlierFolder = await _fmg.CreateFolderAsync("EarlierFolder", f);
+		var inEarlierFolder = await _fmg.UploadAsync("inside.pdf", earlierFolder);
 		_fmg.Db.SetNow(ScorecardDb.Now.AddMinutes(1));
 		await _fmg.Service(s => s.DeleteFileAsync(earlier));
+		await _fmg.Service(s => s.DeleteFolderAsync(earlierFolder));
 		_fmg.Db.SetNow(ScorecardDb.Now.AddMinutes(2));
 
 		Assert.Equal(FileManagerMessages.PurgeLiveItem,
 			(await Assert.ThrowsAsync<ConflictException>(() => _fmg.Trash(t => t.PurgeFolderAsync(f)))).Message);
 		await _fmg.Service(s => s.DeleteFolderAsync(f));
+		Assert.Equal(3, (await TrashAsync()).Count); // F (T2) and, under it, earlier.pdf and EarlierFolder (T1)
+
 		await _fmg.Trash(t => t.PurgeFolderAsync(f));
 
-		Assert.False(_fmg.OnDisk(x));
-		Assert.False(_fmg.OnDisk(y));
-		Assert.True(_fmg.OnDisk(earlier)); // another stamp: still in the Trash, purged on its own
-		Assert.Equal(["earlier.pdf"], (await TrashAsync()).Select(i => i.Name));
+		foreach (var file in new[] { x, y, earlier, inEarlierFolder }) Assert.False(_fmg.OnDisk(file));
+		Assert.Empty(await TrashAsync());
 		Assert.Equal(PurgedCannotRestore(), (await Assert.ThrowsAsync<ConflictException>(() => _fmg.Trash(t => t.RestoreFolderAsync(f)))).Message);
-		Assert.Equal(4, _fmg.Count("ActivityLog", "Action = 'PURGE'")); // x, y, F, Sub
-		Assert.Equal(2, _fmg.Count("Folders"));
-		Assert.Equal(3, _fmg.Count("Files"));
+		Assert.Equal(PurgedCannotRestore(), (await Assert.ThrowsAsync<ConflictException>(() => _fmg.Trash(t => t.RestoreFileAsync(earlier)))).Message);
+		Assert.Equal(PurgedCannotRestore(),
+			(await Assert.ThrowsAsync<ConflictException>(() => _fmg.Trash(t => t.RestoreFolderAsync(earlierFolder)))).Message);
+		// x, y, earlier, inside + F, Sub, EarlierFolder; rows kept (BR-SIG-007).
+		Assert.Equal(7, _fmg.Count("ActivityLog", "Action = 'PURGE'"));
+		Assert.Equal(3, _fmg.Count("Folders"));
+		Assert.Equal(4, _fmg.Count("Files"));
+	}
+
+	[Fact]
+	public async Task BR_FMG_003_Trash_ShowsTheDeletedByName_ResolvedFromHris()
+	{
+		var file = await _fmg.UploadAsync("handbook.pdf");
+		await _fmg.Service(s => s.DeleteFileAsync(file));
+
+		var item = Assert.Single(await TrashAsync());
+		Assert.Equal((Admin, $"First{Admin} Last{Admin}"), (item.DeletedBy, item.DeletedByName));
+
+		// An id HRIS does not know falls back to "Employee #id".
+		_fmg.Db.Exec($"UPDATE fmg.Files SET DeletedBy = 987654 WHERE FileId = {file}");
+		Assert.Equal("Employee #987654", Assert.Single(await TrashAsync()).DeletedByName);
 	}
 
 	private static string PurgedCannotRestore() => FileManagerMessages.PurgedCannotRestore;

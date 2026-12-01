@@ -30,11 +30,17 @@ public sealed class PolicyService(
 	ICurrentUser currentUser,
 	IEmployeeDirectory directory,
 	IFileStore fileStore,
+	IFileReader fileReader,
+	IPolicyDocumentInspector inspector,
+	IRecordScope scope,
 	IDateTimeProvider clock,
 	ILogger<PolicyService> logger) : IPolicyService
 {
 	/// <summary>The download base for an upload whose name is unusable.</summary>
 	public const string DefaultFileName = "policy-document.docx";
+
+	/// <summary>The assignment rows' unique key (ruling R9: an Add Employees race).</summary>
+	public const string PermissionUnique = "UQ_DocumentPermissions_Document_Scope";
 
 	/// <summary>Server-owned, named against <see cref="PolicyListItemDto"/>; searchable = string columns only.</summary>
 	private static readonly DataTableOptions TableOptions = new()
@@ -47,7 +53,7 @@ public sealed class PolicyService(
 	private readonly PolicyReader _reader = new(unitOfWork, executor);
 	private PolicyAccess? _access;
 
-	private PolicyAccess Access => _access ??= new PolicyAccess(currentUser, directory, _reader, executor);
+	private PolicyAccess Access => _access ??= new PolicyAccess(currentUser, directory, _reader, executor, scope);
 
 	public async Task<ApiResponse<DataTableResponse<PolicyListItemDto>>> GetTableAsync(PolicyTableRequest request,
 		CancellationToken ct = default)
@@ -71,9 +77,11 @@ public sealed class PolicyService(
 		var row = (await CompleteAsync(await executor.ToListAsync(_reader.ListItems(_reader.LiveDocuments().Where(d => d.DocumentId == id)), ct), ct)).Single();
 
 		// BR-POL-004: required now, plus acknowledgements by employees no longer required (listed, never counted).
-		var required = (await executor.ToListAsync(
-			_reader.RequiredPairs().Where(p => p.DocumentId == id).Select(p => p.EmployeeId), ct)).ToHashSet();
-		var acknowledgements = (await executor.ToListAsync(_reader.Acknowledgments().Where(a => a.DocumentId == id)
+		// Final fix wave (security audit M2): a Department Lead sees only the employees in their reach.
+		var requiredInReach = await Access.InReachAsync(_reader.RequiredPairs().Where(p => p.DocumentId == id), p => p.EmployeeId, ct);
+		var acknowledgementsInReach = await Access.InReachAsync(_reader.Acknowledgments().Where(a => a.DocumentId == id), a => a.EmployeeId, ct);
+		var required = (await executor.ToListAsync(requiredInReach.Select(p => p.EmployeeId), ct)).ToHashSet();
+		var acknowledgements = (await executor.ToListAsync(acknowledgementsInReach
 				.Select(a => new { a.EmployeeId, a.SignedAt }), ct))
 			.GroupBy(a => a.EmployeeId).ToDictionary(g => g.Key, g => g.Min(a => a.SignedAt));
 		var copies = (await executor.ToListAsync(unitOfWork.Repository<PolicyEmployeeAdminSignature>().Query()
@@ -90,6 +98,8 @@ public sealed class PolicyService(
 			snapshot ?? (employeeId is { } e ? people.GetValueOrDefault(e)?.FullName : null);
 
 		var canSign = await currentUser.HasPermissionAsync(PolicyPermissions.Sign, ct);
+		// Final fix wave M2: the document-level signature needs the whole document in a Department Lead's department.
+		var canSignDocument = canSign && (await Access.BeyondMyDepartmentAsync([id], ct)).Count == 0;
 		var employees = required.Union(acknowledgements.Keys).Select(employeeId =>
 		{
 			var person = people.GetValueOrDefault(employeeId);
@@ -154,7 +164,7 @@ public sealed class PolicyService(
 					Signed = signature is not null,
 					SignerName = signature is null ? null : NameOf(signature.SignedByName, signature.SignedByEmployeeId),
 					SignedAt = signature?.SignedAt,
-					CanSign = canSign
+					CanSign = canSignDocument
 				};
 			}).ToList(),
 			Employees = employees.OrderBy(e => e.EmployeeName ?? string.Empty, StringComparer.OrdinalIgnoreCase)
@@ -210,7 +220,9 @@ public sealed class PolicyService(
 			DocumentName = document.DocumentName,
 			AcknowledgedAt = acknowledgedAt,
 			IsAssigned = document.Assigned,
-			CanAcknowledge = document.Assigned && acknowledgedAt is null,
+			// Final fix wave (final review I3): nobody signs what they cannot read, so a document whose file is not
+			// available (migrated, not copied yet) cannot be acknowledged.
+			CanAcknowledge = document.Assigned && acknowledgedAt is null && document.StoredFileName is not null,
 			FileAvailable = document.StoredFileName is not null
 		});
 	}
@@ -265,6 +277,8 @@ public sealed class PolicyService(
 		// BR-POL-002 (fixes OP§12.2): the row is saved only after the file is stored; if the save fails, the file goes.
 		try
 		{
+			// Final fix wave (security audit H1/H2/M1/L1): the stored package must pass the inspector, else 400 + purge.
+			await EnsureUsableAsync(stored, ct);
 			await unitOfWork.Repository<PolicyDocument>().AddAsync(document, ct);
 			await unitOfWork.SaveChangesAsync(ct);
 		}
@@ -327,9 +341,9 @@ public sealed class PolicyService(
 			{
 				await unitOfWork.SaveChangesAsync(ct);
 			}
-			catch (UniqueConstraintException race)
+			catch (UniqueConstraintException race) when (race.Is(PermissionUnique))
 			{
-				// UQ_DocumentPermissions_Document_Scope: another request added the same employee first.
+				// Another request added the same employee first (final review minor 6: only this constraint).
 				throw new ConflictException(PolicyMessages.EmployeesAddedConcurrently, race);
 			}
 		}
@@ -342,6 +356,8 @@ public sealed class PolicyService(
 	{
 		// BR-POL-001 / ruling R8: manage reach; an already deleted document is the 404 of a missing one.
 		await Access.ManagedAsync(id, ct);
+		// Final fix wave (security audit M2): a Department Lead deletes only a document wholly in their department.
+		await Access.EnsureWholeDocumentInMyDepartmentAsync(id, ct);
 		var document = await unitOfWork.Repository<PolicyDocument>().GetTrackedAsync(d => d.DocumentId == id && !d.IsDeleted, ct)
 			?? throw PolicyAccess.Ref(id).NotFound();
 
@@ -355,15 +371,24 @@ public sealed class PolicyService(
 
 	// ---- helpers ------------------------------------------------------------------------------
 
-	/// <summary>The page's figures (BR-POL-004), badges, signed flag (BR-POL-006) and caller flag, for the given rows.</summary>
+	/// <summary>
+	/// The page's figures (BR-POL-004), badges, signed flag (BR-POL-006) and caller flag, for the given rows. Final fix
+	/// wave (security audit M2): for a caller without All manage reach (a Department Lead) the figures count only the
+	/// employees in their reach, the employee badges name only those, and <c>CanDelete</c> needs the whole document in
+	/// their department.
+	/// </summary>
 	private async Task<List<PolicyListItemDto>> CompleteAsync(IReadOnlyList<PolicyListItemDto> rows, CancellationToken ct)
 	{
 		var ids = rows.Select(r => r.Id).ToList();
-		var figures = await _reader.FiguresAsync(ids, ct);
-		var targets = await _reader.TargetsAsync(rows.ToDictionary(r => r.Id, r => r.AssignmentLevel), ct);
+		var caller = await Access.CallerAsync(ct);
+		var pairs = await Access.InReachAsync(_reader.RequiredPairs(), p => p.EmployeeId, ct);
+		var figures = await _reader.FiguresAsync(ids, pairs, ct);
+		var targets = await _reader.TargetsAsync(rows.ToDictionary(r => r.Id, r => r.AssignmentLevel),
+			caller.ManagesAll ? null : employeeIds => Access.EmployeesInReachAsync(employeeIds, ct), ct);
 		var signers = await _reader.SignersAsync(ids, ct);
 		var signatures = (await _reader.ActiveManagementSignaturesAsync(ids, ct)).ToLookup(s => s.DocumentId);
 		var canDelete = await currentUser.HasPermissionAsync(PolicyPermissions.Delete, ct);
+		var beyond = await Access.BeyondMyDepartmentAsync(ids, ct);
 
 		return rows.Select(r =>
 		{
@@ -376,7 +401,7 @@ public sealed class PolicyService(
 				Pending = required - acknowledged,
 				Progress = PolicyRules.Progress(acknowledged, required),
 				ManagementSigned = PolicyReader.AllSigned(signers[r.Id], signatures[r.Id]),
-				CanDelete = canDelete
+				CanDelete = canDelete && !beyond.Contains(r.Id)
 			};
 		}).ToList();
 	}
@@ -455,6 +480,23 @@ public sealed class PolicyService(
 				["File"] = refused.Errors.SelectMany(e => e.Value).ToArray()
 			});
 		}
+	}
+
+	/// <summary>
+	/// The stored file (opened by the name the store just returned) through <see cref="IPolicyDocumentInspector"/>: a
+	/// refused package is 400 keyed <c>File</c> (the caller's catch purges it). The reason is logged as a fixed phrase
+	/// with the stored GUID name only.
+	/// </summary>
+	private async Task EnsureUsableAsync(string storedFileName, CancellationToken ct)
+	{
+		PolicyPackageVerdict verdict;
+		await using (var content = await fileReader.OpenReadAsync(storedFileName, FilePurpose.PolicyDocument, ct))
+			verdict = await inspector.InspectAsync(content, ct);
+		if (verdict.Usable) return;
+
+		logger.LogWarning("An uploaded policy document ({StoredFileName}) was refused by the package check: {Reason}.",
+			storedFileName, verdict.Reason);
+		throw Refused("File", PolicyMessages.FileUnusable);
 	}
 
 	/// <summary>Compensation only (the save failed): CancellationToken.None; logged by type and stored name (a GUID).</summary>

@@ -71,6 +71,7 @@ public sealed class FileManagerEndpointTests
 	[InlineData(nameof(FileManagerController.GetRoot))]
 	[InlineData(nameof(FileManagerController.GetFolder))]
 	[InlineData(nameof(FileManagerController.GetTrash))]
+	[InlineData(nameof(FileManagerController.GetAllowedTypes))] // final fix wave (Task 4 M5)
 	[InlineData(nameof(FileManagerController.ViewFile))]
 	[InlineData(nameof(FileManagerController.Download))]
 	public void Listings_and_files_are_no_store(string action) =>

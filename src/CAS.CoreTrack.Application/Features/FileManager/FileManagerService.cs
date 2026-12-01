@@ -55,6 +55,7 @@ public sealed class FileManagerService(
 	IQueryExecutor executor,
 	ICurrentUser currentUser,
 	IFileStore fileStore,
+	IFileTypePolicySource fileTypes,
 	IDateTimeProvider clock,
 	ILogger<FileManagerService> logger) : IFileManagerService
 {
@@ -112,19 +113,18 @@ public sealed class FileManagerService(
 	public async Task<ApiResponse<List<FileManagerAllowedTypeDto>>> GetAllowedTypesAsync(CancellationToken ct = default)
 	{
 		await currentUser.EnsureFileManagerAdminAsync(ct);
-		var rows = await executor.ToListAsync(unitOfWork.Repository<FileManagerAllowedFileType>().Query()
-			.Where(t => t.IsActive)
-			.Select(t => new { t.Extension, t.ContentType, t.MaxSizeMb }), ct);
 
-		// Ruling R14: the effective list = active rows ∩ what FileContentCheck can verify (mp4 / mp3 drop out); the
-		// row's MaxSizeMb only lowers the purpose limit. The file store enforces the same on upload.
+		// Ruling R14 from ONE source (final fix wave, Task 4 M1): the registered IFileTypePolicySource (the list the file
+		// store reads) ∩ what FileContentCheck can verify (mp4 / mp3 drop out), with FileContentCheck's content type (the
+		// one the store records) and the type's MaxBytes lowering the purpose limit, exactly as the store applies them.
 		var purposeMax = FilePurposes.DefaultMaxBytes(FilePurpose.FileManager);
-		var types = rows
-			.Select(t => (Extension: FileManagerServing.Normalize(t.Extension), t.ContentType, t.MaxSizeMb))
+		var types = (await fileTypes.GetFileManagerTypesAsync(ct))
+			.Select(t => (Extension: t.Extension.ToLowerInvariant(), t.MaxBytes))
 			.Where(t => FileContentCheck.IsSupported(t.Extension))
+			.DistinctBy(t => t.Extension)
 			.OrderBy(t => t.Extension, StringComparer.Ordinal)
-			.Select(t => new FileManagerAllowedTypeDto("." + t.Extension, t.ContentType,
-				t.MaxSizeMb is { } mb ? Math.Min(purposeMax, mb * 1024L * 1024L) : purposeMax))
+			.Select(t => new FileManagerAllowedTypeDto("." + t.Extension, FileContentCheck.ContentTypeFor(t.Extension),
+				t.MaxBytes is { } max ? Math.Min(purposeMax, max) : purposeMax))
 			.ToList();
 		return ApiResponses.Ok(types);
 	}

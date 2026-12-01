@@ -127,6 +127,9 @@ public sealed record FileManagerTrashItemDto
 
 	/// <summary>HRIS employee id of who deleted it.</summary>
 	public int? DeletedBy { get; init; }
+
+	/// <summary>The HRIS name of <see cref="DeletedBy"/> ("Employee #id" when HRIS does not know it; null with no id).</summary>
+	public string? DeletedByName { get; init; }
 }
 
 /// <summary>GET /api/file-manager/allowed-types: what the upload dialog may offer (R14: active rows the file store can verify).</summary>

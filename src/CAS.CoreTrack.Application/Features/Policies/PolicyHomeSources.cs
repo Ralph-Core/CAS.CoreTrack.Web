@@ -19,8 +19,16 @@ public sealed class PolicyAwaitingSource(ICurrentUser currentUser, IQueryExecuto
 
 	public override string ModuleKey => DashboardModuleKeys.Policy;
 
-	/// <summary>Pairs of LIVE documents only (ADR 0002; RequiredPairs filters IsDeleted and inactive employees).</summary>
-	protected override IQueryable<PolicyRequiredPair> Query() => _reader.RequiredPairs();
+	/// <summary>
+	/// Pairs of LIVE documents only (ADR 0002; RequiredPairs filters IsDeleted and inactive employees) whose file is
+	/// available: a migrated document not copied yet cannot be acknowledged, so it awaits nobody (final fix wave, final
+	/// review I3 ruling).
+	/// </summary>
+	protected override IQueryable<PolicyRequiredPair> Query()
+	{
+		var readable = _reader.LiveDocuments().Where(d => d.StoredFileName != null);
+		return _reader.RequiredPairs().Where(p => readable.Any(d => d.DocumentId == p.DocumentId));
+	}
 
 	protected override Expression<Func<PolicyRequiredPair, int>> SubjectEmployeeId => p => p.EmployeeId;
 

@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Text;
+using System.Xml;
 
 namespace CAS.CoreTrack.Application.Features.Policies;
 
@@ -15,6 +17,27 @@ public interface IPolicyDocumentStamper
 	/// </summary>
 	/// <returns>The stamped .docx bytes.</returns>
 	Task<byte[]> StampAsync(Stream template, PolicyStampModel model, CancellationToken ct = default);
+}
+
+/// <summary>
+/// The package check a policy .docx passes before it is kept (upload) and before every stamp (security audit H1, H2, M1,
+/// L1; final review I2). Infrastructure reads the ZIP and its XML with hard limits and never through the OpenXML SDK, so
+/// a hostile file is refused instead of exhausting memory or the stack. Refused at upload = 400 keyed <c>File</c>;
+/// refused at stamp = 409 <see cref="PolicyMessages.CannotDisplay"/>.
+/// </summary>
+public interface IPolicyDocumentInspector
+{
+	/// <summary>Reads <paramref name="package"/> (not rewound afterwards) and says whether it may be stored and stamped.</summary>
+	Task<PolicyPackageVerdict> InspectAsync(Stream package, CancellationToken ct = default);
+}
+
+/// <param name="Usable">The package may be stored and stamped.</param>
+/// <param name="Reason">Why not, as a fixed phrase for the logs (never content, names or paths); null when usable.</param>
+public sealed record PolicyPackageVerdict(bool Usable, string? Reason)
+{
+	public static readonly PolicyPackageVerdict Accepted = new(true, null);
+
+	public static PolicyPackageVerdict Refused(string reason) => new(false, reason);
 }
 
 /// <summary>What to put where in one copy of a document (ruling R7).</summary>
@@ -78,11 +101,37 @@ public static class PolicyStampModelBuilder
 		return new PolicyStampModel(fills.Values.OrderBy(f => f.Placeholder, StringComparer.Ordinal).ToList(), blanks);
 	}
 
-	/// <summary>"First Last / December 03, 2026 10:00:00 AM"; the date alone when no name is known.</summary>
+	/// <summary>
+	/// "First Last / December 03, 2026 10:00:00 AM"; the date alone when no name is known. The name is made
+	/// <see cref="XmlSafe"/> first (security audit L2): an HRIS name holding a control character or a lone surrogate
+	/// would otherwise make the stamped part unwritable (a 500 on every copy carrying it).
+	/// </summary>
 	public static string Caption(string? name, DateTime signedAt)
 	{
 		var date = signedAt.ToString(CaptionDateFormat, CultureInfo.InvariantCulture);
-		return string.IsNullOrWhiteSpace(name) ? date : $"{name.Trim()} / {date}";
+		var safe = name is null ? null : XmlSafe(name).Trim();
+		return string.IsNullOrWhiteSpace(safe) ? date : $"{safe} / {date}";
+	}
+
+	/// <summary>
+	/// Security audit L2 / 3b M1: <paramref name="value"/> without the characters XML 1.0 cannot carry
+	/// (<see cref="XmlConvert.IsXmlChar"/> false, e.g. U+0001) and without unpaired surrogates (e.g. a lone U+D800). A
+	/// valid surrogate pair (an emoji) is kept.
+	/// </summary>
+	public static string XmlSafe(string value)
+	{
+		ArgumentNullException.ThrowIfNull(value);
+		var builder = new StringBuilder(value.Length);
+		for (var i = 0; i < value.Length; i++)
+		{
+			var c = value[i];
+			if (XmlConvert.IsXmlChar(c))
+				builder.Append(c);
+			else if (char.IsHighSurrogate(c) && i + 1 < value.Length && XmlConvert.IsXmlSurrogatePair(value[i + 1], c))
+				builder.Append(c).Append(value[++i]);
+		}
+
+		return builder.Length == value.Length ? value : builder.ToString();
 	}
 
 	private static PolicyStampFill Fill(string placeholder, PolicyStampSignature signature) =>

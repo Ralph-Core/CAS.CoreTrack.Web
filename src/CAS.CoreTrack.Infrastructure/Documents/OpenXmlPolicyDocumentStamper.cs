@@ -1,3 +1,5 @@
+using System.Xml;
+using CAS.CoreTrack.Application.Common.Exceptions;
 using CAS.CoreTrack.Application.Common.Images;
 using CAS.CoreTrack.Application.Features.Policies;
 using DocumentFormat.OpenXml;
@@ -43,8 +45,11 @@ public sealed class OpenXmlPolicyDocumentStamper : IPolicyDocumentStamper
 		var buffer = new MemoryStream();
 		await template.CopyToAsync(buffer, ct);
 
-		using (var document = WordprocessingDocument.Open(buffer, isEditable: true))
+		try
 		{
+			// Final fix wave (security audit H2): a part is never read past this many characters. The caller has run
+			// IPolicyDocumentInspector first; this is the SDK's own bound on top of it.
+			using var document = WordprocessingDocument.Open(buffer, isEditable: true, Settings);
 			var main = document.MainDocumentPart;
 			if (main is not null)
 			{
@@ -56,9 +61,21 @@ public sealed class OpenXmlPolicyDocumentStamper : IPolicyDocumentStamper
 				}
 			}
 		}
+		catch (Exception ex) when (ex is OpenXmlPackageException or InvalidDataException or FileFormatException or XmlException)
+		{
+			// Security audit L1 / 3b corrupt-input ruling: a package the SDK cannot read is the document's problem (409),
+			// not a server error. Cancellation and everything else propagate.
+			throw new ConflictException(PolicyMessages.CannotDisplay, ex);
+		}
 
 		return buffer.ToArray();
 	}
+
+	/// <summary>Opening options: <see cref="MaxCharactersInPart"/> characters per part at most.</summary>
+	private static readonly OpenSettings Settings = new() { MaxCharactersInPart = MaxCharactersInPart };
+
+	/// <summary>Final fix wave (H2): 50,000,000 characters per part.</summary>
+	public const long MaxCharactersInPart = 50_000_000;
 
 	private static IEnumerable<OpenXmlPart> PartsWithText(MainDocumentPart main)
 	{
@@ -285,7 +302,8 @@ public sealed class OpenXmlPolicyDocumentStamper : IPolicyDocumentStamper
 			};
 
 			var caption = new WText();
-			SetText(caption, token.Fill.Caption ?? string.Empty);
+			// Security audit L2: a caption is XML text; characters XML cannot carry are dropped, never a 500.
+			SetText(caption, PolicyStampModelBuilder.XmlSafe(token.Fill.Caption ?? string.Empty));
 			runs.Add(Styled(formatting, caption));
 			return runs;
 		}

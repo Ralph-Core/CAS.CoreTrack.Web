@@ -100,6 +100,8 @@ public static class DependencyInjection
 		services.AddScoped<IEmailSender, SmtpEmailSender>();
 		// Plan 06 R7: the policy .docx stamper (in memory; 3a stub, OpenXML body in 3b).
 		services.AddScoped<IPolicyDocumentStamper, OpenXmlPolicyDocumentStamper>();
+		// Final fix wave (security audit H1/H2/M1/L1): the package check run at upload and before every stamp.
+		services.AddSingleton<IPolicyDocumentInspector, PolicyPackageInspector>();
 
 		// Rich text (Scorecard Supervisor Comments): HtmlSanitizer, configured once, so one shared instance.
 		services.AddSingleton<IRichTextSanitizer, HtmlRichTextSanitizer>();

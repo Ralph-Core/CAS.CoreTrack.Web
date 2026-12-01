@@ -275,6 +275,33 @@ public sealed class OpenXmlPolicyDocumentStamperTests
 	}
 
 	[Fact]
+	public async Task SEC_L2_a_caption_with_xml_illegal_characters_stamps_without_them()
+	{
+		var input = Docx([P(Employee)]);
+
+		var output = await Stamp(input, Model([Fill(Employee, caption: "Juan\u0001 Dela Cruz\uD800 / December 03, 2026")]));
+
+		Assert.Equal(1, Pictures(output));
+		Assert.Equal("Juan Dela Cruz / December 03, 2026", BodyText(output));
+	}
+
+	[Theory]
+	[InlineData("broken-xml")]
+	[InlineData("not-a-zip")]
+	public async Task SEC_L1_a_package_the_sdk_cannot_read_is_409_not_500(string kind)
+	{
+		var input = kind switch
+		{
+			"broken-xml" => PolicyPackages.Minimal(body: "<w:p><w:r><w:t>unclosed</w:r></w:p>"),
+			_ => [0x50, 0x4B, 0x03, 0x04, 0x14, 0x00, 0x06, 0x00, 1, 2, 3]
+		};
+
+		var refused = await Assert.ThrowsAsync<CAS.CoreTrack.Application.Common.Exceptions.ConflictException>(
+			() => Stamp(input, Model([Fill(Employee)])));
+		Assert.Equal(PolicyMessages.CannotDisplay, refused.Message);
+	}
+
+	[Fact]
 	public async Task BR_POL_003_200_paragraphs_and_50_placeholders_stamp_well_under_a_second()
 	{
 		var body = new List<OpenXmlElement>();

@@ -61,4 +61,14 @@ public sealed class PolicyStampModelTests
 		Assert.Equal("December 03, 2026 02:05:09 PM", Caption(null, At));
 		Assert.Equal("Ana Reyes / December 03, 2026 02:05:09 PM", Caption("  Ana Reyes ", At));
 	}
+
+	[Fact]
+	public void SEC_L2_caption_drops_xml_illegal_characters_and_lone_surrogates()
+	{
+		Assert.Equal("Ana Reyes / December 03, 2026 02:05:09 PM", Caption("Ana\u0001 Reyes\uD800", At));
+		Assert.Equal("December 03, 2026 02:05:09 PM", Caption("\u0001\uDC00", At));
+		// A valid pair (an emoji) and ordinary text stay.
+		Assert.Equal("Ana 😀 / December 03, 2026 02:05:09 PM", Caption("Ana 😀", At));
+		Assert.Equal("ab", PolicyStampModelBuilder.XmlSafe("a\uD800\u0001b\uDFFF"));
+	}
 }

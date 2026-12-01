@@ -40,6 +40,10 @@ internal sealed class PolicyReader(IUnitOfWork unitOfWork, IQueryExecutor execut
 
 	public IQueryable<PolicyAcknowledgment> Acknowledgments() => unitOfWork.Repository<PolicyAcknowledgment>().Query();
 
+	/// <summary>Assignment rows of LIVE documents (ruling R3).</summary>
+	public IQueryable<PolicyDocumentPermission> Permissions() =>
+		unitOfWork.Repository<PolicyDocumentPermission>().Query().Where(p => !p.Document.IsDeleted);
+
 	/// <summary>The employee directory the required set and the names read (may repeat an employee; never joined for names).</summary>
 	public IQueryable<VwOperationEmployee> Employees() => unitOfWork.Repository<VwOperationEmployee>().Query();
 
@@ -97,13 +101,17 @@ internal sealed class PolicyReader(IUnitOfWork unitOfWork, IQueryExecutor execut
 			CreatedAt = d.CreatedAt
 		});
 
-	/// <summary>Required and acknowledged-and-required counts per document (BR-POL-004), for the given documents.</summary>
+	/// <summary>
+	/// Required and acknowledged-and-required counts per document (BR-POL-004), for the given documents, over
+	/// <paramref name="requiredPairs"/> (the required set, narrowed to the caller's reach for a Department Lead: final
+	/// fix wave, security audit M2).
+	/// </summary>
 	public async Task<Dictionary<int, (int Required, int Acknowledged)>> FiguresAsync(IReadOnlyCollection<int> documentIds,
-		CancellationToken ct)
+		IQueryable<PolicyRequiredPair> requiredPairs, CancellationToken ct)
 	{
 		if (documentIds.Count == 0) return [];
 		var ids = documentIds.ToList();
-		var pairs = RequiredPairs().Where(p => ids.Contains(p.DocumentId));
+		var pairs = requiredPairs.Where(p => ids.Contains(p.DocumentId));
 		var required = await executor.ToListAsync(
 			pairs.GroupBy(p => p.DocumentId).Select(g => new { DocumentId = g.Key, Count = g.Count() }), ct);
 		var acknowledged = await executor.ToListAsync(
@@ -185,14 +193,21 @@ internal sealed class PolicyReader(IUnitOfWork unitOfWork, IQueryExecutor execut
 	/// The badges (ruling R10): the names at the label's level, by name. Department and team names come from the
 	/// directory (no department view is mapped); an id it does not know shows as "Department {id}" / "Business Unit {id}".
 	/// </summary>
+	/// <param name="visibleEmployees">Narrows the employee badges to these employees (a Department Lead's reach, final
+	/// fix wave M2); null = every employee.</param>
 	public async Task<Dictionary<int, IReadOnlyList<string>>> TargetsAsync(IReadOnlyDictionary<int, string> levels,
-		CancellationToken ct)
+		Func<IReadOnlyCollection<int>, Task<IReadOnlySet<int>>>? visibleEmployees, CancellationToken ct)
 	{
 		var ids = levels.Keys.ToList();
 		if (ids.Count == 0) return [];
 		var rows = await executor.ToListAsync(
 			unitOfWork.Repository<PolicyDocumentPermission>().Query().Where(p => ids.Contains(p.DocumentId))
 				.Select(p => new { p.DocumentId, p.DepartmentId, p.TeamId, p.EmployeeId }), ct);
+		if (visibleEmployees is not null)
+		{
+			var visible = await visibleEmployees(rows.Where(r => r.EmployeeId != null).Select(r => r.EmployeeId!.Value).Distinct().ToList());
+			rows = rows.Where(r => r.EmployeeId is not { } e || visible.Contains(e)).ToList();
+		}
 
 		var departmentIds = rows.Select(r => r.DepartmentId).Distinct().ToList();
 		var teamIds = rows.Where(r => r.TeamId != null).Select(r => r.TeamId!.Value).Distinct().ToList();

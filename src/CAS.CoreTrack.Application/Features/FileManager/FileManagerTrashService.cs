@@ -21,13 +21,17 @@ public interface IFileManagerTrashService
 	/// <summary>A trashed file's disk file is removed; the row is kept and a PURGE row marks it purged.</summary>
 	Task<ApiResponse> PurgeFileAsync(int id, CancellationToken ct = default);
 
-	/// <summary>Purges the files carrying the folder's stamp and marks the folder and its stamped sub-folders purged.</summary>
+	/// <summary>
+	/// Purges every trashed, unpurged file below the folder and marks the folder and every trashed sub-folder below it
+	/// purged, whatever their stamps (final fix wave, final review I1 ruling (a)).
+	/// </summary>
 	Task<ApiResponse> PurgeFolderAsync(int id, CancellationToken ct = default);
 }
 
 /// <summary>
 /// Ruling R16. "Stamp" = <c>DeletedAt</c>: a delete writes one value on every item it trashes, so the items a restore
-/// or purge covers are exactly those carrying the top item's stamp, reached through folders carrying it. Purged =
+/// covers are exactly those carrying the top item's stamp, reached through folders carrying it. A folder PURGE covers
+/// every trashed item below it whatever its stamp (final review I1 ruling (a)). Purged =
 /// a PURGE row in fmg.ActivityLog (the row itself is kept, BR-SIG-007).
 /// </summary>
 public sealed class FileManagerTrashService(
@@ -79,7 +83,13 @@ public sealed class FileManagerTrashService(
 
 		var items = folders.Concat(files).OrderByDescending(i => i.DeletedAt)
 			.ThenBy(i => i.ItemType, StringComparer.Ordinal).ThenBy(i => i.Name, StringComparer.OrdinalIgnoreCase).ToList();
-		return ApiResponses.Ok(items);
+
+		// Final fix wave (5b ruling): "Deleted by" as the HRIS name, every id resolved in one query.
+		var names = await _data.NamesAsync(items.Select(i => i.DeletedBy).OfType<int>(), ct);
+		return ApiResponses.Ok(items.Select(i => i with
+		{
+			DeletedByName = i.DeletedBy is { } by ? names.GetValueOrDefault(by) : null
+		}).ToList());
 	}
 
 	public async Task<ApiResponse> RestoreFolderAsync(int id, CancellationToken ct = default)
@@ -159,12 +169,13 @@ public sealed class FileManagerTrashService(
 		if (!node.IsDeleted) throw new ConflictException(FileManagerMessages.PurgeLiveItem);
 		if (node.Purged) throw new ConflictException(FileManagerMessages.AlreadyPurged);
 
-		// BR-FMG-003: the files carrying its stamp are purged; the folder and its stamped sub-folders are marked purged
-		// too, so they leave the Trash and cannot be restored (an empty shell would otherwise stay there for good).
-		var folderIds = map.StampedSubtree(node);
-		var stamp = node.DeletedAt;
+		// BR-FMG-003 / final review I1 ruling (a): EVERY trashed, unpurged item below it goes, whatever its stamp (below a
+		// trashed folder everything is trashed). An item trashed on its own earlier inside this folder would otherwise
+		// stay in the Trash with a Restore that can only answer "Restore its folder first." for good. The folder and its
+		// sub-folders are marked purged too, so they leave the Trash and cannot be restored.
+		var folderIds = map.TrashedSubtree(node);
 		var files = await executor.ToListAsync(_data.Unpurged(_data.Files
-				.Where(f => f.FolderId != null && folderIds.Contains(f.FolderId.Value) && f.IsDeleted && f.DeletedAt == stamp))
+				.Where(f => f.FolderId != null && folderIds.Contains(f.FolderId.Value) && f.IsDeleted))
 			.Select(f => new { f.FileId, f.FileName, f.StoredFileName }), ct);
 
 		var now = clock.Now;

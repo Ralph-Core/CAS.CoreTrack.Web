@@ -1,4 +1,6 @@
+using System.Linq.Expressions;
 using CAS.CoreTrack.Application.Common.Access;
+using CAS.CoreTrack.Application.Common.Exceptions;
 using CAS.CoreTrack.Application.Common.Interfaces;
 using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.Pol;
 using static CAS.CoreTrack.Application.Common.Access.AccessTypeCodes;
@@ -57,7 +59,7 @@ internal sealed record PolicyDocumentAccess(int DocumentId, string DocumentName,
 /// in the controller. Per-EMPLOYEE figures (tile, recent activity) use <see cref="ScopePolicies.Policy"/> instead.
 /// </summary>
 internal sealed class PolicyAccess(ICurrentUser currentUser, IEmployeeDirectory directory, PolicyReader reader,
-	IQueryExecutor executor)
+	IQueryExecutor executor, IRecordScope scope)
 {
 	/// <summary>Ruling R1. HR_PERSONNEL manages nothing under D2 (set All here if decision #2 widens HR, open question (am)).</summary>
 	public static readonly IReadOnlyDictionary<string, PolicyManageReach> ManageReach =
@@ -155,5 +157,54 @@ internal sealed class PolicyAccess(ICurrentUser currentUser, IEmployeeDirectory 
 	{
 		var document = await VisibleAsync(id, ct);
 		return document.Managed ? document : throw Ref(id).NotFound();
+	}
+
+	// ---- Department Lead narrowing (final fix wave, security audit M2) ----------------------------
+	// A caller WITHOUT All manage reach (a Department Lead) manages a document through its own department's rows only:
+	// per-employee figures, rows, copies and copy signatures reach only the employees in the caller's
+	// ScopePolicies.Policy reach (IRecordScope, as the tile and recent activity), and the document-level actions (delete,
+	// management signature) need EVERY assignment row in the caller's department.
+
+	/// <summary>
+	/// <paramref name="query"/> narrowed to rows whose employee is in the caller's <see cref="ScopePolicies.Policy"/>
+	/// reach; unchanged for a caller who manages all documents. Translatable (IRecordScope's id filter).
+	/// </summary>
+	public async Task<IQueryable<T>> InReachAsync<T>(IQueryable<T> query, Expression<Func<T, int>> employeeId, CancellationToken ct) =>
+		(await CallerAsync(ct)).ManagesAll ? query : await scope.ApplyAsync(query, ScopePolicies.Policy, employeeId, ct);
+
+	/// <summary>The employee is in the caller's reach (always, for a caller who manages all documents).</summary>
+	public async Task<bool> EmployeeInReachAsync(int employeeId, CancellationToken ct) =>
+		(await EmployeesInReachAsync([employeeId], ct)).Contains(employeeId);
+
+	/// <summary>Those of <paramref name="employeeIds"/> in the caller's reach (all of them for a caller who manages all).</summary>
+	public async Task<IReadOnlySet<int>> EmployeesInReachAsync(IReadOnlyCollection<int> employeeIds, CancellationToken ct)
+	{
+		var ids = employeeIds.Distinct().ToList();
+		if ((await CallerAsync(ct)).ManagesAll) return ids.ToHashSet();
+		if (ids.Count == 0) return new HashSet<int>();
+		var employees = await InReachAsync(reader.Employees().Where(e => ids.Contains(e.EmployeeId)), e => e.EmployeeId, ct);
+		return (await executor.ToListAsync(employees.Select(e => e.EmployeeId).Distinct(), ct)).ToHashSet();
+	}
+
+	/// <summary>
+	/// The documents among <paramref name="documentIds"/> with an assignment row outside the caller's department
+	/// (stored DepartmentId); always empty for a caller who manages all documents.
+	/// </summary>
+	public async Task<IReadOnlySet<int>> BeyondMyDepartmentAsync(IReadOnlyCollection<int> documentIds, CancellationToken ct)
+	{
+		var caller = await CallerAsync(ct);
+		if (caller.ManagesAll || documentIds.Count == 0) return new HashSet<int>();
+		var ids = documentIds.Distinct().ToList();
+		var own = caller.ManagedDepartmentId;
+		return (await executor.ToListAsync(reader.Permissions()
+			.Where(p => ids.Contains(p.DocumentId) && (own == null || p.DepartmentId != own))
+			.Select(p => p.DocumentId).Distinct(), ct)).ToHashSet();
+	}
+
+	/// <summary>Delete and management signatures: 409 <see cref="PolicyMessages.CoversOtherDepartments"/> unless every row is the caller's department.</summary>
+	public async Task EnsureWholeDocumentInMyDepartmentAsync(int documentId, CancellationToken ct)
+	{
+		if ((await BeyondMyDepartmentAsync([documentId], ct)).Count > 0)
+			throw new ConflictException(PolicyMessages.CoversOtherDepartments);
 	}
 }

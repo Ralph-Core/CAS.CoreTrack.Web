@@ -69,7 +69,8 @@ public static class ScopePolicies
 
 	/// <summary>
 	/// Policies (Plan 06 ruling R1, BR-POL-001): which EMPLOYEES' acknowledgements a caller may count and list, for the
-	/// Policy acknowledgement tile (BR-ACC-009) and Recent activity (BR-ACC-008). The documents a caller manages or is
+	/// Policy acknowledgement tile (BR-ACC-009) and Recent activity (BR-ACC-008), and (final fix wave, security audit M2)
+	/// which employees' rows, figures, copies and copy signatures a Department Lead reaches on a document they manage. The documents a caller manages or is
 	/// assigned are decided by the Policies feature itself (<c>PolicyAccess</c>), not here. No senior-staff overlay
 	/// (an acknowledgement of a company policy is not a performance record, BR-ACC-003 does not apply), no self-record
 	/// rule, and no write rights: nothing in Policies edits or signs through the record scope.

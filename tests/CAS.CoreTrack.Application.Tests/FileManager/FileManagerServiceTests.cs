@@ -365,6 +365,21 @@ public sealed class FileManagerServiceTests : IDisposable
 		Assert.Equal("application/pdf", types.Single(t => t.Extension == ".pdf").ContentType);
 	}
 
+	[Fact]
+	public async Task BR_FMG_002_AllowedTypes_ComeFromTheStoresTypeSource_WithTheStoresContentTypeAndLimit()
+	{
+		// Final fix wave (Task 4 M1): one source. A row's MaxSizeMb lowers the limit as the store applies it, and the
+		// content type is the one the store records (FileContentCheck), not the row's text.
+		_fmg.Db.Exec("UPDATE fmg.AllowedFileTypes SET MaxSizeMb = 1, ContentType = 'text/html' WHERE Extension = '.pdf'");
+
+		var pdf = (await _fmg.Service(s => s.GetAllowedTypesAsync())).Data!.Single(t => t.Extension == ".pdf");
+
+		Assert.Equal(("application/pdf", 1L * 1024 * 1024), (pdf.ContentType, pdf.MaxBytes));
+		var big = new byte[1024 * 1024 + 1];
+		PdfBytes.CopyTo(big, 0);
+		await Assert.ThrowsAsync<CAS.CoreTrack.Application.Common.Exceptions.ValidationException>(() => _fmg.UploadAsync("big.pdf", content: big));
+	}
+
 	// ---- listings -----------------------------------------------------------------------------
 
 	[Fact]

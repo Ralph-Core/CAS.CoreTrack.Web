@@ -3,6 +3,7 @@ using CAS.CoreTrack.Application.Common.Exceptions;
 using CAS.CoreTrack.Application.Common.Files;
 using CAS.CoreTrack.Application.Common.Interfaces;
 using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.Pol;
+using Microsoft.Extensions.Logging;
 
 namespace CAS.CoreTrack.Application.Features.Policies;
 
@@ -36,12 +37,15 @@ public sealed class PolicyDocumentService(
 	ICurrentUser currentUser,
 	IEmployeeDirectory directory,
 	IFileReader fileReader,
-	IPolicyDocumentStamper stamper) : IPolicyDocumentService
+	IPolicyDocumentStamper stamper,
+	IPolicyDocumentInspector inspector,
+	IRecordScope scope,
+	ILogger<PolicyDocumentService> logger) : IPolicyDocumentService
 {
 	private readonly PolicyReader _reader = new(unitOfWork, executor);
 	private PolicyAccess? _access;
 
-	private PolicyAccess Access => _access ??= new PolicyAccess(currentUser, directory, _reader, executor);
+	private PolicyAccess Access => _access ??= new PolicyAccess(currentUser, directory, _reader, executor, scope);
 
 	public async Task<PolicyFile> PreviewAsync(int id, CancellationToken ct = default)
 	{
@@ -60,23 +64,20 @@ public sealed class PolicyDocumentService(
 		var me = (await Access.CallerAsync(ct)).EmployeeId;
 		var owner = employeeId ?? me;
 
-		if (owner is not null && owner == me && document.IsMine)
-		{
-			// My own copy (assigned, or acknowledged by me), whatever its state.
-		}
-		else if (!document.Managed)
+		// My own copy (assigned, or acknowledged by me), whatever its state; anything else is a managed download (3a M6).
+		var ownCopy = owner is not null && owner == me && document.IsMine;
+		if (!ownCopy)
 		{
 			// Someone else's copy needs manage reach (BR-POL-001: the same 404 as a missing document).
-			throw PolicyAccess.Ref(id).NotFound();
-		}
-		else if (owner is null)
-		{
+			if (!document.Managed) throw PolicyAccess.Ref(id).NotFound();
 			// A manager with no HRIS id asking for "my copy".
-			throw new ConflictException(PolicyMessages.NotAssigned);
+			if (owner is null) throw new ConflictException(PolicyMessages.NotAssigned);
+			// Final fix wave (security audit M2): a Department Lead reaches only the copies of employees in their reach.
+			if (!await Access.EmployeeInReachAsync(owner.Value, ct)) throw RecordRef.Employee(owner.Value).NotFound();
 		}
 
 		var storedFileName = Available(document);
-		if (!(owner == me && document.IsMine)
+		if (!ownCopy
 			&& await executor.CountAsync(_reader.Acknowledgments().Where(a => a.DocumentId == id && a.EmployeeId == owner), ct) == 0)
 			throw new ConflictException(PolicyMessages.NotAcknowledged); // ruling R7 (old DPS:276)
 
@@ -126,6 +127,18 @@ public sealed class PolicyDocumentService(
 			acknowledgement is null ? null
 				: new PolicyStampSignature(acknowledgement.EmployeeSignature, NameOf(null, acknowledgement.EmployeeId), acknowledgement.SignedAt),
 			copy is null ? null : new PolicyStampSignature(copy.Signature, NameOf(copy.SignedByName, copy.SignedByEmployeeId), copy.SignedAt));
+
+		// Final fix wave (security audit H1/H2/M1/L1, final review I2): every stamp starts with the package check, so a
+		// hostile or broken stored file (migrated files never passed the upload check) is 409, never a crash or a 500.
+		PolicyPackageVerdict verdict;
+		await using (var package = await fileReader.OpenReadAsync(storedFileName, FilePurpose.PolicyDocument, ct))
+			verdict = await inspector.InspectAsync(package, ct);
+		if (!verdict.Usable)
+		{
+			logger.LogWarning("Policy document {DocumentId} was refused by the package check before stamping: {Reason}.",
+				id, verdict.Reason);
+			throw new ConflictException(PolicyMessages.CannotDisplay);
+		}
 
 		await using var template = await fileReader.OpenReadAsync(storedFileName, FilePurpose.PolicyDocument, ct);
 		return await stamper.StampAsync(template, model, ct);

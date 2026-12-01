@@ -36,8 +36,8 @@ public sealed class PolicyDb : IDisposable
 	public const int AlphaTeam = 100, BravoTeam = 200, LeadTeam = 300;
 	public const int ManagementRole = 1, HrManagerRole = 2, RetiredRole = 3;
 
-	/// <summary>A .docx as the content check sees one (a ZIP signature).</summary>
-	public static readonly byte[] DocxBytes = [0x50, 0x4B, 0x03, 0x04, 0x14, 0x00, 0x06, 0x00, 1, 2, 3];
+	/// <summary>A minimal real Word package: passes the content check AND the package inspector (final fix wave).</summary>
+	public static readonly byte[] DocxBytes = Documents.PolicyPackages.Minimal();
 
 	private sealed record Person(string[] Codes, int? Department, int? Team);
 
@@ -76,6 +76,7 @@ public sealed class PolicyDb : IDisposable
 			services.AddScoped<IFileStore>(_ => new LocalFileStore(configuration, environment, new DenyAllFileTypePolicySource()));
 			services.AddScoped<IFileReader>(_ => new LocalFileReader(configuration, environment));
 			services.AddSingleton<IPolicyDocumentStamper>(Stamper);
+			services.AddSingleton<IPolicyDocumentInspector, CAS.CoreTrack.Infrastructure.Documents.PolicyPackageInspector>();
 
 			services.AddScoped<PolicySession>();
 			services.AddScoped(sp =>
@@ -174,12 +175,14 @@ public sealed class PolicyDb : IDisposable
 	/// One HTTP request as <paramref name="employeeId"/> (null = a login with no HRIS id) with their types (or the
 	/// override) and, when given, only <paramref name="permissions"/>.
 	/// </summary>
-	public AsyncServiceScope Request(int? employeeId, string[]? codes = null, IReadOnlyCollection<string>? permissions = null)
+	/// <param name="withoutUserId">A session with an HRIS id but no login user id (3a M7).</param>
+	public AsyncServiceScope Request(int? employeeId, string[]? codes = null, IReadOnlyCollection<string>? permissions = null,
+		bool withoutUserId = false)
 	{
 		var scope = Db.Request(Admin, AccessTypeCodes.Admin);
 		var session = scope.ServiceProvider.GetRequiredService<PolicySession>();
 		session.EmployeeId = employeeId;
-		session.UserId = (employeeId ?? 0) + 1000;
+		session.UserId = withoutUserId ? null : (employeeId ?? 0) + 1000;
 		session.Codes = codes ?? (employeeId is { } id && _people.TryGetValue(id, out var p) ? p.Codes : []);
 		session.Permissions = permissions?.ToHashSet(StringComparer.OrdinalIgnoreCase);
 		return scope;

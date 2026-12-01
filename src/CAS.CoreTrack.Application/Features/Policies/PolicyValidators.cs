@@ -49,6 +49,14 @@ public static class PolicyMessages
 	public const string NotAcknowledged = "This employee has not acknowledged the document.";
 	public const string FileNotAvailable = "This document's file is not available yet (migrated).";
 
+	// Security audit H1 / H2 / M1 / L1 (final fix wave): the package check refused the file.
+	public const string FileUnusable = "This Word file cannot be used.";
+	public const string CannotDisplay = "This document cannot be displayed.";
+
+	// Final fix wave (security audit M2): a Department Lead's delete / management signature on a document that reaches
+	// beyond their department.
+	public const string CoversOtherDepartments = "This document also covers other departments. Ask an administrator.";
+
 	// Ruling R1 / R2: a caller holding policy.create without manage reach.
 	public const string CannotPublish = "Your access does not allow publishing policy documents.";
 
@@ -60,6 +68,9 @@ public static class PolicyMessages
 
 	/// <summary>The same text <see cref="Common.Records.RecordLifecycle"/> answers (409) when a non-employee signs.</summary>
 	public const string NotAnEmployeeSigner = "Only an employee can sign; this login is not linked to an employee.";
+
+	/// <summary>3a M7 (final fix wave): an HRIS employee whose session has no CoreTrack user id (SignedByUserId is required).</summary>
+	public const string NoUserAccountSigner = "Your sign-in has no CoreTrack user account, so it cannot sign. Sign in again or ask an administrator.";
 
 	// Success texts (old DPS:122, 313, 377, 487, 596)
 	public const string Submitted = "Document submitted successfully!";

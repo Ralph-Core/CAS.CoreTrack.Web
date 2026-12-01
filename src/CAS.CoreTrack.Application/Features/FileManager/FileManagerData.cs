@@ -1,6 +1,7 @@
 using CAS.CoreTrack.Application.Common.Exceptions;
 using CAS.CoreTrack.Application.Common.Interfaces;
 using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.Fmg;
+using CAS.CoreTrack.Domain.Entities.CurrentApplication.Views.Hris;
 
 namespace CAS.CoreTrack.Application.Features.FileManager;
 
@@ -60,6 +61,12 @@ internal sealed class FolderMap
 	/// </summary>
 	public List<int> StampedSubtree(FolderNode root) =>
 		Subtree(root.FolderId, f => f.IsDeleted && !f.Purged && f.DeletedAt == root.DeletedAt);
+
+	/// <summary>
+	/// BR-FMG-003 / final review I1 ruling (a): <paramref name="root"/> and EVERY trashed, unpurged folder below it,
+	/// whatever its stamp (what a folder purge covers).
+	/// </summary>
+	public List<int> TrashedSubtree(FolderNode root) => Subtree(root.FolderId, f => f.IsDeleted && !f.Purged);
 
 	/// <summary>Live sub-folders below each folder, summed with <paramref name="filesPerFolder"/> (the recursive size).</summary>
 	public long LiveSize(int folderId, IReadOnlyDictionary<int, (int Count, long Bytes)> filesPerFolder) =>
@@ -149,6 +156,23 @@ internal sealed class FileManagerData(IUnitOfWork unitOfWork, IQueryExecutor exe
 			PerformedBy = performedBy,
 			PerformedAt = at
 		}, ct);
+
+	/// <summary>
+	/// HRIS names ("First Last") of the given employee ids in ONE query over app.OperationEmployeeView, as the sibling
+	/// readers resolve people (an active row wins when the view repeats an employee); an id the view does not know is
+	/// "Employee #id". Never logged.
+	/// </summary>
+	public async Task<Dictionary<int, string>> NamesAsync(IEnumerable<int> employeeIds, CancellationToken ct)
+	{
+		var wanted = employeeIds.Distinct().ToList();
+		if (wanted.Count == 0) return [];
+		var rows = await executor.ToListAsync(unitOfWork.Repository<VwOperationEmployee>().Query()
+			.Where(e => wanted.Contains(e.EmployeeId))
+			.Select(e => new { e.EmployeeId, e.FirstName, e.LastName, e.IsActive }), ct);
+		var known = rows.GroupBy(r => r.EmployeeId)
+			.ToDictionary(g => g.Key, g => g.OrderByDescending(r => r.IsActive).Select(r => $"{r.FirstName} {r.LastName}").First());
+		return wanted.ToDictionary(id => id, id => known.GetValueOrDefault(id) ?? $"Employee #{id}");
+	}
 
 	/// <summary>A folder id as the activity log's Old/NewValue of a MOVE (null = the top level).</summary>
 	public static string? FolderValue(int? folderId) => folderId?.ToString(System.Globalization.CultureInfo.InvariantCulture);

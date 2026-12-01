@@ -50,6 +50,7 @@ public class FileManagerController(
 
 	/// <summary>Ruling R14: the types the upload dialog may offer.</summary>
 	[HttpGet("allowed-types")]
+	[NoStore]
 	[HasPermission(FileManagerPermissions.View)]
 	public async Task<ActionResult<ApiResponse<List<FileManagerAllowedTypeDto>>>> GetAllowedTypes(CancellationToken ct) =>
 		Ok(await service.GetAllowedTypesAsync(ct));
