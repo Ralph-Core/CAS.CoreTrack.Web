@@ -40,6 +40,13 @@ public sealed class UnitOfWork(CurrentApplicationDbContext db, IUserAccessReposi
 			// in EF's transaction, is rolled back.
 			throw new ConflictException(ConcurrencyMessage, ex);
 		}
+		catch (DbUpdateException ex) when (UniqueViolations.TryRead(ex, out var constraint))
+		{
+			// Plan 06 R5/R6: a unique key or unique index refused the save (two requests raced past the service's
+			// own check). A conflict with the current state (409), never a 500, for every module; the constraint name
+			// goes to the module (which may rethrow its own text), never to the client.
+			throw new UniqueConstraintException(constraint, ex);
+		}
 	}
 
 	public async Task ExecuteInTransactionAsync(Func<Task> action, CancellationToken ct = default)

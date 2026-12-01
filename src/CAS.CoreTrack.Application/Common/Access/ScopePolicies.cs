@@ -66,4 +66,27 @@ public static class ScopePolicies
 			[HrPersonnel] = RecordDepartmentSet.Sfr3Metrics
 		}
 	};
+
+	/// <summary>
+	/// Policies (Plan 06 ruling R1, BR-POL-001): which EMPLOYEES' acknowledgements a caller may count and list, for the
+	/// Policy acknowledgement tile (BR-ACC-009) and Recent activity (BR-ACC-008). The documents a caller manages or is
+	/// assigned are decided by the Policies feature itself (<c>PolicyAccess</c>), not here. No senior-staff overlay
+	/// (an acknowledgement of a company policy is not a performance record, BR-ACC-003 does not apply), no self-record
+	/// rule, and no write rights: nothing in Policies edits or signs through the record scope.
+	/// </summary>
+	public static readonly ScopePolicy Policy = new()
+	{
+		Reach = new Dictionary<string, RecordReach>
+		{
+			[Admin] = RecordReach.All,
+			[OperationsManager] = RecordReach.All,
+			[BusinessProcessManager] = RecordReach.All,
+			// Decision #2 = D2: HR holds no policy.* grant. Widen to All with open question (am).
+			[HrPersonnel] = RecordReach.None,
+			[DepartmentLead] = RecordReach.Department,
+			[SeniorTeamLead] = RecordReach.TeamAndSubTeam,
+			[TeamLead] = RecordReach.Team,
+			[Agent] = RecordReach.Own
+		}
+	};
 }

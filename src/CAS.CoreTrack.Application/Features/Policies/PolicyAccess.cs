@@ -1,0 +1,121 @@
+using CAS.CoreTrack.Application.Common.Access;
+using CAS.CoreTrack.Application.Common.Interfaces;
+using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.Pol;
+using static CAS.CoreTrack.Application.Common.Access.AccessTypeCodes;
+
+namespace CAS.CoreTrack.Application.Features.Policies;
+
+/// <summary>Which documents one access type MANAGES (ruling R1, BR-POL-001). A code not listed manages none.</summary>
+public enum PolicyManageReach
+{
+	None,
+
+	/// <summary>Documents with at least one assignment row for the caller's CURRENT department.</summary>
+	Department,
+
+	/// <summary>Every live document.</summary>
+	All
+}
+
+/// <summary>The caller as Policies sees them: HRIS id (null for a non-employee login) and manage reach.</summary>
+/// <param name="ManagesAll">Admin, OM or BPM (ruling R1).</param>
+/// <param name="ManagedDepartmentId">A Department Lead's CURRENT department; null when the caller holds no DL type or
+/// has no department (then the DL type manages nothing).</param>
+internal sealed record PolicyCaller(int? EmployeeId, bool ManagesAll, int? ManagedDepartmentId)
+{
+	public bool ManagesAny => ManagesAll || ManagedDepartmentId is not null;
+}
+
+/// <summary>A live document with the caller's two answers about it (ruling R1).</summary>
+internal sealed record PolicyDocumentAccess(int DocumentId, string DocumentName, string? StoredFileName, DateTime CreatedAt,
+	bool Managed, bool Assigned);
+
+/// <summary>
+/// BR-POL-001 / ruling R1, the Policies feature's two access questions, both decided from the caller's EFFECTIVE
+/// access-type codes (<see cref="ICurrentUser.GetAccessTypeCodesAsync"/>, Admin previews included), never names:
+/// <list type="bullet">
+/// <item><b>Manage reach</b> (table, summary, publish, add employees, management and copy signatures, delete):
+/// <see cref="ManageReach"/>.</item>
+/// <item><b>Assigned</b> (employee page, My Records, own copy, acknowledge): the caller is in the document's required
+/// set (<see cref="PolicyReader.RequiredPairs"/>, BR-POL-004).</item>
+/// </list>
+/// A document the caller neither manages nor is assigned to answers 404 on every route (ADR 0006, BR-ACC-005), and a
+/// manage action on a document the caller is only assigned to is 404 too. Permissions gate first (403) in the
+/// controller. Per-EMPLOYEE figures (tile, recent activity) use <see cref="ScopePolicies.Policy"/> instead.
+/// </summary>
+internal sealed class PolicyAccess(ICurrentUser currentUser, IEmployeeDirectory directory, PolicyReader reader,
+	IQueryExecutor executor)
+{
+	/// <summary>Ruling R1. HR_PERSONNEL manages nothing under D2 (set All here if decision #2 widens HR, open question (am)).</summary>
+	public static readonly IReadOnlyDictionary<string, PolicyManageReach> ManageReach =
+		new Dictionary<string, PolicyManageReach>(StringComparer.OrdinalIgnoreCase)
+		{
+			[Admin] = PolicyManageReach.All,
+			[OperationsManager] = PolicyManageReach.All,
+			[BusinessProcessManager] = PolicyManageReach.All,
+			[DepartmentLead] = PolicyManageReach.Department
+		};
+
+	public static RecordRef Ref(int id) => new(nameof(PolicyDocument), id);
+
+	private Task<PolicyCaller>? _caller;
+
+	public Task<PolicyCaller> CallerAsync(CancellationToken ct) => _caller ??= LoadCallerAsync(ct);
+
+	private async Task<PolicyCaller> LoadCallerAsync(CancellationToken ct)
+	{
+		var codes = await currentUser.GetAccessTypeCodesAsync(ct);
+		var employeeId = await currentUser.GetEmployeeIdAsync(ct);
+		var reaches = codes.Select(c => ManageReach.GetValueOrDefault(c, PolicyManageReach.None)).ToHashSet();
+
+		// Ruling R1: the DL's CURRENT department (the directory), never a value from the request.
+		int? department = null;
+		if (reaches.Contains(PolicyManageReach.Department) && employeeId is { } me
+			&& await directory.GetAsync(me, ct) is { DepartmentId: { } current })
+			department = current;
+
+		return new PolicyCaller(employeeId, reaches.Contains(PolicyManageReach.All), department);
+	}
+
+	/// <summary>The documents the caller manages, translatable (ruling R1).</summary>
+	public static IQueryable<PolicyDocument> Managed(IQueryable<PolicyDocument> documents, PolicyCaller caller)
+	{
+		if (caller.ManagesAll) return documents;
+		if (caller.ManagedDepartmentId is { } department)
+			return documents.Where(d => d.Permissions.Any(p => p.DepartmentId == department));
+		return documents.Where(d => false);
+	}
+
+	/// <summary>The documents assigned to the caller: they are in the required set (BR-POL-004).</summary>
+	public IQueryable<PolicyDocument> Assigned(IQueryable<PolicyDocument> documents, PolicyCaller caller)
+	{
+		if (caller.EmployeeId is not { } me) return documents.Where(d => false);
+		var pairs = reader.RequiredPairs();
+		return documents.Where(d => pairs.Any(p => p.DocumentId == d.DocumentId && p.EmployeeId == me));
+	}
+
+	/// <summary>
+	/// The live document with both answers, or 404 when it is missing, deleted, or neither managed nor assigned
+	/// (BR-POL-001: the same 404 as a missing id).
+	/// </summary>
+	public async Task<PolicyDocumentAccess> VisibleAsync(int id, CancellationToken ct)
+	{
+		var caller = await CallerAsync(ct);
+		var live = reader.LiveDocuments().Where(d => d.DocumentId == id);
+		var row = await executor.FirstOrDefaultAsync(live.Select(d => new { d.DocumentId, d.DocumentName, d.StoredFileName, d.CreatedAt }), ct);
+		if (row is null) throw Ref(id).NotFound();
+
+		var managed = await executor.CountAsync(Managed(live, caller), ct) > 0;
+		var assigned = await executor.CountAsync(Assigned(live, caller), ct) > 0;
+		if (!managed && !assigned) throw Ref(id).NotFound();
+
+		return new PolicyDocumentAccess(row.DocumentId, row.DocumentName, row.StoredFileName, row.CreatedAt, managed, assigned);
+	}
+
+	/// <summary>A manage action: 404 unless the caller manages the live document (also when they are only assigned).</summary>
+	public async Task<PolicyDocumentAccess> ManagedAsync(int id, CancellationToken ct)
+	{
+		var document = await VisibleAsync(id, ct);
+		return document.Managed ? document : throw Ref(id).NotFound();
+	}
+}

@@ -4,6 +4,7 @@ using CAS.CoreTrack.Application.Common.Files;
 using CAS.CoreTrack.Application.Common.Interfaces;
 using CAS.CoreTrack.Application.Common.Text;
 using CAS.CoreTrack.Application.Features.Dashboard;
+using CAS.CoreTrack.Application.Features.Policies;
 using CAS.CoreTrack.Infrastructure.Documents;
 using CAS.CoreTrack.Infrastructure.Documents.Pdf;
 using CAS.CoreTrack.Infrastructure.Files;
@@ -96,6 +97,8 @@ public static class DependencyInjection
 		services.AddSingleton<IEmailLinks, ConfigurationEmailLinks>();
 		services.AddScoped<IPdfRenderer, QuestPdfRenderer>();
 		services.AddScoped<IEmailSender, SmtpEmailSender>();
+		// Plan 06 R7: the policy .docx stamper (in memory; 3a stub, OpenXML body in 3b).
+		services.AddScoped<IPolicyDocumentStamper, OpenXmlPolicyDocumentStamper>();
 
 		// Rich text (Scorecard Supervisor Comments): HtmlSanitizer, configured once, so one shared instance.
 		services.AddSingleton<IRichTextSanitizer, HtmlRichTextSanitizer>();

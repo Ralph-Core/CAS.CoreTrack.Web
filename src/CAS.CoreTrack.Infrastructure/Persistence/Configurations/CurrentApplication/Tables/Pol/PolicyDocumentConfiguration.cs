@@ -18,7 +18,8 @@ public class PolicyDocumentConfiguration : IEntityTypeConfiguration<PolicyDocume
 		builder.Property(e => e.IsDeleted).HasColumnName("IsDeleted").HasDefaultValue(false).ValueGeneratedNever();
 		// INT NOT NULL: a save with no signed-in user is refused by AuditableEntityInterceptor.
 		builder.Property(e => e.CreatedBy).HasColumnName("CreatedBy").IsRequired();
-		// The service sets CreatedAt from IDateTimeProvider (ADR 0009); the GETDATE() default is never used.
+		// AuditableEntityInterceptor stamps CreatedAt from IDateTimeProvider on insert (IAuditableRecord, ADR 0009); the
+		// GETDATE() default is never used. The service does not set it.
 		builder.Property(e => e.CreatedAt).HasColumnName("CreatedAt").HasColumnType("datetime")
 			.HasDefaultValueSql("(GETDATE())").ValueGeneratedNever();
 		builder.Property(e => e.UpdatedBy).HasColumnName("UpdatedBy");

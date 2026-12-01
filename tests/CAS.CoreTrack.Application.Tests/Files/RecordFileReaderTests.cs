@@ -113,7 +113,12 @@ public class RecordFileReaderTests
 			.Select(t => t.FullName)
 			.ToList();
 
-		Assert.Equal([typeof(RecordFileReader).FullName], offenders);
+		// Plan 06 R7: a policy document is not an IScopedRecord, so PolicyDocumentService checks its own access
+		// (PolicyAccess: 404 out of reach) before it opens the file named on the document. The only other consumer.
+		Assert.Equal(
+			new[] { typeof(RecordFileReader).FullName, typeof(CAS.CoreTrack.Application.Features.Policies.PolicyDocumentService).FullName }
+				.Order(),
+			offenders.Order());
 	}
 
 	[Fact]

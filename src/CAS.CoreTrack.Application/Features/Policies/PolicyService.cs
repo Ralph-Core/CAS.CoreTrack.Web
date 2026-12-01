@@ -1,0 +1,476 @@
+using CAS.CoreTrack.Application.Common.Access;
+using CAS.CoreTrack.Application.Common.Exceptions;
+using CAS.CoreTrack.Application.Common.Files;
+using CAS.CoreTrack.Application.Common.Interfaces;
+using CAS.CoreTrack.Application.Common.Models;
+using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.Pol;
+using Microsoft.Extensions.Logging;
+
+namespace CAS.CoreTrack.Application.Features.Policies;
+
+/// <summary>The permission codes the Policies controller gates on (identical strings on the client).</summary>
+public static class PolicyPermissions
+{
+	public const string View = "policy.view";
+	public const string Create = "policy.create";
+	public const string Edit = "policy.edit";
+	public const string Delete = "policy.delete";
+	public const string Sign = "policy.sign";
+	public const string Acknowledge = "policy.acknowledge";
+}
+
+/// <summary>
+/// pol.Documents (Plan 06), in the shape of the sibling record services. Access is <see cref="PolicyAccess"/> on every
+/// call (ruling R1); the required set is <see cref="PolicyReader.RequiredPairs"/> everywhere (ruling R4).
+/// </summary>
+public sealed class PolicyService(
+	IUnitOfWork unitOfWork,
+	IQueryExecutor executor,
+	IDataTableBuilder dataTable,
+	ICurrentUser currentUser,
+	IEmployeeDirectory directory,
+	IFileStore fileStore,
+	IDateTimeProvider clock,
+	ILogger<PolicyService> logger) : IPolicyService
+{
+	/// <summary>The download base for an upload whose name is unusable.</summary>
+	public const string DefaultFileName = "policy-document.docx";
+
+	/// <summary>Server-owned, named against <see cref="PolicyListItemDto"/>; searchable = string columns only.</summary>
+	private static readonly DataTableOptions TableOptions = new()
+	{
+		DefaultSortColumn = "Id",
+		SortableColumns = ["Id", "DocumentName", "CreatedAt"],
+		SearchableColumns = ["DocumentName"]
+	};
+
+	private readonly PolicyReader _reader = new(unitOfWork, executor);
+	private PolicyAccess? _access;
+
+	private PolicyAccess Access => _access ??= new PolicyAccess(currentUser, directory, _reader, executor);
+
+	public async Task<ApiResponse<DataTableResponse<PolicyListItemDto>>> GetTableAsync(PolicyTableRequest request,
+		CancellationToken ct = default)
+	{
+		// Ruling R10 / BR-POL-001: the caller's MANAGE reach only, before paging (STL / TL / Agent: no rows).
+		var caller = await Access.CallerAsync(ct);
+		var documents = PolicyAccess.Managed(_reader.LiveDocuments(), caller);
+		if (request.DepartmentId is { } department)
+			documents = documents.Where(d => d.Permissions.Any(p => p.DepartmentId == department));
+
+		var page = await dataTable.BuildProjectedAsync(_reader.ListItems(documents), request, TableOptions, ct);
+		page.Data = await CompleteAsync(page.Data, ct);
+		return ApiResponses.Ok(page);
+	}
+
+	public async Task<ApiResponse<PolicySummaryDto>> GetSummaryAsync(int id, PolicySummaryRequest request,
+		CancellationToken ct = default)
+	{
+		// BR-POL-001: manage reach (a DL's other-department document, or one the caller is only assigned, is 404).
+		await Access.ManagedAsync(id, ct);
+		var row = (await CompleteAsync(await executor.ToListAsync(_reader.ListItems(_reader.LiveDocuments().Where(d => d.DocumentId == id)), ct), ct)).Single();
+
+		// BR-POL-004: required now, plus acknowledgements by employees no longer required (listed, never counted).
+		var required = (await executor.ToListAsync(
+			_reader.RequiredPairs().Where(p => p.DocumentId == id).Select(p => p.EmployeeId), ct)).ToHashSet();
+		var acknowledgements = (await executor.ToListAsync(_reader.Acknowledgments().Where(a => a.DocumentId == id)
+				.Select(a => new { a.EmployeeId, a.SignedAt }), ct))
+			.GroupBy(a => a.EmployeeId).ToDictionary(g => g.Key, g => g.Min(a => a.SignedAt));
+		var copies = (await executor.ToListAsync(unitOfWork.Repository<PolicyEmployeeAdminSignature>().Query()
+				.Where(s => s.DocumentId == id && !s.IsDeleted)
+				.Select(s => new { s.EmployeeId, s.SignedByName, s.SignedByEmployeeId, s.SignedAt }), ct))
+			.GroupBy(s => s.EmployeeId).ToDictionary(g => g.Key, g => g.OrderByDescending(s => s.SignedAt).First());
+
+		var signers = (await _reader.SignersAsync([id], ct))[id].ToList();
+		var signatures = await _reader.ActiveManagementSignaturesAsync([id], ct);
+		var people = await _reader.PeopleAsync(required.Concat(acknowledgements.Keys)
+			.Concat(signatures.Select(s => s.SignedByEmployeeId).OfType<int>())
+			.Concat(copies.Values.Select(c => c.SignedByEmployeeId).OfType<int>()), ct);
+		string? NameOf(string? snapshot, int? employeeId) =>
+			snapshot ?? (employeeId is { } e ? people.GetValueOrDefault(e)?.FullName : null);
+
+		var canSign = await currentUser.HasPermissionAsync(PolicyPermissions.Sign, ct);
+		var employees = required.Union(acknowledgements.Keys).Select(employeeId =>
+		{
+			var person = people.GetValueOrDefault(employeeId);
+			var acknowledged = acknowledgements.TryGetValue(employeeId, out var at);
+			var copy = copies.GetValueOrDefault(employeeId);
+			return new PolicyEmployeeStatusDto
+			{
+				EmployeeId = employeeId,
+				EmployeeName = person?.FullName,
+				DepartmentName = person?.DepartmentName,
+				BusinessUnit = person?.TeamName,
+				Status = acknowledged ? PolicyStatuses.Acknowledged : PolicyStatuses.Pending,
+				AcknowledgedAt = acknowledged ? at : null,
+				IsRequired = required.Contains(employeeId),
+				CopySigned = copy is not null,
+				CopySignedBy = copy is null ? null : NameOf(copy.SignedByName, copy.SignedByEmployeeId),
+				CopySignedAt = copy?.SignedAt,
+				// Ruling R6: Sign Copy only after the employee acknowledged (old EmployeeCopySignatureAction.jsx).
+				CanSignCopy = acknowledged && canSign,
+				// Ruling R7: a manager downloads an ACKNOWLEDGED employee's copy.
+				CanDownload = acknowledged && row.FileAvailable
+			};
+		});
+
+		// Ruling R10: default all (fixes OP§12.11), then the name search.
+		var status = string.IsNullOrWhiteSpace(request.Status) ? PolicySummaryFilters.All : request.Status.Trim().ToLowerInvariant();
+		employees = status switch
+		{
+			PolicySummaryFilters.Acknowledged => employees.Where(e => e.Status == PolicyStatuses.Acknowledged),
+			PolicySummaryFilters.Pending => employees.Where(e => e.Status == PolicyStatuses.Pending),
+			_ => employees
+		};
+		if (!string.IsNullOrWhiteSpace(request.Search))
+		{
+			var search = request.Search.Trim();
+			employees = employees.Where(e => e.EmployeeName?.Contains(search, StringComparison.OrdinalIgnoreCase) == true);
+		}
+
+		var signed = signatures.ToDictionary(s => s.ManagementRoleId);
+		return ApiResponses.Ok(new PolicySummaryDto
+		{
+			DocumentId = row.Id,
+			DocumentName = row.DocumentName,
+			AssignmentLevel = row.AssignmentLevel,
+			Targets = row.Targets,
+			CreatedAt = row.CreatedAt,
+			FileAvailable = row.FileAvailable,
+			Required = row.Required,
+			Acknowledged = row.Acknowledged,
+			Pending = row.Pending,
+			Progress = row.Progress,
+			ManagementSigned = row.ManagementSigned,
+			CanAddEmployees = await currentUser.HasPermissionAsync(PolicyPermissions.Edit, ct),
+			CanDelete = row.CanDelete,
+			Signers = signers.Select(s =>
+			{
+				var signature = signed.GetValueOrDefault(s.ManagementRoleId);
+				return new PolicySignerDto
+				{
+					ManagementRoleId = s.ManagementRoleId,
+					RoleLabel = s.RoleLabel,
+					Signed = signature is not null,
+					SignerName = signature is null ? null : NameOf(signature.SignedByName, signature.SignedByEmployeeId),
+					SignedAt = signature?.SignedAt,
+					CanSign = canSign
+				};
+			}).ToList(),
+			Employees = employees.OrderBy(e => e.EmployeeName ?? string.Empty, StringComparer.OrdinalIgnoreCase)
+				.ThenBy(e => e.EmployeeId).ToList()
+		});
+	}
+
+	public async Task<ApiResponse<List<PolicyMineItemDto>>> GetMineAsync(CancellationToken ct = default)
+	{
+		// BR-ACC-002 / ruling R10: live documents assigned to me. A login with no employee id has none.
+		var caller = await Access.CallerAsync(ct);
+		if (caller.EmployeeId is not { } me)
+			return ApiResponses.Ok(new List<PolicyMineItemDto>());
+
+		var acknowledgements = _reader.Acknowledgments();
+		var rows = await executor.ToListAsync(
+			Access.Assigned(_reader.LiveDocuments(), caller)
+				.OrderByDescending(d => d.CreatedAt).ThenByDescending(d => d.DocumentId)
+				.Select(d => new
+				{
+					d.DocumentId,
+					d.DocumentName,
+					d.CreatedAt,
+					FileAvailable = d.StoredFileName != null,
+					AcknowledgedAt = acknowledgements.Where(a => a.DocumentId == d.DocumentId && a.EmployeeId == me)
+						.Select(a => (DateTime?)a.SignedAt).FirstOrDefault()
+				}), ct);
+
+		return ApiResponses.Ok(rows.Select(r => new PolicyMineItemDto
+		{
+			DocumentId = r.DocumentId,
+			DocumentName = r.DocumentName,
+			Status = r.AcknowledgedAt is null ? PolicyStatuses.Pending : PolicyStatuses.Acknowledged,
+			AcknowledgedAt = r.AcknowledgedAt,
+			CreatedAt = r.CreatedAt,
+			FileAvailable = r.FileAvailable
+		}).ToList());
+	}
+
+	public async Task<ApiResponse<PolicyDocumentHeaderDto>> GetByIdAsync(int id, CancellationToken ct = default)
+	{
+		var document = await Access.VisibleAsync(id, ct);
+		var caller = await Access.CallerAsync(ct);
+		var acknowledgedAt = caller.EmployeeId is { } me
+			? await executor.FirstOrDefaultAsync(_reader.Acknowledgments().Where(a => a.DocumentId == id && a.EmployeeId == me)
+				.Select(a => (DateTime?)a.SignedAt), ct)
+			: null;
+
+		return ApiResponses.Ok(new PolicyDocumentHeaderDto
+		{
+			DocumentId = document.DocumentId,
+			DocumentName = document.DocumentName,
+			AcknowledgedAt = acknowledgedAt,
+			IsAssigned = document.Assigned,
+			CanAcknowledge = document.Assigned && acknowledgedAt is null,
+			FileAvailable = document.StoredFileName is not null
+		});
+	}
+
+	public async Task<ApiResponse<List<PolicyManagementRoleDto>>> GetManagementRolesAsync(CancellationToken ct = default) =>
+		ApiResponses.Ok(await executor.ToListAsync(
+			unitOfWork.Repository<PolicyManagementRole>().Query().Where(r => r.IsActive) // ADR 0002
+				.OrderBy(r => r.DisplayOrder ?? int.MaxValue).ThenBy(r => r.ManagementRoleId)
+				.Select(r => new PolicyManagementRoleDto
+				{
+					ManagementRoleId = r.ManagementRoleId,
+					RoleCode = r.RoleCode,
+					RoleLabel = r.RoleLabel,
+					TemplatePlaceholder = r.TemplatePlaceholder,
+					DisplayOrder = r.DisplayOrder
+				}), ct));
+
+	public async Task<ApiResponse<PolicyListItemDto>> CreateAsync(CreatePolicyRequest request, FileUpload? file,
+		CancellationToken ct = default)
+	{
+		var caller = await Access.CallerAsync(ct);
+		// ADR 0010: the interceptor would refuse the save (403) after the upload; refuse first so nothing is stored.
+		if (caller.EmployeeId is null) throw new ForbiddenException(PolicyMessages.NotAnEmployee);
+		// Ruling R1 / R2: publishing needs manage reach (a policy.create holder without it is refused on the rule).
+		if (!caller.ManagesAny) throw new ConflictException(PolicyMessages.CannotPublish);
+		if (file is null) throw Refused("File", PolicyMessages.FileRequired);
+
+		// Every lookup before the upload: a refused request stores nothing.
+		var targets = await TargetRowsAsync(request, caller, ct);
+		var roleIds = await RoleIdsAsync(request.ManagementRoleIds, ct);
+
+		// BR-POL-003: .docx only, the purpose's 10 MB, a generated name; the original name kept for display / download.
+		var name = FileUpload.DisplayName(file.FileName, DefaultFileName);
+		var stored = await StoreAsync(file, name, ct);
+
+		var now = clock.Now; // ADR 0009: pol.DocumentPermissions.CreatedAt is not an audit-interceptor column
+		var document = new PolicyDocument
+		{
+			DocumentName = request.DocumentName!.Trim(),
+			FileName = name,
+			StoredFileName = stored,
+			IsDeleted = false
+		};
+		foreach (var target in targets)
+			document.Permissions.Add(new PolicyDocumentPermission
+			{
+				DepartmentId = target.DepartmentId, TeamId = target.TeamId, EmployeeId = target.EmployeeId, CreatedAt = now
+			});
+		foreach (var roleId in roleIds)
+			document.RoleMaps.Add(new PolicyDocumentRoleMap { ManagementRoleId = roleId });
+
+		// BR-POL-002 (fixes OP§12.2): the row is saved only after the file is stored; if the save fails, the file goes.
+		try
+		{
+			await unitOfWork.Repository<PolicyDocument>().AddAsync(document, ct);
+			await unitOfWork.SaveChangesAsync(ct);
+		}
+		catch
+		{
+			await PurgeAsync(stored);
+			throw;
+		}
+
+		var row = (await CompleteAsync(await executor.ToListAsync(
+			_reader.ListItems(_reader.LiveDocuments().Where(d => d.DocumentId == document.DocumentId)), ct), ct)).Single();
+		return ApiResponses.Ok(row, PolicyMessages.Submitted);
+	}
+
+	public async Task<ApiResponse<AddPolicyEmployeesResultDto>> AddEmployeesAsync(int id, AddPolicyEmployeesRequest request,
+		CancellationToken ct = default)
+	{
+		// BR-POL-001: manage reach (404 otherwise).
+		await Access.ManagedAsync(id, ct);
+		var caller = await Access.CallerAsync(ct);
+		var ids = request.EmployeeIds!.Distinct().ToList();
+
+		var people = await _reader.PeopleAsync(ids, ct);
+		var acknowledged = (await executor.ToListAsync(_reader.Acknowledgments()
+			.Where(a => a.DocumentId == id && ids.Contains(a.EmployeeId)).Select(a => a.EmployeeId), ct)).ToHashSet();
+		var required = (await executor.ToListAsync(_reader.RequiredPairs()
+			.Where(p => p.DocumentId == id && ids.Contains(p.EmployeeId)).Select(p => p.EmployeeId), ct)).ToHashSet();
+		var ownDepartment = caller.ManagesAll ? null : caller.ManagedDepartmentId;
+
+		var added = new List<int>();
+		var skipped = new List<PolicySkippedEmployeeDto>();
+		var now = clock.Now;
+		foreach (var employeeId in ids)
+		{
+			// BR-POL-004 / ruling R9, in this order. An employee HRIS gives no department cannot be assigned
+			// (DepartmentId is NOT NULL), so it is not_found like an unknown one.
+			var reason =
+				!people.TryGetValue(employeeId, out var person) || !person.IsActive || person.DepartmentId is null ? PolicySkipReasons.NotFound
+				: acknowledged.Contains(employeeId) ? PolicySkipReasons.AlreadyAcknowledged
+				: required.Contains(employeeId) ? PolicySkipReasons.AlreadyAssigned // covered by a department / team row too
+				: ownDepartment is { } own && person.DepartmentId != own ? PolicySkipReasons.OutsideDepartment // ruling R2
+				: null;
+			if (reason is not null)
+			{
+				skipped.Add(new PolicySkippedEmployeeDto(employeeId, reason));
+				continue;
+			}
+
+			// Ruling R3's employee row: the employee's current department and team.
+			await unitOfWork.Repository<PolicyDocumentPermission>().AddAsync(new PolicyDocumentPermission
+			{
+				DocumentId = id, DepartmentId = person!.DepartmentId!.Value, TeamId = person.TeamId, EmployeeId = employeeId, CreatedAt = now
+			}, ct);
+			added.Add(employeeId);
+		}
+
+		if (added.Count > 0)
+		{
+			try
+			{
+				await unitOfWork.SaveChangesAsync(ct);
+			}
+			catch (UniqueConstraintException race)
+			{
+				// UQ_DocumentPermissions_Document_Scope: another request added the same employee first.
+				throw new ConflictException(PolicyMessages.EmployeesAddedConcurrently, race);
+			}
+		}
+
+		var message = added.Count > 0 ? string.Format(PolicyMessages.EmployeesAdded, added.Count) : PolicyMessages.NoEmployeesAdded;
+		return ApiResponses.Ok(new AddPolicyEmployeesResultDto { Added = added, Skipped = skipped }, message);
+	}
+
+	public async Task<ApiResponse> DeleteAsync(int id, CancellationToken ct = default)
+	{
+		// BR-POL-001 / ruling R8: manage reach; an already deleted document is the 404 of a missing one.
+		await Access.ManagedAsync(id, ct);
+		var document = await unitOfWork.Repository<PolicyDocument>().GetTrackedAsync(d => d.DocumentId == id && !d.IsDeleted, ct)
+			?? throw PolicyAccess.Ref(id).NotFound();
+
+		// ADR 0002 / BR-SIG-007: soft; the interceptor stamps UpdatedBy / UpdatedAt. Files, rows, acknowledgements and
+		// signatures are kept.
+		document.IsDeleted = true;
+		await unitOfWork.SaveChangesAsync(ct);
+
+		return ApiResponses.Ok(PolicyMessages.Deleted);
+	}
+
+	// ---- helpers ------------------------------------------------------------------------------
+
+	/// <summary>The page's figures (BR-POL-004), badges, signed flag (BR-POL-006) and caller flag, for the given rows.</summary>
+	private async Task<List<PolicyListItemDto>> CompleteAsync(IReadOnlyList<PolicyListItemDto> rows, CancellationToken ct)
+	{
+		var ids = rows.Select(r => r.Id).ToList();
+		var figures = await _reader.FiguresAsync(ids, ct);
+		var targets = await _reader.TargetsAsync(rows.ToDictionary(r => r.Id, r => r.AssignmentLevel), ct);
+		var signers = await _reader.SignersAsync(ids, ct);
+		var signatures = (await _reader.ActiveManagementSignaturesAsync(ids, ct)).ToLookup(s => s.DocumentId);
+		var canDelete = await currentUser.HasPermissionAsync(PolicyPermissions.Delete, ct);
+
+		return rows.Select(r =>
+		{
+			var (required, acknowledged) = figures.GetValueOrDefault(r.Id);
+			return r with
+			{
+				Targets = targets.GetValueOrDefault(r.Id) ?? [],
+				Required = required,
+				Acknowledged = acknowledged,
+				Pending = required - acknowledged,
+				Progress = PolicyRules.Progress(acknowledged, required),
+				ManagementSigned = PolicyReader.AllSigned(signers[r.Id], signatures[r.Id]),
+				CanDelete = canDelete
+			};
+		}).ToList();
+	}
+
+	private sealed record TargetRow(int DepartmentId, int? TeamId, int? EmployeeId);
+
+	/// <summary>
+	/// BR-POL-002 / rulings R2, R3: the rows of the ONE non-empty level (the validator made sure there is exactly one),
+	/// de-duplicated; unknown or inactive ids, an employee with no department, and a Department Lead's target outside
+	/// their department are 400 keyed to the field. Ids are checked against the active directory the pickers read.
+	/// </summary>
+	private async Task<List<TargetRow>> TargetRowsAsync(CreatePolicyRequest request, PolicyCaller caller, CancellationToken ct)
+	{
+		var own = caller.ManagesAll ? null : caller.ManagedDepartmentId;
+		var active = _reader.Employees().Where(e => e.IsActive);
+
+		if (request.DepartmentIds is { Count: > 0 } departmentIds)
+		{
+			const string field = nameof(CreatePolicyRequest.DepartmentIds);
+			var ids = departmentIds.Distinct().ToList();
+			if (own is { } d && ids.Any(i => i != d)) throw Refused(field, PolicyMessages.DepartmentOutsideOwn);
+			var known = (await executor.ToListAsync(active.Where(e => e.DepartmentId != null && ids.Contains(e.DepartmentId.Value))
+				.Select(e => e.DepartmentId!.Value).Distinct(), ct)).ToHashSet();
+			if (!ids.All(known.Contains)) throw Refused(field, PolicyMessages.DepartmentUnknown);
+			return ids.Select(i => new TargetRow(i, null, null)).ToList();
+		}
+
+		if (request.BusinessUnitIds is { Count: > 0 } teamIds)
+		{
+			const string field = nameof(CreatePolicyRequest.BusinessUnitIds);
+			var ids = teamIds.Distinct().ToList();
+			// The team's department (old SelectDepartmentTeamInfo); the lowest one if HRIS disagrees with itself.
+			var teams = (await executor.ToListAsync(active
+					.Where(e => e.TeamId != null && e.DepartmentId != null && ids.Contains(e.TeamId.Value))
+					.Select(e => new { Team = e.TeamId!.Value, Department = e.DepartmentId!.Value }).Distinct(), ct))
+				.GroupBy(t => t.Team).ToDictionary(g => g.Key, g => g.Min(t => t.Department));
+			if (!ids.All(teams.ContainsKey)) throw Refused(field, PolicyMessages.BusinessUnitUnknown);
+			if (own is { } d && ids.Any(i => teams[i] != d)) throw Refused(field, PolicyMessages.BusinessUnitOutsideOwn);
+			return ids.Select(i => new TargetRow(teams[i], i, null)).ToList();
+		}
+
+		{
+			const string field = nameof(CreatePolicyRequest.EmployeeIds);
+			var ids = request.EmployeeIds!.Distinct().ToList();
+			var people = await _reader.PeopleAsync(ids, ct);
+			if (!ids.All(i => people.TryGetValue(i, out var p) && p.IsActive)) throw Refused(field, PolicyMessages.EmployeeUnknown);
+			if (ids.Any(i => people[i].DepartmentId is null)) throw Refused(field, PolicyMessages.EmployeeWithoutDepartment);
+			if (own is { } d && ids.Any(i => people[i].DepartmentId != d)) throw Refused(field, PolicyMessages.EmployeeOutsideOwn);
+			return ids.Select(i => new TargetRow(people[i].DepartmentId!.Value, people[i].TeamId, i)).ToList();
+		}
+	}
+
+	/// <summary>BR-POL-006: the named roles must all be active (else 400); none named = the Management default.</summary>
+	private async Task<List<int>> RoleIdsAsync(IReadOnlyList<int>? requested, CancellationToken ct)
+	{
+		var ids = requested?.Distinct().ToList() ?? [];
+		if (ids.Count == 0) return ids;
+		var active = await executor.CountAsync(
+			unitOfWork.Repository<PolicyManagementRole>().Query().Where(r => ids.Contains(r.ManagementRoleId) && r.IsActive), ct);
+		if (active != ids.Count) throw Refused(nameof(CreatePolicyRequest.ManagementRoleIds), PolicyMessages.RoleUnknown);
+		return ids;
+	}
+
+	private async Task<string> StoreAsync(FileUpload file, string name, CancellationToken ct)
+	{
+		try
+		{
+			await using var content = file.Open();
+			return (await fileStore.SaveAsync(content, FilePurpose.PolicyDocument, name, ct)).StoredFileName;
+		}
+		catch (ValidationException refused)
+		{
+			// The store's messages never echo the name; keyed to the form's file field.
+			throw new ValidationException(new Dictionary<string, string[]>
+			{
+				["File"] = refused.Errors.SelectMany(e => e.Value).ToArray()
+			});
+		}
+	}
+
+	/// <summary>Compensation only (the save failed): CancellationToken.None; logged by type and stored name (a GUID).</summary>
+	private async Task PurgeAsync(string storedFileName)
+	{
+		try
+		{
+			await fileStore.PurgeAsync(storedFileName, FilePurpose.PolicyDocument, CancellationToken.None);
+		}
+		catch (Exception ex)
+		{
+			logger.LogError(
+				"A policy document ({StoredFileName}) could not be purged after a failed save ({ExceptionType}); the file is an orphan.",
+				storedFileName, ex.GetType().Name);
+		}
+	}
+
+	internal static ValidationException Refused(string field, string message) =>
+		new(new Dictionary<string, string[]> { [field] = [message] });
+}

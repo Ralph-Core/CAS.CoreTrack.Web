@@ -14,7 +14,8 @@ public static class FilePurposes
 	public static IReadOnlySet<string> Extensions(FilePurpose purpose) => purpose switch
 	{
 		FilePurpose.CoachingAttachment => new HashSet<string> { "pdf" },
-		FilePurpose.PolicyDocument => new HashSet<string> { "docx", "doc" },
+		// Plan 06 R7 / BR-POL-003: .docx only; a binary .doc cannot be stamped.
+		FilePurpose.PolicyDocument => new HashSet<string> { "docx" },
 		FilePurpose.FileManager => new HashSet<string>(),
 		FilePurpose.Sfr3Import => new HashSet<string> { "xlsx", "csv" },
 		// No svg: an uploaded svg served back is stored XSS.

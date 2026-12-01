@@ -10,4 +10,8 @@ public static class FormFileExtensions
 	/// </summary>
 	public static IReadOnlyList<FileUpload> AsUploads(this IEnumerable<IFormFile>? files) =>
 		files?.Select(f => new FileUpload(f.FileName, f.OpenReadStream)).ToList() ?? [];
+
+	/// <summary>One posted file as a <see cref="FileUpload"/>, or null when none was sent.</summary>
+	public static FileUpload? AsUpload(this IFormFile? file) =>
+		file is null ? null : new FileUpload(file.FileName, file.OpenReadStream);
 }
