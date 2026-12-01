@@ -38,6 +38,8 @@ export const ROUTES = {
   policyMyRecords: "/policies/my-records",
   policySummary: "/policies/:id/summary",
   policyDocument: "/policies/:id",
+  /** File Manager (Plan 06): Administrators only (the server refuses others with 409). The menu row already exists. */
+  fileManager: "/file-manager",
   unauthorized: "/unauthorized",
 } as const;
 
@@ -65,4 +67,5 @@ export const ROUTE_TITLES: Record<string, string> = {
   "/pips/my-records": "PIP Records",
   "/policies": "Policies",
   "/policies/my-records": "Policy Documents",
+  "/file-manager": "File Manager",
 };

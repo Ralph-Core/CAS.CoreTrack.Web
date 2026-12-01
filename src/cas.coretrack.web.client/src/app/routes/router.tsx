@@ -30,6 +30,7 @@ import PipDashboardPage from "@features/pips/pages/PipDashboardPage";
 import PipDetailPage from "@features/pips/pages/PipDetailPage";
 import PipEditPage from "@features/pips/pages/PipEditPage";
 import PipEntryPage from "@features/pips/pages/PipEntryPage";
+import FileManagerPage from "@features/fileManager/pages/FileManagerPage";
 import MyPoliciesPage from "@features/policies/pages/MyPoliciesPage";
 import PolicyDashboardPage from "@features/policies/pages/PolicyDashboardPage";
 import PolicyDocumentPage from "@features/policies/pages/PolicyDocumentPage";
@@ -159,6 +160,12 @@ export const router = createBrowserRouter(
                     { path: ROUTES.policyMyRecords, element: <MyPoliciesPage /> },
                     { path: ROUTES.policyDocument, element: <PolicyDocumentPage /> },
                   ],
+                },
+                // File Manager (Plan 06): every FileManagerController read is filemanager.view; the server then
+                // requires the ADMIN access type (409), which the page shows as the server's message.
+                {
+                  element: <PermissionGuard permission="filemanager.view" />,
+                  children: [{ path: ROUTES.fileManager, element: <FileManagerPage /> }],
                 },
                 // Dev-only component showcase. `import.meta.env.DEV` is the literal `false` in a
                 // production build, so this branch and its lazy import are dropped from the bundle.
