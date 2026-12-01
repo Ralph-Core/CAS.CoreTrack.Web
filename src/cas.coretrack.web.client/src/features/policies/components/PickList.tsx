@@ -5,7 +5,8 @@ import { Input } from "@shared/components/ui/input";
 import { Skeleton } from "@shared/components/ui/skeleton";
 import { cn } from "@shared/lib/cn";
 import type { DropDownDto } from "@shared/types/api.types";
-import { filterOptions, toggleId } from "@features/policies/lib/options";
+import { filterOptions, pickerSubject, toggleId } from "@features/policies/lib/options";
+import { PickerLoadError } from "@features/policies/components/PickerLoadError";
 
 interface PickListProps {
   /** Visible label (the fieldset legend), e.g. "Select Departments". */
@@ -16,6 +17,9 @@ interface PickListProps {
   isLoading?: boolean;
   disabled?: boolean;
   error?: string;
+  /** The list failed to load: an error with Retry is shown in its place (never an empty list). */
+  onRetry?: () => void;
+  loadFailed?: boolean;
   /** Shown when there is nothing to pick, e.g. "Select a department first." */
   emptyMessage?: string;
 }
@@ -26,6 +30,7 @@ interface PickListProps {
  */
 export function PickList({
   label, options, value, onChange, isLoading = false, disabled = false, error, emptyMessage = "Nothing to choose from.",
+  loadFailed = false, onRetry,
 }: PickListProps) {
   const baseId = useId();
   const [query, setQuery] = useState("");
@@ -50,7 +55,9 @@ export function PickList({
         ) : null}
       </div>
       <div className={cn("max-h-48 overflow-y-auto rounded-lg border bg-background p-1", error ? "border-destructive/60" : "border-border")}>
-        {isLoading ? (
+        {loadFailed && !isLoading && onRetry ? (
+          <PickerLoadError what={pickerSubject(label)} onRetry={onRetry} />
+        ) : isLoading ? (
           <div className="space-y-2 p-2" aria-busy="true"><Skeleton className="h-4 w-2/3" /><Skeleton className="h-4 w-1/2" /></div>
         ) : shown.length === 0 ? (
           <p className="p-2 text-sm text-muted-foreground">{options.length === 0 ? emptyMessage : "No matches."}</p>

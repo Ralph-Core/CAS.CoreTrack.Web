@@ -85,18 +85,23 @@ const teamName = (id?: number) => Object.values(TEAMS).flat().find((t) => t.id =
 const required = (d: StoredDocument) =>
   PEOPLE.filter((p) => d.rows.some((r) => (r.employeeId ? r.employeeId === p.id : p.departmentId === r.departmentId && (!r.teamId || r.teamId === p.teamId))));
 const managed = (d: StoredDocument, who: Persona) => who.manage === "all" || (typeof who.manage === "number" && d.rows.some((r) => r.departmentId === who.manage));
+/** Final fix wave (M2): a Department Lead reaches the employees of their own department only; the others, everyone. */
+const inReach = (who: Persona, employeeId: number) => who.manage === "all" || (typeof who.manage === "number" && person(employeeId)?.departmentId === who.manage);
+/** Final fix wave (M2): delete and management signatures need every row in a Department Lead's department. */
+const wholly = (d: StoredDocument, who: Persona) => who.manage === "all" || d.rows.every((r) => r.departmentId === who.manage);
+const COVERS_OTHERS = "This document also covers other departments. Ask an administrator.";
 const mine = (d: StoredDocument, me: number) => required(d).some((p) => p.id === me) || d.acks.has(me);
 const signers = (d: StoredDocument) => ROLES.filter((r) => (d.roleIds.length ? d.roleIds.includes(r.managementRoleId) : r.roleCode === "Management"));
 
 /** R3: Department over Business Unit over Specific Employees, with the names at that level. */
-function level(d: StoredDocument): { label: string; targets: string[] } {
+function level(d: StoredDocument, who: Persona): { label: string; targets: string[] } {
   if (d.rows.some((r) => !r.teamId)) return { label: "Department", targets: [...new Set(d.rows.filter((r) => !r.teamId).map((r) => deptName(r.departmentId)))] };
   if (d.rows.some((r) => !r.employeeId)) return { label: "Business Unit", targets: [...new Set(d.rows.filter((r) => !r.employeeId).map((r) => teamName(r.teamId) ?? `Team ${r.teamId}`))] };
-  return { label: "Specific Employees", targets: d.rows.map((r) => (person(r.employeeId!) ? nameOf(person(r.employeeId!)!) : `Employee ${r.employeeId}`)) };
+  return { label: "Specific Employees", targets: d.rows.filter((r) => inReach(who, r.employeeId!)).map((r) => (person(r.employeeId!) ? nameOf(person(r.employeeId!)!) : `Employee ${r.employeeId}`)) };
 }
 
-function figures(d: StoredDocument) {
-  const people = required(d);
+function figures(d: StoredDocument, who: Persona) {
+  const people = required(d).filter((p) => inReach(who, p.id));
   const acknowledged = people.filter((p) => d.acks.has(p.id)).length;
   return {
     required: people.length, acknowledged, pending: people.length - acknowledged,
@@ -106,8 +111,8 @@ function figures(d: StoredDocument) {
 }
 
 const listItem = (d: StoredDocument, who: Persona): PolicyListItemDto => ({
-  id: d.id, documentName: d.name, assignmentLevel: level(d).label, targets: level(d).targets, ...figures(d),
-  fileAvailable: d.fileAvailable, createdAt: d.createdAt, canDelete: managed(d, who),
+  id: d.id, documentName: d.name, assignmentLevel: level(d, who).label, targets: level(d, who).targets, ...figures(d, who),
+  fileAvailable: d.fileAvailable, createdAt: d.createdAt, canDelete: managed(d, who) && wholly(d, who),
 });
 
 const SORT: Record<string, (a: PolicyListItemDto, b: PolicyListItemDto) => number> = {
@@ -127,8 +132,8 @@ function table(body: PolicyTableRequest, who: Persona): DataTableResponse<Policy
 }
 
 function summary(d: StoredDocument, who: Persona, status: string, search: string): PolicySummaryDto {
-  const people = required(d);
-  const former = [...d.acks.keys()].filter((id) => !people.some((p) => p.id === id)).map((id) => person(id)).filter((p) => p !== undefined);
+  const people = required(d).filter((p) => inReach(who, p.id));
+  const former = [...d.acks.keys()].filter((id) => inReach(who, id) && !people.some((p) => p.id === id)).map((id) => person(id)).filter((p) => p !== undefined);
   const employees: PolicyEmployeeStatusDto[] = [...people, ...former].map((p) => {
     const ack = d.acks.get(p.id);
     const copy = d.copies.get(p.id);
@@ -142,11 +147,11 @@ function summary(d: StoredDocument, who: Persona, status: string, search: string
     .sort((a, b) => a.employeeName!.localeCompare(b.employeeName!));
   const roles: PolicySignerDto[] = signers(d).map((r) => {
     const s = d.management.get(r.managementRoleId);
-    return { managementRoleId: r.managementRoleId, roleLabel: r.roleLabel, signed: !!s, signerName: s ? nameOf(person(s.by) ?? PEOPLE[0]) : undefined, signedAt: s?.at, canSign: true };
+    return { managementRoleId: r.managementRoleId, roleLabel: r.roleLabel, signed: !!s, signerName: s ? nameOf(person(s.by) ?? PEOPLE[0]) : undefined, signedAt: s?.at, canSign: wholly(d, who) };
   });
   return {
-    documentId: d.id, documentName: d.name, assignmentLevel: level(d).label, targets: level(d).targets, createdAt: d.createdAt,
-    fileAvailable: d.fileAvailable, ...figures(d), canAddEmployees: true, canDelete: managed(d, who), signers: roles, employees,
+    documentId: d.id, documentName: d.name, assignmentLevel: level(d, who).label, targets: level(d, who).targets, createdAt: d.createdAt,
+    fileAvailable: d.fileAvailable, ...figures(d, who), canAddEmployees: true, canDelete: managed(d, who) && wholly(d, who), signers: roles, employees,
   };
 }
 
@@ -217,6 +222,7 @@ export const policyHandlers = [
     if (!d) return notFound(params.id);
     const own = owner === who.me && mine(d, who.me);
     if (!own && !managed(d, who)) return notFound(params.id);
+    if (!own && !inReach(who, owner)) return fail(404, `Employee with id ${owner} was not found.`);
     if (!d.fileAvailable) return fail(409, "This document's file is not available yet (migrated).");
     if (!own && !d.acks.has(owner)) return fail(409, "This employee has not acknowledged the document.");
     const p = person(owner);
@@ -229,7 +235,7 @@ export const policyHandlers = [
     const assigned = required(d).some((p) => p.id === who.me);
     return ok<PolicyDocumentHeaderDto>({
       documentId: d.id, documentName: d.name, acknowledgedAt: d.acks.get(who.me)?.at, isAssigned: assigned,
-      canAcknowledge: assigned && !d.acks.has(who.me), fileAvailable: d.fileAvailable,
+      canAcknowledge: assigned && !d.acks.has(who.me) && d.fileAvailable, fileAvailable: d.fileAvailable,
     });
   }),
   http.post(base, async ({ request }) => {
@@ -292,6 +298,7 @@ export const policyHandlers = [
     const errors = signatureErrors(body.signature, "Signature", "A valid signature is required.");
     if (!signers(d).some((r) => r.managementRoleId === body.managementRoleId)) errors.ManagementRoleId = ["This role does not sign this document."];
     if (Object.keys(errors).length > 0) return invalid(errors);
+    if (!wholly(d, who)) return fail(409, COVERS_OTHERS);
     d.management.set(body.managementRoleId!, { signature: body.signature!, by: who.me, at: manilaNow() });
     return ok(undefined, "Management signature submitted successfully!");
   }),
@@ -303,6 +310,7 @@ export const policyHandlers = [
     const errors = signatureErrors(body.signature, "Signature", "A valid signature is required.");
     if (Object.keys(errors).length > 0) return invalid(errors);
     const employeeId = Number(params.employeeId);
+    if (!inReach(who, employeeId)) return fail(404, `Employee with id ${employeeId} was not found.`);
     if (!d.acks.has(employeeId)) return fail(409, "This employee has not acknowledged the document yet.");
     d.copies.set(employeeId, { signature: body.signature!, by: who.me, at: manilaNow() });
     return ok(undefined, "Signature submitted successfully!");
@@ -316,12 +324,15 @@ export const policyHandlers = [
     if (Object.keys(errors).length > 0) return invalid(errors);
     if (d.acks.has(who.me)) return fail(409, "You have already acknowledged this document.");
     if (!required(d).some((p) => p.id === who.me)) return fail(409, "This document is not assigned to you.");
+    if (!d.fileAvailable) return fail(409, "This document's file is not available yet (migrated).");
     d.acks.set(who.me, { signature: body.signature!, by: who.me, at: manilaNow() });
     return ok(undefined, "Document acknowledged successfully!");
   }),
   http.delete(`${base}/:id`, ({ request, params }) => {
     const d = find(params.id);
-    if (!d || !managed(d, persona(request))) return notFound(params.id);
+    const who = persona(request);
+    if (!d || !managed(d, who)) return notFound(params.id);
+    if (!wholly(d, who)) return fail(409, COVERS_OTHERS);
     documents = documents.filter((x) => x.id !== d.id);
     return ok(undefined, "Policy document removed successfully!");
   }),

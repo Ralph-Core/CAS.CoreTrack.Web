@@ -45,9 +45,17 @@ export function folderFromParam(value: string | null): number | null {
   return Number.isInteger(id) && id > 0 ? id : null;
 }
 
-/** "Deleted by" of a trash row: the HRIS id (the API returns no name). */
-export function deletedByLabel(id: number | undefined): string {
-  return id === undefined ? "Unknown" : `Employee #${id}`;
+/**
+ * "Deleted by" of a trash row: the HRIS name the server resolved (final fix wave), else the id, else "Unknown".
+ *
+ * @example
+ * deletedByLabel({ deletedBy: 7, deletedByName: "Ana Reyes" }) // → "Ana Reyes"
+ * deletedByLabel({ deletedBy: 7 })                             // → "Employee #7"
+ * deletedByLabel({})                                           // → "Unknown"
+ */
+export function deletedByLabel(row: { deletedBy?: number; deletedByName?: string | null }): string {
+  if (row.deletedByName) return row.deletedByName;
+  return row.deletedBy === undefined ? "Unknown" : `Employee #${row.deletedBy}`;
 }
 
 export function refOf(row: ContentRow): ItemRef {

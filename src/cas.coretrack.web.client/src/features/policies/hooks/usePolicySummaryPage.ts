@@ -5,7 +5,7 @@ import { ApiError } from "@shared/api/httpClient";
 import { useDebounce } from "@shared/hooks/useDebounce";
 import { apiErrorMessage } from "@shared/coretrack/lib/recordErrors";
 import { parseRecordId } from "@features/scorecards/lib/recordView";
-import { parseSummaryFilter } from "@features/policies/lib/policyRules";
+import { capSummarySearch, parseSummaryFilter } from "@features/policies/lib/policyRules";
 import { useInvalidatePolicies, usePolicySummary, useSignCopy, useSignManagement } from "@features/policies/queries";
 import type { PolicyEmployeeStatusDto, PolicySignerDto, PolicySummaryFilter } from "@features/policies/types";
 
@@ -56,7 +56,10 @@ export function usePolicySummaryPage() {
     }
   }
 
-  return { id, summary, status, changeStatus, search, setSearch, signing, setSigning, sign };
+  // 5a M5: never more than the server's 200 characters, so a long search cannot become a page-wide 400.
+  const changeSearch = (value: string) => setSearch(capSummarySearch(value));
+
+  return { id, summary, status, changeStatus, search, setSearch: changeSearch, signing, setSigning, sign };
 }
 
 export type PolicySummaryPageState = ReturnType<typeof usePolicySummaryPage>;

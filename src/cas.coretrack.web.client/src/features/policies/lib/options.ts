@@ -46,3 +46,14 @@ export function keepOffered(selected: readonly number[], options: readonly DropD
   const kept = selected.filter((id) => offered.has(id));
   return kept.length === selected.length ? selected : kept;
 }
+
+/**
+ * A picker's label as the object of "Could not load …".
+ *
+ * @example
+ * pickerSubject("Select Departments")                  // → "the departments"
+ * pickerSubject("Select Business Units (optional)")    // → "the business units"
+ */
+export function pickerSubject(label: string): string {
+  return label.replace(/\s*\(optional\)$/i, "").replace(/^Select\s+/i, "the ").toLowerCase();
+}

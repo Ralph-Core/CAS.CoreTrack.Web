@@ -44,6 +44,20 @@ export function parseSummaryFilter(value: string | null | undefined): PolicySumm
   return lower === "acknowledged" || lower === "pending" ? lower : "all";
 }
 
+/** The summary's name search limit: the server refuses a longer one with 400 (PolicySummaryRequestValidator). */
+export const SUMMARY_SEARCH_MAX_LENGTH = 200;
+
+/**
+ * The search as typed, cut at {@link SUMMARY_SEARCH_MAX_LENGTH} so a long paste never turns the page into a 400.
+ *
+ * @example
+ * capSummarySearch("ana") // → "ana"
+ * capSummarySearch("x".repeat(250)).length // → 200
+ */
+export function capSummarySearch(value: string): string {
+  return value.length > SUMMARY_SEARCH_MAX_LENGTH ? value.slice(0, SUMMARY_SEARCH_MAX_LENGTH) : value;
+}
+
 /** Acknowledged green, Pending amber (the siblings' Completed / Pending colours). */
 export function policyStatusTone(status: string): StatusTone {
   const lower = status.trim().toLowerCase();

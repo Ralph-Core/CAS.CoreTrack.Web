@@ -6,7 +6,7 @@ import {
 } from "@shared/components/ui/dialog";
 import { Skeleton } from "@shared/components/ui/skeleton";
 import { apiErrorMessage } from "@shared/coretrack/lib/recordErrors";
-import { useViewFile } from "@features/fileManager/queries";
+import { isStale, useInvalidateListings, useViewFile } from "@features/fileManager/queries";
 import { frameSandbox, inlineViewOf, viewerBlob } from "@features/fileManager/lib/viewer";
 import { useFileDownload } from "@features/fileManager/hooks/useItemActions";
 import type { FileItemDto } from "@features/fileManager/types";
@@ -29,6 +29,11 @@ export function ViewerDialog({ file, onClose }: { file: FileItemDto | null; onCl
 function ViewerBody({ file, onClose }: { file: FileItemDto; onClose: () => void }) {
   const query = useViewFile(file.fileId, true);
   const download = useFileDownload();
+  const invalidateListings = useInvalidateListings();
+  // 5b M4: a file trashed, purged or gone meanwhile (404 / 409) also refreshes the listing behind the dialog.
+  useEffect(() => {
+    if (isStale(query.error)) void invalidateListings();
+  }, [query.error, invalidateListings]);
   const view = inlineViewOf(file.extension);
   const url = useMemo(() => {
     const blob = query.data ? viewerBlob(query.data.blob, file.extension) : null;

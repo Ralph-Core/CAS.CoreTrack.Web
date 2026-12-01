@@ -4,7 +4,7 @@ import type {
   AllowedTypeDto, FileItemDto, FolderContentsDto, FolderItemDto, FolderNodeDto, TrashItemDto,
 } from "@features/fileManager/types";
 import { mockUser } from "./fixtures";
-import { manilaNow } from "./scorecards";
+import { manilaNow, nameOf, person } from "./scorecards";
 
 /**
  * Mirrors FileManagerController for UI work: the DTO shapes, the envelope, the names and texts of the 400 / 404 / 409
@@ -116,15 +116,19 @@ function bytesResponse(f: Stored, inline: boolean) {
   return new HttpResponse(f.bytes as BodyInit, { headers: { "Content-Type": f.contentType, "Content-Disposition": disposition } });
 }
 
+/** Final fix wave (5b ruling): the server resolves the HRIS name of who deleted an item. */
+const deletedByName = (by: number) =>
+  by === mockUser.referenceId ? mockUser.fullName : person(by) ? nameOf(person(by)!) : `Employee #${by}`;
+
 function trashList(): TrashItemDto[] {
   const top = (parent: number | undefined, stamp: Stamp) => {
     const p = folders.find((f) => f.id === parent);
     return !p || p.trashed?.at !== stamp.at;
   };
   const folderItems = folders.filter((f) => f.trashed && !f.purged && top(f.parent, f.trashed))
-    .map((f): TrashItemDto => ({ itemType: "folder", id: f.id, name: f.name, location: pathOf(f.parent), deletedAt: f.trashed!.at, deletedBy: f.trashed!.by }));
+    .map((f): TrashItemDto => ({ itemType: "folder", id: f.id, name: f.name, location: pathOf(f.parent), deletedAt: f.trashed!.at, deletedBy: f.trashed!.by, deletedByName: deletedByName(f.trashed!.by) }));
   const fileItems = files.filter((f) => f.trashed && !f.purged && top(f.folder, f.trashed))
-    .map((f): TrashItemDto => ({ itemType: "file", id: f.id, name: f.name, extension: f.extension, sizeBytes: f.bytes.length, location: pathOf(f.folder), deletedAt: f.trashed!.at, deletedBy: f.trashed!.by }));
+    .map((f): TrashItemDto => ({ itemType: "file", id: f.id, name: f.name, extension: f.extension, sizeBytes: f.bytes.length, location: pathOf(f.folder), deletedAt: f.trashed!.at, deletedBy: f.trashed!.by, deletedByName: deletedByName(f.trashed!.by) }));
   return [...folderItems, ...fileItems].sort((a, b) => b.deletedAt.localeCompare(a.deletedAt));
 }
 
@@ -303,9 +307,10 @@ export const fileManagerHandlers = [
     if (!folder) return noFolder(params.id);
     if (!folder.trashed) return fail(409, "Only items in the Trash can be purged.");
     if (folder.purged) return fail(409, "This item was already purged.");
-    const stamp = folder.trashed.at;
-    folders.filter((f) => f.trashed?.at === stamp).forEach((f) => { f.purged = true; });
-    files.filter((f) => f.trashed?.at === stamp).forEach((f) => { f.purged = true; });
+    // Final review I1, ruling (a): everything trashed below the folder goes, whatever its stamp.
+    const below = new Set([folder.id, ...descendants(folder.id)]);
+    folders.filter((f) => below.has(f.id) && f.trashed).forEach((f) => { f.purged = true; });
+    files.filter((f) => f.folder !== undefined && below.has(f.folder) && f.trashed).forEach((f) => { f.purged = true; });
     return ok(undefined, "Folder purged.");
   }),
 ];

@@ -65,8 +65,11 @@ export function usePolicyDepartments(enabled: boolean): UseQueryResult<DropDownD
   return useQuery({ queryKey: [...keys.all, "dropdowns", "departments"], queryFn: () => policiesApi.getDepartments(), enabled });
 }
 
-/** One picker list per department (or per business unit), merged by id; `isLoading` while any is loading. */
-function mergeLists(queries: readonly Pick<UseQueryResult<DropDownDto[]>, "data" | "isLoading" | "isError">[]) {
+/**
+ * One picker list per department (or per business unit), merged by id; `isLoading` while any is loading, `isError`
+ * when any failed, and `retry` refetches the failed ones (a failed load shows an error with Retry, never an empty list).
+ */
+function mergeLists(queries: readonly Pick<UseQueryResult<DropDownDto[]>, "data" | "isLoading" | "isError" | "refetch">[]) {
   const seen = new Set<number>();
   const options: DropDownDto[] = [];
   for (const query of queries) {
@@ -76,7 +79,10 @@ function mergeLists(queries: readonly Pick<UseQueryResult<DropDownDto[]>, "data"
       options.push(option);
     }
   }
-  return { options, isLoading: queries.some((q) => q.isLoading), isError: queries.some((q) => q.isError) };
+  const retry = () => {
+    for (const query of queries) if (query.isError) void query.refetch();
+  };
+  return { options, isLoading: queries.some((q) => q.isLoading), isError: queries.some((q) => q.isError), retry };
 }
 
 /** Business units of every chosen department, each tagged with its department (the employee picker needs it). */

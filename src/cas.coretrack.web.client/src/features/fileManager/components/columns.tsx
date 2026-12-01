@@ -56,7 +56,7 @@ export function trashColumns(actionsFor: (row: TrashItemDto) => RowAction[]): Co
       header: "Original Location",
       cell: ({ row }) => <span className="break-words">{row.original.location || "Top level"}</span>,
     },
-    { id: "deletedBy", header: "Deleted By", cell: ({ row }) => deletedByLabel(row.original.deletedBy) },
+    { id: "deletedBy", header: "Deleted By", cell: ({ row }) => deletedByLabel(row.original) },
     { id: "deletedAt", header: "Deleted At", cell: ({ row }) => shiftTime(row.original.deletedAt) },
   ];
 }

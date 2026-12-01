@@ -15,7 +15,8 @@ interface PolicyPreviewDialogProps {
 
 /**
  * Preview Document / View Document (ruling R7): the stamped .docx rendered in the app, with Download. A manager's
- * preview is the document with the management signatures; with an employee, that employee's acknowledged copy.
+ * preview is the document with the management signatures (their own copy when it is assigned to them: the server
+ * answers /preview with the caller's copy); with an employee, that employee's acknowledged copy.
  */
 export function PolicyPreviewDialog({ target, onClose }: PolicyPreviewDialogProps) {
   return (
@@ -38,7 +39,7 @@ function PreviewBody({ target, onClose }: { target: PolicyFileTarget; onClose: (
         <DialogDescription>
           {target.employeeId
             ? `${target.employeeName ?? "The employee"}'s acknowledged copy, with the signatures stamped in.`
-            : "The document as employees see it, with the management signatures stamped in."}
+            : "The document with the management signatures stamped in. If it is assigned to you, this is your own copy."}
         </DialogDescription>
       </DialogHeader>
       <PolicyFileView file={file} title={target.documentName} className="h-[65vh] min-h-72" />

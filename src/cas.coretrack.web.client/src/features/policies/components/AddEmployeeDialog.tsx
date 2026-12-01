@@ -7,6 +7,7 @@ import { Label } from "@shared/components/ui/label";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@shared/components/ui/select";
+import { PickerLoadError } from "@features/policies/components/PickerLoadError";
 import { PickList } from "@features/policies/components/PickList";
 import { useAddEmployees } from "@features/policies/hooks/useAddEmployees";
 
@@ -45,11 +46,16 @@ export function AddEmployeeDialog({ documentId, documentName, open, onClose }: A
                 {(state.departments.data ?? []).map((option) => <SelectItem key={option.id} value={String(option.id)}>{option.name}</SelectItem>)}
               </SelectContent>
             </Select>
+            {state.departments.isError ? (
+              <PickerLoadError what="the departments" onRetry={() => void state.departments.refetch()} />
+            ) : null}
           </div>
           <PickList
             label="Select Employees"
             options={state.employees.options}
             isLoading={state.employees.isLoading}
+            loadFailed={state.employees.isError}
+            onRetry={state.employees.retry}
             value={state.selected}
             onChange={state.choose}
             disabled={isSubmitting}

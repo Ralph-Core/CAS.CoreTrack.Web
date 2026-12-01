@@ -56,6 +56,8 @@ export interface TrashItemDto {
   deletedAt: string;
   /** HRIS employee id of who deleted it. */
   deletedBy?: number;
+  /** Their HRIS name ("Employee #id" when HRIS does not know them). */
+  deletedByName?: string | null;
 }
 
 export interface AllowedTypeDto {

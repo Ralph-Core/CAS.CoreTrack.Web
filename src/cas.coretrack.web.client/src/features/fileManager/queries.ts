@@ -1,3 +1,4 @@
+import { useCallback } from "react";
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { createCrudQueries } from "@shared/api/queryFactory";
 import { ApiError, type FileDownload } from "@shared/api/httpClient";
@@ -17,6 +18,18 @@ export const isStale = (error: unknown) => error instanceof ApiError && (error.s
 export function useInvalidateFileManager(): () => Promise<void> {
   const client = useQueryClient();
   return () => client.invalidateQueries({ queryKey: keys.all });
+}
+
+/**
+ * Refetches the listings (tree, folders, Trash) but not the open viewer's file: a viewer that got 404/409 calls it
+ * once per failure without refetching itself (5b M4). Stable across renders, so an effect may depend on it.
+ */
+export function useInvalidateListings(): () => Promise<void> {
+  const client = useQueryClient();
+  return useCallback(
+    () => client.invalidateQueries({ queryKey: keys.all, predicate: (query) => query.queryKey[keys.all.length] !== "view" }),
+    [client],
+  );
 }
 
 export function useFolderTree(): UseQueryResult<FolderNodeDto[], ApiError> {

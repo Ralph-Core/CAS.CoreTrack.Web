@@ -43,6 +43,8 @@ export function AssignmentFields({ upload }: { upload: UploadPolicyForm }) {
         label="Select Departments"
         options={departments.data ?? []}
         isLoading={departments.isLoading}
+        loadFailed={departments.isError}
+        onRetry={() => void departments.refetch()}
         value={departmentIds}
         onChange={(next) => setIds("departmentIds", next)}
         disabled={isSubmitting}
@@ -53,6 +55,8 @@ export function AssignmentFields({ upload }: { upload: UploadPolicyForm }) {
           label={level === "employee" ? "Select Business Units (optional)" : "Select Business Units"}
           options={businessUnits.options}
           isLoading={businessUnits.isLoading}
+          loadFailed={businessUnits.isError}
+          onRetry={businessUnits.retry}
           value={businessUnitIds}
           onChange={(next) => setIds("businessUnitIds", next)}
           disabled={isSubmitting}
@@ -65,6 +69,8 @@ export function AssignmentFields({ upload }: { upload: UploadPolicyForm }) {
           label="Select Employee Names"
           options={employees.options}
           isLoading={employees.isLoading}
+          loadFailed={employees.isError}
+          onRetry={employees.retry}
           value={employeeIds}
           onChange={(next) => setIds("employeeIds", next)}
           disabled={isSubmitting}

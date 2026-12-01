@@ -16,7 +16,8 @@ import type { PolicyDocumentHeaderDto } from "@features/policies/types";
 /**
  * The employee page (old AcknowledgementDocument.jsx): the document name, the instruction, my copy rendered in the
  * app, and the full-width ACKNOWLEDGE AND SIGN while the server's `canAcknowledge` says I may (once, BR-POL-005);
- * afterwards the acknowledged date instead, and the preview shows my signature.
+ * afterwards the acknowledged date instead, and the preview shows my signature. Download saves the copy already
+ * fetched for the viewer (a manager outside the audience has no copy of their own to download: 409).
  */
 export default function PolicyDocumentPage() {
   const id = parseRecordId(useParams().id);
@@ -41,7 +42,7 @@ function PolicyDocument({ document }: { document: PolicyDocumentHeaderDto }) {
         title={document.documentName}
         description="Please read the document and confirm your acknowledgment by signing."
         action={
-          <Button variant="outline" size="sm" disabled={!file.data} onClick={() => void download(target)}>
+          <Button variant="outline" size="sm" disabled={!file.data} onClick={() => void download(target, file.data)}>
             <IconDownload aria-hidden />Download
           </Button>
         }
