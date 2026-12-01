@@ -52,7 +52,10 @@ export const DOCX_FRAME_SRCDOC = [
   "<!doctype html><html><head>",
   `<meta http-equiv="Content-Security-Policy" content="${DOCX_FRAME_CSP}">`,
   '<meta name="referrer" content="no-referrer">',
-  "<style>html,body{margin:0;padding:0}.docx-wrapper{padding:16px!important}</style>",
+  // A page wider than the frame (phones, the 900 px layout) must stay scrollable to its left edge: the library centres
+  // pages with align-items:center, which pushes the overflow out of reach; auto margins centre without that.
+  "<style>html,body{margin:0;padding:0}.docx-wrapper{padding:16px!important;align-items:flex-start!important}",
+  ".docx-wrapper>section.docx{margin-left:auto!important;margin-right:auto!important}</style>",
   "</head><body><div data-docx-root></div></body></html>",
 ].join("");
 
