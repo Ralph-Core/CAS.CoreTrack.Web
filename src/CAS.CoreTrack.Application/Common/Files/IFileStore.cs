@@ -33,7 +33,8 @@ public interface IFileStore
 
 	/// <summary>
 	/// PHYSICAL delete. Use it only to compensate when the database save fails after an upload, so no
-	/// orphan file stays. Deleting a record stays soft (ADR 0002): the file of a deleted record is kept.
+	/// orphan file stays, or for the File Manager's explicit Purge of a trashed file (BR-FMG-003, whose row is
+	/// kept). Deleting a record stays soft (ADR 0002): the file of a deleted record is kept.
 	/// A malformed name throws <c>NotFoundException</c>; a file that is already gone is not an error.
 	/// </summary>
 	Task PurgeAsync(string storedFileName, FilePurpose purpose, CancellationToken ct = default);

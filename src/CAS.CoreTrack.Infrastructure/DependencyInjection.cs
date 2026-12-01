@@ -4,6 +4,7 @@ using CAS.CoreTrack.Application.Common.Files;
 using CAS.CoreTrack.Application.Common.Interfaces;
 using CAS.CoreTrack.Application.Common.Text;
 using CAS.CoreTrack.Application.Features.Dashboard;
+using CAS.CoreTrack.Application.Features.FileManager;
 using CAS.CoreTrack.Application.Features.Policies;
 using CAS.CoreTrack.Infrastructure.Documents;
 using CAS.CoreTrack.Infrastructure.Documents.Pdf;
@@ -20,7 +21,6 @@ using CAS.CoreTrack.Infrastructure.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 
 namespace CAS.CoreTrack.Infrastructure;
@@ -79,9 +79,10 @@ public static class DependencyInjection
 		// Home sources a module keeps in Infrastructure (Plan 01); Application scans its own assembly.
 		services.AddDashboardSources(typeof(DependencyInjection).Assembly);
 
-		// Plan 06 registers its fmg-backed IFileTypePolicySource before/after; the default refuses everything.
-		// Scoped: the File Manager source reads the database. Files:Root is validated when it is resolved.
-		services.TryAddScoped<IFileTypePolicySource, DenyAllFileTypePolicySource>();
+		// Plan 06 R14: the File Manager allow-list is fmg.AllowedFileTypes (active rows), in place of the deny-all
+		// default; the store still admits only what FileContentCheck can verify. Scoped: it reads the database.
+		// Files:Root is validated when the store is resolved.
+		services.AddScoped<IFileTypePolicySource, FileManagerFileTypePolicySource>();
 		// Two classes, two objects, interfaces only (security audit L4): the store cannot be cast to a
 		// reader, and no concrete file class is registered to be injected and cast instead.
 		services.AddScoped<IFileStore, LocalFileStore>();
