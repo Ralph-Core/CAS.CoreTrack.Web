@@ -14,6 +14,7 @@ import { evaluationHandlers } from "./performanceEvaluations";
 import { coachingHandlers } from "./coaching";
 import { pipHandlers } from "./pips";
 import { policyHandlers } from "./policies";
+import { fileManagerHandlers } from "./fileManager";
 
 function ok<T>(data: T, message = ""): ApiResponse<T> {
   return { isSuccess: true, message, data };
@@ -80,4 +81,5 @@ export const handlers = [
   ...coachingHandlers,
   ...pipHandlers,
   ...policyHandlers,
+  ...fileManagerHandlers,
 ];
