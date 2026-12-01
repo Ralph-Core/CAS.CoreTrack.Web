@@ -316,8 +316,14 @@ detail and PDF are `no-store`.
 
 - Step 0 of any test guide, and a merge precondition: run `pip_align_1_SessionStatus.sql`
   (`references/database/Manual/`), then `App_Menus_And_Grants.sql` (`references/database/Sql/`) twice;
-  the second run reports 0/0/0/0. Confirm `Migration/03_PIP_Migration.sql` ran (open question (af)).
-  Without `pip.Sessions.Status` the module fails.
+  the second run reports 0/0/0/0. Without `pip.Sessions.Status` the module fails. On any database,
+  `references/database/Manual/pip_check_03_MigrationRan.sql` (read only) reports whether
+  `Migration/03_PIP_Migration.sql` and `pip_align_1` have run. On dev .4 both had run as of
+  2026-12-02 (open question (af)).
+- The migrated PIP data is a snapshot (dev .4: as of 2026-11-17). Check-ins and signatures added
+  in the old portal since then are not in CoreTrack, so a PIP signed there afterwards still shows as
+  Pending here. Refresh before go-live by re-running 03 into empty pip tables, or with a catch-up
+  script (open question (af)).
 - "Signed" means the EMPLOYEE signed the PIP itself (glossary); a supervisor-signed PIP is Pending and
   editable, and a signed check-in does not lock the PIP. The exception is delete: for DL, STL and TL a
   live employee-signed check-in also counts as signed (BR-PIP-008), so the creator can edit such a PIP
@@ -355,8 +361,8 @@ The lettered items are in `docs/BUSINESS-RULES.md` under "Open questions for Ral
 - (c) Creator visibility after the subject moves teams (BR-PIP-005 / BR-ACC-001).
 - (d) HR-only My Records (BR-ACC-001, BR-ACC-002).
 - (ae) Review length: inclusive days (CoreTrack) or the old exclusive count.
-- (af) `Migration/03_PIP_Migration.sql` run on dev unconfirmed; `pip_align_1_SessionStatus.sql`
-  pending.
+- (af) 03 and `pip_align_1` confirmed on dev .4 (2026-12-02). Open: how and when the PIP
+  data is refreshed before go-live, since the old portal changed after the 2026-11-17 snapshot.
 - (ag) Migrated `WeeklyCheckInLogs.CreatedBy` holds old user ids.
 - (ah) The added PIP edit and check-in delete endpoints; 409 instead of the old 403.
 - (ai) The 26-check-in cap (CoreTrack choice).
