@@ -228,6 +228,20 @@ public sealed class PolicyServiceTests : PolicyTestBase
 	}
 
 	[Fact]
+	public async Task BR_POL_006_a_document_whose_mapped_roles_are_all_inactive_falls_back_to_management()
+	{
+		var id = await CreateIdAsync(ToDepartments(Department19) with { ManagementRoleIds = [HrManagerRole] });
+		Pol.Db.Exec($"UPDATE pol.ManagementRoles SET IsActive = 0 WHERE ManagementRoleId = {HrManagerRole}");
+
+		// R6 refinement (fix round 1): no dead end; Management applies, as for a document with no map rows.
+		var signer = Assert.Single((await SummaryAsync(AdminId, id)).Signers);
+		Assert.Equal((ManagementRole, "Management"), (signer.ManagementRoleId, signer.RoleLabel));
+		await SignAsync(AdminId, id, ManagementRole);
+		Assert.True((await TableAsync(AdminId)).Data.Single().ManagementSigned);
+		await Assert.ThrowsAsync<ValidationException>(() => SignAsync(AdminId, id, HrManagerRole));
+	}
+
+	[Fact]
 	public async Task BR_POL_006_management_roles_lists_active_roles_in_display_order()
 	{
 		var roles = (await As(AdminId, s => s.GetManagementRolesAsync())).Data!;

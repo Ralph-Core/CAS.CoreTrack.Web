@@ -164,14 +164,15 @@ public sealed class PolicyService(
 
 	public async Task<ApiResponse<List<PolicyMineItemDto>>> GetMineAsync(CancellationToken ct = default)
 	{
-		// BR-ACC-002 / ruling R10: live documents assigned to me. A login with no employee id has none.
+		// BR-ACC-002 / ruling R10 (fix round 1): live documents assigned to me OR acknowledged by me (my signed copy is a
+		// record about me, even after I left the audience). A login with no employee id has none.
 		var caller = await Access.CallerAsync(ct);
 		if (caller.EmployeeId is not { } me)
 			return ApiResponses.Ok(new List<PolicyMineItemDto>());
 
 		var acknowledgements = _reader.Acknowledgments();
 		var rows = await executor.ToListAsync(
-			Access.Assigned(_reader.LiveDocuments(), caller)
+			Access.Mine(_reader.LiveDocuments(), caller)
 				.OrderByDescending(d => d.CreatedAt).ThenByDescending(d => d.DocumentId)
 				.Select(d => new
 				{

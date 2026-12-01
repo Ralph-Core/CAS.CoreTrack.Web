@@ -17,7 +17,7 @@ public interface IPolicyService
 	/// <summary>Ruling R10: signers and per-employee status of a managed document.</summary>
 	Task<ApiResponse<PolicySummaryDto>> GetSummaryAsync(int id, PolicySummaryRequest request, CancellationToken ct = default);
 
-	/// <summary>Ruling R10 / BR-ACC-002: live documents assigned to me with my status (My Records).</summary>
+	/// <summary>Ruling R10 / BR-ACC-002: live documents assigned to me or acknowledged by me, with my status (My Records).</summary>
 	Task<ApiResponse<List<PolicyMineItemDto>>> GetMineAsync(CancellationToken ct = default);
 
 	/// <summary>Ruling R10: the employee page header of a visible document.</summary>

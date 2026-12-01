@@ -10,14 +10,15 @@ namespace CAS.CoreTrack.Application.Features.Policies;
 public interface IPolicyDocumentService
 {
 	/// <summary>
-	/// The caller's own copy when assigned (their acknowledgement if signed, management signatures and their copy
-	/// signature), else, for a manager, the template with management signatures and <c>{EmployeeSignature}</c> blank.
+	/// The caller's own copy when the document is theirs (assigned, or acknowledged by them: R10, fix round 1): their
+	/// acknowledgement if signed, management signatures and their copy signature. Otherwise, for a manager, the template
+	/// with management signatures and <c>{EmployeeSignature}</c> blank.
 	/// </summary>
 	Task<PolicyFile> PreviewAsync(int id, CancellationToken ct = default);
 
 	/// <summary>
-	/// An assignee downloads their own copy (<paramref name="employeeId"/> omitted or their own); a manager downloads an
-	/// ACKNOWLEDGED employee's copy (else 409).
+	/// The caller downloads their own copy (<paramref name="employeeId"/> omitted or their own) when the document is
+	/// theirs (assigned, or acknowledged by them); a manager downloads an ACKNOWLEDGED employee's copy (else 409).
 	/// </summary>
 	Task<PolicyFile> DownloadAsync(int id, int? employeeId, CancellationToken ct = default);
 }
@@ -47,8 +48,8 @@ public sealed class PolicyDocumentService(
 		var document = await Access.VisibleAsync(id, ct);
 		var storedFileName = Available(document);
 
-		// Assigned: my own copy. Otherwise (a manager who is not assigned): no copy owner.
-		var owner = document.Assigned ? (await Access.CallerAsync(ct)).EmployeeId : null;
+		// Mine (assigned, or acknowledged by me, R10 fix round 1): my own copy. Otherwise (a manager): no copy owner.
+		var owner = document.IsMine ? (await Access.CallerAsync(ct)).EmployeeId : null;
 		var content = await StampAsync(document.DocumentId, storedFileName, owner, ct);
 		return new PolicyFile(content, FileUpload.DisplayName($"{document.DocumentName}.docx", PolicyService.DefaultFileName));
 	}
@@ -59,9 +60,9 @@ public sealed class PolicyDocumentService(
 		var me = (await Access.CallerAsync(ct)).EmployeeId;
 		var owner = employeeId ?? me;
 
-		if (owner is not null && owner == me && document.Assigned)
+		if (owner is not null && owner == me && document.IsMine)
 		{
-			// An assignee's own copy, whatever its state.
+			// My own copy (assigned, or acknowledged by me), whatever its state.
 		}
 		else if (!document.Managed)
 		{
@@ -75,7 +76,7 @@ public sealed class PolicyDocumentService(
 		}
 
 		var storedFileName = Available(document);
-		if (!(owner == me && document.Assigned)
+		if (!(owner == me && document.IsMine)
 			&& await executor.CountAsync(_reader.Acknowledgments().Where(a => a.DocumentId == id && a.EmployeeId == owner), ct) == 0)
 			throw new ConflictException(PolicyMessages.NotAcknowledged); // ruling R7 (old DPS:276)
 

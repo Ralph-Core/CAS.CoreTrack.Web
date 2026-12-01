@@ -114,10 +114,11 @@ internal sealed class PolicyReader(IUnitOfWork unitOfWork, IQueryExecutor execut
 			(required.FirstOrDefault(r => r.DocumentId == id)?.Count ?? 0, acknowledgedById.GetValueOrDefault(id)));
 	}
 
-
 	/// <summary>
 	/// BR-POL-006 / ruling R6: each document's required signers, by DisplayOrder: its DocumentManagementRoleMap rows
-	/// joined to ACTIVE roles; a document with NO map rows has the single active role 'Management' (as today).
+	/// joined to ACTIVE roles; a document with NO active mapped role (no map rows, or every mapped role since made
+	/// inactive; R6 refinement, fix round 1) has the single active role 'Management' (as today), so it never ends up
+	/// with no signer.
 	/// </summary>
 	public async Task<ILookup<int, PolicySignerRole>> SignersAsync(IReadOnlyCollection<int> documentIds, CancellationToken ct)
 	{
@@ -132,7 +133,7 @@ internal sealed class PolicyReader(IUnitOfWork unitOfWork, IQueryExecutor execut
 					m.ManagementRole.DisplayOrder, m.ManagementRole.IsActive
 				}), ct);
 
-		var mapped = maps.Select(m => m.DocumentId).ToHashSet();
+		var mapped = maps.Where(m => m.IsActive).Select(m => m.DocumentId).ToHashSet();
 		var management = ids.Any(id => !mapped.Contains(id))
 			? await executor.FirstOrDefaultAsync(
 				unitOfWork.Repository<PolicyManagementRole>().Query().Where(r => r.RoleCode == ManagementRoleCode && r.IsActive), ct)

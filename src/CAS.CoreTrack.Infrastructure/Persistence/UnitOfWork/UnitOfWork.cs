@@ -3,10 +3,11 @@ using CAS.CoreTrack.Application.Common.Interfaces;
 using CAS.CoreTrack.Infrastructure.Persistence.DbContexts;
 using CAS.CoreTrack.Infrastructure.Persistence.Repositories;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace CAS.CoreTrack.Infrastructure.Persistence.UnitOfWork;
 
-public sealed class UnitOfWork(CurrentApplicationDbContext db, IUserAccessRepository userAccess)
+public sealed class UnitOfWork(CurrentApplicationDbContext db, IUserAccessRepository userAccess, ILogger<UnitOfWork> logger)
 	: IUnitOfWork
 {
 	/// <summary>The 409 for a save that lost a race on a concurrency token (e.g. scr.Scorecards.Status).</summary>
@@ -44,7 +45,13 @@ public sealed class UnitOfWork(CurrentApplicationDbContext db, IUserAccessReposi
 		{
 			// Plan 06 R5/R6: a unique key or unique index refused the save (two requests raced past the service's
 			// own check). A conflict with the current state (409), never a 500, for every module; the constraint name
-			// goes to the module (which may rethrow its own text), never to the client.
+			// goes to the module (which may rethrow its own text) and to the log, never to the client. A PRIMARY KEY
+			// violation is not recognised (a bug, not a race): it stays a 500, logged at Error by the middleware.
+			// Logged here because the middleware logs a 409 with its generic message only: the constraint is a schema
+			// identifier (no personal data, no key values), so which one fired can be told from the log.
+			logger.LogWarning(
+				"A save was refused by the unique constraint {ConstraintName} ({ExceptionType}); answered 409.",
+				constraint ?? "(unknown)", ex.InnerException?.GetType().Name ?? ex.GetType().Name);
 			throw new UniqueConstraintException(constraint, ex);
 		}
 	}

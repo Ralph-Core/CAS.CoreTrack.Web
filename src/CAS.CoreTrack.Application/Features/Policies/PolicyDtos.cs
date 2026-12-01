@@ -225,7 +225,7 @@ public sealed record AddPolicyEmployeesResultDto
 /// <param name="Reason">One of <see cref="PolicySkipReasons"/>.</param>
 public sealed record PolicySkippedEmployeeDto(int EmployeeId, string Reason);
 
-/// <summary>GET /api/policies/mine: a live document assigned to me (My Records, BR-ACC-002).</summary>
+/// <summary>GET /api/policies/mine: a live document assigned to me or acknowledged by me (My Records, BR-ACC-002; R10).</summary>
 public sealed record PolicyMineItemDto
 {
 	public int DocumentId { get; init; }

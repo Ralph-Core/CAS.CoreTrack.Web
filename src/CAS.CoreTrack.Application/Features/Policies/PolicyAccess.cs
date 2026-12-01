@@ -26,22 +26,35 @@ internal sealed record PolicyCaller(int? EmployeeId, bool ManagesAll, int? Manag
 	public bool ManagesAny => ManagesAll || ManagedDepartmentId is not null;
 }
 
-/// <summary>A live document with the caller's two answers about it (ruling R1).</summary>
+/// <summary>A live document with the caller's answers about it (ruling R1; R10 as changed in fix round 1).</summary>
+/// <param name="Managed">In the caller's manage reach.</param>
+/// <param name="Assigned">The caller is in the document's required set NOW (BR-POL-004): may acknowledge it.</param>
+/// <param name="AcknowledgedByMe">The caller has an acknowledgement of it, required now or not.</param>
 internal sealed record PolicyDocumentAccess(int DocumentId, string DocumentName, string? StoredFileName, DateTime CreatedAt,
-	bool Managed, bool Assigned);
+	bool Managed, bool Assigned, bool AcknowledgedByMe)
+{
+	/// <summary>
+	/// BR-ACC-002 (R10, fix round 1): the document is the caller's own record: assigned, or acknowledged by them even
+	/// after leaving the audience (their signed copy is a record about them). It decides /mine, GET /{id} and the
+	/// caller's own copy; acknowledging still needs <see cref="Assigned"/>.
+	/// </summary>
+	public bool IsMine => Assigned || AcknowledgedByMe;
+}
 
 /// <summary>
-/// BR-POL-001 / ruling R1, the Policies feature's two access questions, both decided from the caller's EFFECTIVE
-/// access-type codes (<see cref="ICurrentUser.GetAccessTypeCodesAsync"/>, Admin previews included), never names:
+/// BR-POL-001 / ruling R1, the Policies feature's access questions, decided from the caller's EFFECTIVE access-type
+/// codes (<see cref="ICurrentUser.GetAccessTypeCodesAsync"/>, Admin previews included), never names:
 /// <list type="bullet">
 /// <item><b>Manage reach</b> (table, summary, publish, add employees, management and copy signatures, delete):
 /// <see cref="ManageReach"/>.</item>
-/// <item><b>Assigned</b> (employee page, My Records, own copy, acknowledge): the caller is in the document's required
-/// set (<see cref="PolicyReader.RequiredPairs"/>, BR-POL-004).</item>
+/// <item><b>Assigned</b> (acknowledge): the caller is in the document's required set
+/// (<see cref="PolicyReader.RequiredPairs"/>, BR-POL-004).</item>
+/// <item><b>Mine</b> (My Records, the employee page, own copy): assigned, or acknowledged by the caller (R10 as changed
+/// in fix round 1, BR-ACC-002).</item>
 /// </list>
-/// A document the caller neither manages nor is assigned to answers 404 on every route (ADR 0006, BR-ACC-005), and a
-/// manage action on a document the caller is only assigned to is 404 too. Permissions gate first (403) in the
-/// controller. Per-EMPLOYEE figures (tile, recent activity) use <see cref="ScopePolicies.Policy"/> instead.
+/// A document the caller neither manages nor is assigned to nor has acknowledged answers 404 on every route (ADR 0006,
+/// BR-ACC-005), and a manage action on a document that is only the caller's own is 404 too. Permissions gate first (403)
+/// in the controller. Per-EMPLOYEE figures (tile, recent activity) use <see cref="ScopePolicies.Policy"/> instead.
 /// </summary>
 internal sealed class PolicyAccess(ICurrentUser currentUser, IEmployeeDirectory directory, PolicyReader reader,
 	IQueryExecutor executor)
@@ -94,9 +107,31 @@ internal sealed class PolicyAccess(ICurrentUser currentUser, IEmployeeDirectory 
 		return documents.Where(d => pairs.Any(p => p.DocumentId == d.DocumentId && p.EmployeeId == me));
 	}
 
+	/// <summary>The documents the caller acknowledged, whether or not they are still required (BR-ACC-002).</summary>
+	public IQueryable<PolicyDocument> AcknowledgedByMe(IQueryable<PolicyDocument> documents, PolicyCaller caller)
+	{
+		if (caller.EmployeeId is not { } me) return documents.Where(d => false);
+		var acknowledgements = reader.Acknowledgments();
+		return documents.Where(d => acknowledgements.Any(a => a.DocumentId == d.DocumentId && a.EmployeeId == me));
+	}
+
 	/// <summary>
-	/// The live document with both answers, or 404 when it is missing, deleted, or neither managed nor assigned
-	/// (BR-POL-001: the same 404 as a missing id).
+	/// My Records (R10, fix round 1): assigned to the caller OR acknowledged by them, translatable. An acknowledged
+	/// document the caller has left stays theirs; it never counts toward progress or the tile (those read the required
+	/// set only, R4).
+	/// </summary>
+	public IQueryable<PolicyDocument> Mine(IQueryable<PolicyDocument> documents, PolicyCaller caller)
+	{
+		if (caller.EmployeeId is not { } me) return documents.Where(d => false);
+		var pairs = reader.RequiredPairs();
+		var acknowledgements = reader.Acknowledgments();
+		return documents.Where(d => pairs.Any(p => p.DocumentId == d.DocumentId && p.EmployeeId == me)
+			|| acknowledgements.Any(a => a.DocumentId == d.DocumentId && a.EmployeeId == me));
+	}
+
+	/// <summary>
+	/// The live document with the caller's answers, or 404 when it is missing, deleted, or neither managed nor the
+	/// caller's own (BR-POL-001: the same 404 as a missing id).
 	/// </summary>
 	public async Task<PolicyDocumentAccess> VisibleAsync(int id, CancellationToken ct)
 	{
@@ -107,12 +142,15 @@ internal sealed class PolicyAccess(ICurrentUser currentUser, IEmployeeDirectory 
 
 		var managed = await executor.CountAsync(Managed(live, caller), ct) > 0;
 		var assigned = await executor.CountAsync(Assigned(live, caller), ct) > 0;
-		if (!managed && !assigned) throw Ref(id).NotFound();
+		var acknowledged = await executor.CountAsync(AcknowledgedByMe(live, caller), ct) > 0;
+		var document = new PolicyDocumentAccess(row.DocumentId, row.DocumentName, row.StoredFileName, row.CreatedAt,
+			managed, assigned, acknowledged);
+		if (!managed && !document.IsMine) throw Ref(id).NotFound();
 
-		return new PolicyDocumentAccess(row.DocumentId, row.DocumentName, row.StoredFileName, row.CreatedAt, managed, assigned);
+		return document;
 	}
 
-	/// <summary>A manage action: 404 unless the caller manages the live document (also when they are only assigned).</summary>
+	/// <summary>A manage action: 404 unless the caller manages the live document (also when it is only their own).</summary>
 	public async Task<PolicyDocumentAccess> ManagedAsync(int id, CancellationToken ct)
 	{
 		var document = await VisibleAsync(id, ct);

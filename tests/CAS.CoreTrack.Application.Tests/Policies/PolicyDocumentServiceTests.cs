@@ -86,6 +86,44 @@ public sealed class PolicyDocumentServiceTests : PolicyTestBase
 	}
 
 	[Fact]
+	public async Task R10_a_transferee_who_acknowledged_still_has_the_document_and_their_own_copy()
+	{
+		var id = await CreateIdAsync(ToDepartments(Department19));
+		await AcknowledgeAsync(Agent10, id);
+		Pol.Transfer(Agent10, Department7, BravoTeam);
+
+		// BR-ACC-002: my signed copy is a record about me, so it stays in My Records as Acknowledged...
+		var mine = Assert.Single(await MineAsync(Agent10));
+		Assert.Equal((id, PolicyStatuses.Acknowledged), (mine.DocumentId, mine.Status));
+		var header = (await As(Agent10, s => s.GetByIdAsync(id))).Data!;
+		Assert.Equal((false, false, (DateTime?)Scorecard.ScorecardDb.Now), (header.IsAssigned, header.CanAcknowledge, header.AcknowledgedAt));
+
+		// ...with their own copy (their signature stamped) on preview and download...
+		await Files(Agent10, s => s.PreviewAsync(id));
+		Assert.Contains(Pol.Stamper.Models[^1].Fills, f => f.Placeholder == PolicyStampModelBuilder.EmployeeSignature);
+		Assert.Equal("Code of Conduct_First10_Last10.docx", (await Files(Agent10, s => s.DownloadAsync(id, null))).FileName);
+
+		// ...but acknowledging again is still refused, and it never counts toward progress (R4).
+		var again = await Assert.ThrowsAsync<ConflictException>(() => AcknowledgeAsync(Agent10, id));
+		Assert.Equal(PolicyMessages.AlreadyAcknowledged, again.Message);
+		var row = (await TableAsync(PolicyDb.Admin)).Data.Single();
+		Assert.Equal((4, 0, 0), (row.Required, row.Acknowledged, row.Progress));
+	}
+
+	[Fact]
+	public async Task R10_a_transferee_who_never_acknowledged_loses_the_document()
+	{
+		var id = await CreateIdAsync(ToDepartments(Department19));
+		Pol.Transfer(Agent11, Department7, BravoTeam);
+
+		Assert.Empty(await MineAsync(Agent11));
+		await Assert.ThrowsAsync<NotFoundException>(() => As(Agent11, s => s.GetByIdAsync(id)));
+		await Assert.ThrowsAsync<NotFoundException>(() => Files(Agent11, s => s.PreviewAsync(id)));
+		await Assert.ThrowsAsync<NotFoundException>(() => Files(Agent11, s => s.DownloadAsync(id, null)));
+		await Assert.ThrowsAsync<NotFoundException>(() => AcknowledgeAsync(Agent11, id));
+	}
+
+	[Fact]
 	public async Task BR_POL_003_a_migrated_document_without_a_stored_file_is_409()
 	{
 		var id = await CreateIdAsync(ToDepartments(Department19));

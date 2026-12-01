@@ -42,9 +42,11 @@ public sealed class PolicySignatureService(
 
 	public async Task<ApiResponse> AcknowledgeAsync(int id, AcknowledgePolicyRequest request, CancellationToken ct = default)
 	{
-		// BR-POL-005: neither assigned nor managed (or deleted) is 404; managed but not assigned is 409. A login with no
+		// BR-POL-005: not visible (or deleted) is 404. Already acknowledged is 409, also for someone who acknowledged and
+		// has since left the audience (the document stays theirs, R10). Visible but not assigned is 409. A login with no
 		// HRIS id is in no required set, so it is refused the same way.
 		var document = await Access.VisibleAsync(id, ct);
+		if (document.AcknowledgedByMe) throw new ConflictException(PolicyMessages.AlreadyAcknowledged);
 		if (!document.Assigned) throw new ConflictException(PolicyMessages.NotAssigned);
 		var me = (await Access.CallerAsync(ct)).EmployeeId!.Value;
 
