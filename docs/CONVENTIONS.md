@@ -329,13 +329,23 @@ and 409 for a rule broken on a visible record.
   parent record with its stored-file column, pass it with a selector such as `r => r.StoredFileName`,
   and the scope check runs before the disk is touched. Never inject `IFileReader`, and never call a
   store read for a record-owned file. A reflection test over `Application`, `Infrastructure` and
-  `Web.Server` allows `RecordFileReader` alone to take `IFileReader` (constructor or method parameter).
+  `Web.Server` allows only `RecordFileReader` and the three Plan 06 services that read a file that is
+  not an `IScopedRecord` (`PolicyDocumentService`, `PolicyService` for its own just-stored upload,
+  `FileManagerFileService`) to take `IFileReader` (constructor or method parameter).
   The store (`LocalFileStore`) and the reader (`LocalFileReader`) are separate classes registered by
   interface only, so an `IFileStore` cannot be cast to an `IFileReader`.
 - Uploads go through `IFileStore.SaveAsync` with a `FilePurpose` (extension allow-list, size limit,
   magic-byte check). Upload endpoints carry `[RequestSizeLimit]` and `[RequestFormLimits]`.
   If the database save fails after an upload, call `PurgeAsync`.
 - Download responses send `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`.
+
+## Unique-key races answer 409; two-permission actions use `[HasAnyPermission]`
+
+- A unique-constraint violation is mapped app-wide to 409 (`UniqueConstraintException`, constraint name
+  logged at Warning; primary-key violations stay 500). To give a rule's own text, catch it with
+  `catch (UniqueConstraintException race) when (race.Is(<constraint name>))` and throw the 409 yourself.
+- `[HasAnyPermission(a, b)]` opens an action to a holder of either permission; the service must then decide
+  what each may see. It is used only on Policies preview and download.
 
 ## Generated modules
 

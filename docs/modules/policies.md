@@ -12,8 +12,12 @@ fly. Plan 06. Prototype: `docs/superpowers/specs/2026-11-20-coretrack/prototype-
 section 2, Policies and File Manager.
 
 A policy acknowledgement is not a scorecard, a performance evaluation or a coaching log: it has
-no score, no comment and no Pending / Completed status on the document (see the glossary). The
-status here is per employee, Acknowledged or Pending (BR-POL-004).
+no score, no comment and no Pending / Completed status on the document. The status here is per
+employee, Acknowledged or Pending (BR-POL-004).
+
+"Mine" (My Records, `GET /mine`, the employee page) means the live documents that are assigned to
+me (I am in the required set) or that I have acknowledged, even if I have since left the audience
+(BR-POL-001, ruling R10).
 
 ## Carried over vs new
 
@@ -75,6 +79,16 @@ New in CoreTrack:
 - The Home tile "Policy acknowledgement" and the Home awaiting / recent-activity rows for Policy
   Documents (BR-POL-004, `docs/modules/dashboard.md`).
 - Delete confirmation says what really happens (the old text said "permanently").
+- A document I acknowledged stays mine after I leave its audience: it stays in `/mine`, `GET /{id}`
+  and my own preview and download, and acknowledging it again is 409 "You have already acknowledged
+  this document." (BR-POL-001, BR-POL-005; ruling R10, 2026-12-02).
+- A Word file is inspected before it is trusted: a corrupt or unsafe `.docx` is refused at upload (400)
+  and, if one is stored anyway, at preview and download (409 "This document cannot be displayed.").
+  See Known gotchas and `docs/SECURITY-NOTES.md` (BR-POL-003).
+- A document whose file is unavailable cannot be acknowledged: 409, `canAcknowledge` is false and
+  Home does not count it as awaiting (BR-POL-005, BR-ACC-007).
+- A Department Lead's reach on a document that covers several departments is narrowed to the DL's
+  own department (BR-POL-001; open question (ar)).
 
 ## Main entities
 
@@ -114,19 +128,25 @@ Schema `pol` (`references/database/Sql/Policy_Schema.sql`, DESIGN NOTES at its t
 
 IDs are in `docs/BUSINESS-RULES.md`; all are `Proposed`.
 
-- BR-POL-001: access by manage reach and assigned reach; 404 outside both; soft delete.
+- BR-POL-001: access by manage reach and assigned reach (assigned includes documents I acknowledged);
+  404 outside both; soft delete; DL narrowing on multi-department documents.
 - BR-POL-002: exactly one assignment level; the rows written; derived label; DL publishes only into
   their own department; file saved before the row.
-- BR-POL-003: `.docx` only; stamped in memory; preview and download as `.docx`; migrated file missing is 409.
+- BR-POL-003: `.docx` only; package inspected; stamped in memory; preview and download as `.docx`;
+  migrated file missing is 409; unusable file 400 at upload, 409 at preview and download.
 - BR-POL-004: required set at query time; Acknowledged / Pending; progress; add employees later; tile.
-- BR-POL-005: one acknowledgement per employee per document; 404 / 409 cases.
+- BR-POL-005: one acknowledgement per employee per document; 404 / 409 cases, including a file that
+  is unavailable.
 - BR-POL-006: required signers; management signature with history; copy signature.
-- Related: BR-ACC-001 to BR-ACC-005, BR-ACC-007, BR-ACC-008, BR-SIG-004, BR-SIG-006, BR-SIG-007.
+- Related: BR-ACC-001 to BR-ACC-005, BR-ACC-007, BR-ACC-008, BR-ACC-009, BR-SIG-004, BR-SIG-006,
+  BR-SIG-007.
 
 ### Acceptance criteria
 
-Test names start with the rule ID, e.g. `BR_POL_005_SecondAcknowledgement_Gets409`,
-`BR_POL_004_NewHireInDepartment_AppearsPending` (`tests/CAS.CoreTrack.Application.Tests/Policies/`).
+Test names start with the rule ID, e.g. `BR_POL_005_one_acknowledgment_per_employee`,
+`BR_POL_004_new_hire_in_an_assigned_department_is_pending_and_inactive_drops_out`
+(`tests/CAS.CoreTrack.Application.Tests/Policies/`; the package inspector tests are in
+`Documents/PolicyPackageInspectorTests.cs`).
 The values below are examples; the access-type codes are the stable codes, never names.
 
 - BR-POL-001: Given an Admin, OM or BPM, then the dashboard table lists every live document.
@@ -134,8 +154,8 @@ The values below are examples; the access-type codes are the stable codes, never
   department 5 and one for department 7), B (department 7 only), then the table lists A and not B,
   and `GET /{B}/summary` answers 404.
 - BR-POL-001: Given a Team Lead, STL or Agent assigned document C, then `GET /mine` lists C, the
-  employee page opens, `POST /table` returns no rows and `POST /{C}/employees` answers 404
-  (outside manage reach); given a caller with no `policy.*` permission (HR_PERSONNEL under D2), then every route
+  employee page opens, `POST /table` returns no rows and `POST /{C}/employees` answers 403 (no
+  `policy.edit`; the route filter answers before the service); given a caller with no `policy.*` permission (HR_PERSONNEL under D2), then every route
   answers 403.
 - BR-POL-001: Given a document that is neither assigned to nor managed by the caller, then every route
   answers 404, the same as a missing id.
@@ -143,6 +163,26 @@ The values below are examples; the access-type codes are the stable codes, never
   when set), the files, rows, acknowledgements and signatures remain, and a second delete answers 404;
   given a DL who deletes a document outside their department, then 404.
 - BR-POL-001: Given the delete confirmation, then the wording does not say "permanently".
+- BR-POL-001: Given an employee who acknowledged document C and then left its audience, then C is still
+  in `GET /mine`, `GET /{C}` opens and their own preview and download work; given one who never
+  acknowledged, then C is gone (`R10_a_transferee_who_acknowledged_still_has_the_document_and_their_own_copy`,
+  `R10_a_transferee_who_never_acknowledged_loses_the_document`).
+- BR-POL-001: Given a Department Lead of department 19 on a document assigned to departments 19 and 7,
+  then the summary lists only department 19's employees, the figures count only them, `download?employeeId=`
+  and copy-sign for a department 7 employee answer 404 "Employee with id {id} was not found.", and delete
+  and management sign answer 409 "This document also covers other departments. Ask an administrator."; an
+  Admin sees everything (`SEC_M2_department_lead_on_a_two_department_document_sees_and_reaches_only_their_department`,
+  `SEC_M2_department_lead_on_an_own_department_document_is_unchanged`,
+  `SEC_M2_department_lead_badges_name_only_employees_in_reach`).
+- BR-POL-001: Given a deleted document, then download, sign, copy-sign and add employees answer 404
+  (`BR_POL_001_deleted_document_is_404_on_download_sign_copy_sign_and_add_employees`).
+- BR-POL-001 / R7: Given a manager (`policy.view`) or an assignee (`policy.acknowledge`), then preview and
+  download are open to either permission and the service picks the copy: a manager's preview is the template
+  with the employee signature blank, an assignee's is their own copy, an assignee can download only their own
+  copy, a manager only an acknowledged employee's copy, and a caller holding neither permission gets 403
+  (`BR_POL_003_manager_preview_is_the_template_with_employee_signature_blank`,
+  `BR_POL_003_assignee_preview_is_their_own_copy`, `BR_POL_001_an_assignee_downloads_only_their_own_copy`,
+  `BR_POL_003_manager_downloads_an_acknowledged_employees_copy_only`).
 - BR-POL-002: Given a create with `DepartmentIds [5]` and `EmployeeIds [101]`, then it is refused (400);
   given none of the three lists, then 400.
 - BR-POL-002: Given `BusinessUnitIds [12]` where team 12 belongs to department 5, then one row is
@@ -156,6 +196,8 @@ The values below are examples; the access-type codes are the stable codes, never
 - BR-POL-002: Given a DL of department 5 who targets department 7, a business unit of another
   department, or an employee of another department, then 400 keyed to that field; targeting
   department 5 succeeds.
+- BR-POL-002: Given a login with no HRIS employee id, then create answers 403 and nothing is stored
+  (`BR_POL_002_a_login_with_no_hris_id_cannot_publish_and_stores_nothing`).
 - BR-POL-002: Given a document name of 551 characters, then 400; given a name with surrounding
   spaces, then it is trimmed.
 - BR-POL-002: Given the file store fails, then no document row exists; given the row save fails after
@@ -171,6 +213,16 @@ The values below are examples; the access-type codes are the stable codes, never
   response is 200, not 500.
 - BR-POL-003: Given a migrated document with no stored file name, then preview and download answer 409
   "This document's file is not available yet (migrated)."
+- BR-POL-003: Given a `.docx` that is corrupt or unsafe (nesting past 128 levels, a zip bomb, more than
+  1,000 entries, a macro-enabled main part, an external linked picture, a remote attached template, OLE,
+  ActiveX, a VBA part, a DTD), then upload answers 400 keyed `File` "This Word file cannot be used.", the
+  stored file is removed and no row is written; given one already stored, then preview and download
+  answer 409 "This document cannot be displayed." and the stamper is never called
+  (`SEC_H1_an_upload_the_inspector_refuses_is_400_on_File_and_purges_the_stored_file`,
+  `SEC_H2_M1_hostile_uploads_are_refused_and_leave_nothing`,
+  `SEC_H1_a_stored_bad_file_is_409_on_preview_and_download_and_is_never_stamped`).
+- BR-POL-003: Given a caption with XML-illegal characters or lone surrogates, then they are dropped and
+  the stamp succeeds (`SEC_L2_caption_drops_xml_illegal_characters_and_lone_surrogates`).
 - BR-POL-003: Given preview or download, then the response carries `Content-Disposition: attachment`,
   `X-Content-Type-Options: nosniff` and no-store, and no copy is written to disk.
 - BR-POL-004: Given department 5 with active employees A, B and inactive C, a department row for 5 and
@@ -198,6 +250,12 @@ The values below are examples; the access-type codes are the stable codes, never
   who is not assigned, then 409 "This document is not assigned to you."; given a deleted document, then
   404.
 - BR-POL-005: Given an acknowledgement with management signatures missing, then it still succeeds.
+- BR-POL-005: Given a migrated document whose file is unavailable, then acknowledge answers 409 "This
+  document's file is not available yet (migrated)." after the 404, already-acknowledged and not-assigned
+  checks, `canAcknowledge` is false, and Home awaiting excludes it
+  (`BR_POL_005_acknowledge_with_the_file_unavailable_is_409_after_the_other_checks`,
+  `BR_POL_005_can_acknowledge_needs_the_file`,
+  `BR_ACC_007_policy_awaiting_excludes_documents_whose_file_is_unavailable`).
 - BR-POL-006: Given a document published with no roles named, then its required signer is "Management";
   given roles [HR Manager, Management] named, then both are required, in display order; given an
   inactive role id, then 400.
@@ -211,6 +269,19 @@ The values below are examples; the access-type codes are the stable codes, never
   employee has not acknowledged the document yet."; given one who has, then that employee's copy shows
   the copy signature in the `{ManagementSignature}` slot and other employees' copies are unchanged.
 - BR-POL-006: Given a caller without `policy.sign`, then 403 on both signature routes.
+- BR-POL-006: Given a document whose mapped roles are all inactive, then its required signer is
+  Management (`BR_POL_006_a_document_whose_mapped_roles_are_all_inactive_falls_back_to_management`).
+- BR-POL-006: Given a login with an HRIS id but no CoreTrack user id, then a signature answers 409 "Your
+  sign-in has no CoreTrack user account, so it cannot sign. Sign in again or ask an administrator."; a login
+  with no HRIS id answers 409 "Only an employee can sign; this login is not linked to an employee."
+  (`BR_POL_006_an_employee_session_without_a_user_id_gets_an_accurate_message`,
+  `BR_POL_006_signing_needs_manage_reach_and_an_hris_employee`).
+- BR-ACC-007 / BR-ACC-008 / BR-ACC-009 (the Home rows): Given my assigned, unacknowledged live documents
+  with a stored file, then Home awaiting counts them; recent activity lists acknowledgements by employees in
+  my Policies reach; the tile follows BR-POL-004's formula
+  (`BR_ACC_007_policy_awaiting_counts_only_my_unacknowledged_assigned_live_documents`,
+  `BR_ACC_008_policy_recent_activity_out_of_scope_absent`,
+  `BR_ACC_009_policy_acknowledgement_percent_and_hint_agree`).
 
 ## Roles and permissions
 
@@ -220,13 +291,13 @@ Permission strings are in the `app.Permissions` catalog and granted in
 
 | Role / access type | Permission string | What it allows |
 |--------------------|-------------------|----------------|
-| Admin, OM, BPM, DL | `policy.view` | Dashboard table and cards, document summary, preview, download of an acknowledged copy: Admin, OM, BPM all live documents; DL documents with a permission row for the DL's department |
+| Admin, OM, BPM, DL | `policy.view` | Dashboard table and cards, document summary, preview, download of an acknowledged copy (preview and download accept `policy.view` or `policy.acknowledge`): Admin, OM, BPM all live documents; DL documents with a permission row for the DL's department |
 | Admin, OM, BPM, DL | `policy.create` | Publish a document (DL: own department only, BR-POL-002) |
 | Admin, OM, BPM, DL | `policy.edit` | Add employees to a document in manage reach (BR-POL-004) |
 | Admin, OM, BPM, DL | `policy.sign` | Management signatures and copy signatures on documents in manage reach (BR-POL-006) |
 | Admin, OM, BPM, DL | `policy.delete` | Soft delete a document in manage reach (BR-POL-001) |
-| Every access type except HR_PERSONNEL | `policy.acknowledge` | Open and acknowledge documents assigned to the caller (BR-POL-005); My Records |
-| STL, TL, Agent | `policy.view` | Their assigned documents only (employee page, `GET /mine`); no table, no summary, no publish |
+| Every access type except HR_PERSONNEL | `policy.acknowledge` | Open and acknowledge documents assigned to the caller, and keep one acknowledged after leaving its audience (BR-POL-005, BR-POL-001); My Records; own preview and download |
+| STL, TL, Agent | `policy.acknowledge` (not `policy.view`) | Their assigned (or acknowledged) documents only: employee page, `GET /mine`, own preview and download; no table, no summary, no publish. A TL's `POST /{id}/employees` answers 403 (no `policy.edit`), not 404 |
 | HR Personnel | none | No Policies permission (decision #2 = D2, BR-ACC-001). HR is granted the Policies My Records menu row (BR-ACC-002), but an HR-only caller is refused (403) until open question (d) is answered. The register's HR row (all documents, publish, sign, delete) applies only if decision #2 widens HR (open question (am)) |
 
 Reach notes. The Department Lead's reach follows the DL's CURRENT department. The senior-staff
@@ -241,42 +312,111 @@ reach their documents through My Records. The old `/policies` row moves under th
 
 ## Endpoints
 
-<!-- Placeholder: filled in the Task 6 documentation pass (PIP precedent). -->
+<!-- Summary only. The full API reference lives in Swagger/OpenAPI. -->
 
-To be written in Plan 06 Task 6, after the controller is built. All routes will be under
-`api/policies`; 404 = missing, deleted or out of reach; 403 = missing permission; 409 = a rule broken
-on a visible document; 400 = validation keyed by field.
+All under `api/policies` (`PoliciesController`). 404 = missing, deleted or out of reach (the same
+answer); 403 = missing permission; 409 = a rule broken on a visible document; 400 = validation keyed by
+field. Preview and download are files, everything else is the `ApiResponse` envelope. Table, summary,
+mine, detail, preview and download are `no-store`.
 
 | Method | Route | Permission | Purpose and codes |
 |--------|-------|------------|-------------------|
-| TBD | TBD | TBD | Task 6 |
+| POST | `table` | `policy.view` | Paged list in manage reach (a read sent as POST, allowed during an Admin role preview). 200 |
+| GET | `{id}/summary?status=` | `policy.view` | Signers and every required employee's status; `status` = all (default), acknowledged or pending; unpaged. 200, 404 |
+| GET | `mine` | `policy.acknowledge` | My Records: live documents assigned to me or that I acknowledged, with my status. 200 |
+| GET | `{id}` | `policy.acknowledge` | The employee page header, with `canAcknowledge` (assigned, not acknowledged, file available). 200, 404 |
+| GET | `management-roles` | `policy.create` | Active signer roles for the upload picker. 200 |
+| POST | `` (root) | `policy.create` | Publish: multipart `DocumentName`, exactly one of `DepartmentIds` / `BusinessUnitIds` / `EmployeeIds`, optional `ManagementRoleIds`, the `.docx` in `file` (up to 11,000,000 bytes). 200, 400 (keyed; `File` "This Word file cannot be used."), 403 (a login with no HRIS id) |
+| POST | `{id}/employees` | `policy.edit` | Add employees later (up to 500, body up to 100,000 bytes); answers `added` and `skipped` with reasons. 200, 400, 404 |
+| POST | `{id}/management-signatures` | `policy.sign` | Sign or re-sign as a required role (up to 1,000,000 bytes). 200, 400 (role), 404, 409 (no HRIS id or no user id; "This document also covers other departments. Ask an administrator."; race) |
+| POST | `{id}/employees/{employeeId}/copy-signature` | `policy.sign` | Sign or re-sign an acknowledged employee's copy. 200, 404 (also an employee out of a DL's reach), 409 (not acknowledged yet; no HRIS id or user id; race) |
+| POST | `{id}/acknowledge` | `policy.acknowledge` | Acknowledge and sign once (up to 1,000,000 bytes). 200, 400, 404, 409 (already acknowledged; not assigned; file not available yet) |
+| DELETE | `{id}` | `policy.delete` | Soft delete. 200, 404, 409 ("This document also covers other departments. Ask an administrator.") |
+| GET | `{id}/preview` | `policy.view` or `policy.acknowledge` (`[HasAnyPermission]`) | The stamped `.docx`: a manager gets the template with the employee signature blank, an assignee their own copy. Attachment, nosniff. 200, 403, 404, 409 (migrated file missing; "This document cannot be displayed.") |
+| GET | `{id}/download?employeeId=` | `policy.view` or `policy.acknowledge` (`[HasAnyPermission]`) | An employee's stamped copy; `employeeId` omitted = my own. A manager only for an acknowledged employee. 200, 403, 404 (also a DL's out-of-reach employee), 409 (not acknowledged; the two file texts) |
+| GET | `dropdowns/departments` | `policy.create` | Scoped picker (the Scorecard's). 200 |
+| GET | `dropdowns/business-units?departmentId=` | `policy.create` | Scoped picker. 200 |
+| GET | `dropdowns/employees?departmentId=&businessUnitId=` | `policy.create` | Scoped picker. 200 |
+
+Add Employees skip reasons: `not_found`, `already_acknowledged`, `already_assigned`,
+`outside_department`. A race on the permission row's unique key answers the Add Employees concurrency
+text; any other unique violation stays the generic 409 (`BR_POL_004_add_employees_maps_only_its_own_unique_key_race`).
 
 ## Dependencies on other modules
 
-<!-- Placeholder: filled in the Task 6 documentation pass. -->
-
-To be written in Plan 06 Task 6. Expected: the shared file store and its allow-list for the
-`PolicyDocument` purpose; the shared record-scope service (`ScopePolicies.Policy`); the shared
-signature validation and Saved Signatures; the directory views for employees, departments and teams;
-Portal Home sources and the Policy acknowledgement tile (`docs/modules/dashboard.md`); the audit
-interceptor and `IDateTimeProvider`.
+- Access (Plan 01): `IRecordScope` with `ScopePolicies.Policy` for the Home sources and for a Department
+  Lead's narrowing (BR-ACC-001 to BR-ACC-005, BR-ACC-007 to BR-ACC-009); `[HasPermission]` and
+  `[HasAnyPermission]` (preview and download only).
+- File store: `IFileStore` saves the `.docx` under `FilePurpose.PolicyDocument` (extension `docx` only,
+  10 MB); `IFileReader` is read by `PolicyDocumentService` (to stamp) and, for the inspector, by
+  `PolicyService` (reads back only the name its own save returned). `Files:Root` must be set.
+- Package inspector: `IPolicyDocumentInspector` (Application) implemented by `PolicyPackageInspector`
+  (Infrastructure), run at upload and at the start of every stamp. Limits: stored package 50 MiB; 1,000
+  entries; real decompressed bytes 25 MiB per entry and 50 MiB total; XML depth 128; DTDs prohibited; main
+  part content type exactly `wordprocessingml.document.main+xml`; external relationships only for
+  hyperlinks; relationship types aFChunk, vbaProject, oleObject, control, attachedTemplate,
+  activeXControlBinary, wordVbaData and vbaProjectSignature refused, and content types containing
+  macroEnabled, vbaProject, vbaData, activeX or oleObject.
+- Stamper: `OpenXmlPolicyDocumentStamper` with DocumentFormat.OpenXml 3.5.1 (MIT); `MaxCharactersInPart`
+  50,000,000. No Microsoft Graph, no cached files.
+- Client: `docx-preview` 0.4.1 (Apache-2.0; keep its licence notice in the bundle) renders the stamped
+  file in a sandboxed frame (`docs/SECURITY-NOTES.md`).
+- Shared dropdowns: `IScorecardDropdownService`, reused under `policy.create` (as Coaching and PIP).
+- Signatures: the shared signature validation and Saved Signatures; directory views for employees,
+  departments and teams (read only).
+- Portal Home (`docs/modules/dashboard.md`): `PolicyAwaitingSource` (BR-ACC-007; assigned, unacknowledged
+  live documents whose file is available), `PolicyRecentSource` (BR-ACC-008; acknowledgements in the
+  caller's `ScopePolicies.Policy` reach), the "Policy acknowledgement" tile (`PolicyAcknowledgementTileSource`,
+  BR-ACC-009, formula BR-POL-004) and My Records at `/policies/my-records`.
+- `IDateTimeProvider`; the audit interceptor; the app-wide unique-violation mapping to 409 (`docs/CONVENTIONS.md`).
+- Database: schema `pol`, `pol.Documents.StoredFileName` from `Manual/pol_align_1_StoredFileName.sql`, and
+  the Policies grants in `App_Menus_And_Grants.sql`.
 
 ## Known gotchas
 
-<!-- Placeholder: filled in the Task 6 documentation pass. -->
-
-To be written in Plan 06 Task 6. Known already: run `Manual/pol_align_1_StoredFileName.sql` and
-`App_Menus_And_Grants.sql` (twice; the second run reports 0/0/0/0) before any test of this module;
-migrated documents have no preview until the policy files are copied (open question (ao)); migrated
-acknowledgements may hold user ids (open question (ap)).
+- Step 0 of any test guide, and a merge precondition: run `references/database/Manual/pol_align_1_StoredFileName.sql`
+  (without it every `pol` query fails on the missing `StoredFileName` column), then
+  `references/database/Sql/App_Menus_And_Grants.sql` twice; the second run reports 0/0/0/0. `Files:Root`
+  must be set.
+- A login with no HRIS employee id gets 403 on create and 409 on signing (management and copy). A login
+  with an HRIS id but no user id gets the "no CoreTrack user account" 409.
+- Migrated documents answer 409 "not available yet (migrated)" on preview, download and acknowledge until
+  `Migration/08_Policy_Files_Copy.ps1` and the SQL it generates have run (open question (ao)). Run them
+  with `sqlcmd -I -x -f 65001`. Their awaiting count does not show on Home until then.
+- A corrupt or unsafe `.docx` answers 409 "This document cannot be displayed." at preview and download
+  even when it was stored (a migrated file, say); at upload it is 400. The inspector is stricter than
+  Word: an unusual legitimate file over a limit is refused.
+- The client route `/policies` is guarded by `policy.view`, but the menu shows Dashboard only to
+  `policy.create` holders. An STL, TL or Agent who types the URL sees an empty table; their entry is
+  My Records.
+- HR edge (open questions (d), (am)): HR holds no `policy.*` grant, yet an HR employee can sit in a
+  required set, and Home may show an awaiting count the HR user cannot act on.
+- The publish pickers are narrower than the API: operations employees only, the senior-staff overlay
+  applies and the caller is never offered (create itself accepts the full directory). An Admin cannot pick
+  themselves or an OM peer (open question (au)).
+- The summary is unpaged (department audiences are hundreds at most).
+- A Department Lead's narrowing uses employees' CURRENT department: an acknowledger who moved out of the
+  DL's department disappears from the DL's summary and copies; an Admin still sees them. "Whole document in
+  my department" uses the stored DepartmentId of the assignment rows.
+- Field codes (INCLUDEPICTURE, INCLUDETEXT, DDE) inside the document text are not stripped from downloads
+  (open question (as)).
+- Preview and download open the stored file twice (inspect, then stamp); both opens are bounded by the 50
+  MiB cap.
+- A re-signed signature saves the old row first so the unique index never sees two actives.
+- docx-preview renders wide Word pages at their fixed width, so phones scroll sideways; Download is the
+  alternative.
 
 ## Open questions
 
 Lettered, in `docs/BUSINESS-RULES.md`:
 
 - (m) Answered 2026-12-02: the required set and the tile formula (BR-POL-004).
-- (am) HR Personnel and Policies under D2.
+- (am) HR Personnel and Policies under D2; an HR-only employee in a required set can never acknowledge
+  and drags progress.
 - (ao) Migrated policy files must be copied before preview works.
 - (ap) Migrated acknowledgements may carry old user ids.
 - (aq) Default signer when roles are added later.
-- Related: (d) HR-only My Records.
+- (ar) A Department Lead's reach on a document that covers several departments is narrowed (ruled).
+- (as) Field codes in the document text are not stripped.
+- (au) Admins cannot pick themselves or OM peers in the publish pickers.
+- Related: (d) HR-only My Records; (at) is in `file-manager.md`.
