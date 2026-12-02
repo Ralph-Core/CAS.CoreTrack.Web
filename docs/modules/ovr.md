@@ -185,8 +185,8 @@ See `docs/BUSINESS-RULES.md`.
 
 ## Roles and permissions
 
-Reach per access type is BR-ACC-001; the table shows the action permissions. Grants are written in
-a later task (`references/database/Sql/App_Menus_And_Grants.sql`); the pattern follows PIP.
+Reach per access type is BR-ACC-001; the table shows the action permissions. Grants are in
+`references/database/Sql/App_Menus_And_Grants.sql` (Ralph's working copy, not committed); the pattern follows PIP.
 
 | Role / access type | Permission string | What it allows |
 |--------------------|-------------------|----------------|
@@ -275,9 +275,35 @@ Three sources in `Application/Features/Ovr/OvrHomeSources.cs`, found by the asse
 
 ## Known gotchas
 
-- Decision #26 (live sanction list and map) is unanswered as of 2026-12-03; the stand-in is the
-  OPS General Standards of Conduct data copied by migration 02. A later answer is an Admin data
-  change (BR-OVR-008).
+- Decision #26 (live sanction list and map) is unanswered as of 2026-12-03. The live lists are a
+  stand-in: the OPS General Standards of Conduct data copied by `Migration/02_OVR_Migration.sql`
+  (already run on dev). A later answer is an Admin data change in Settings, no code change, and
+  BR-OVR-008 stays `Open — decision #26` until then.
+- Completed needs BOTH signatures (BR-OVR-004), unlike other modules (BR-SIG-001). Pending with
+  the employee signed is normal: it is waiting on the Supervisor, and Home's "awaiting" does not
+  count it. Supervisor-sign is not an edit, so the employee-signed lock does not stop it
+  (rulings R10, R12).
+- The lookup-code unique constraints (`ViolationTypeCode`, `OffenseLevelCode`, `SanctionCode`,
+  `OffenseCode`) are plain, not filtered by `IsActive`, as deployed (ADR 0002 would filter them).
+  A retired code can never be reused; the setup validators check all rows, retired included.
+- Cascade errors on edit and create (an inactive, unknown or not-offered violation, level, item or
+  sanction) answer 400, not CONVENTIONS' 409. This is a documented module exception (Coaching has
+  the same). Ticks already on the report survive retirement on edit, but must still fit the
+  cascade (ruling R14).
+- The OVR menu rows (group `#violation-reports`, Data Entry, Dashboard, My Records, Settings) exist
+  only in Ralph's working copy of `references/database/Sql/App_Menus_And_Grants.sql` (ADR 0008
+  section 5: `references/database` is not committed). Until they are pasted and the script is run,
+  the live sidebar has no OVR group, no Settings and no My Records, only the old single
+  `/violation-reports` row.
+- The Violations tile's "business unit" is the subject's CURRENT HRIS team (`TeamName`), not the
+  saved `DepartmentName`; its date is `CreatedAt` (no report-date column).
+- The Team Lead picker matches HRIS `Position` containing "Team Lead" or "Manager"
+  (`OvrReader.cs`). If live titles differ, the picker comes up short; check them on dev.
+- `dropdowns/team-leads` needs `ovr.create`, though the edit page also uses it; every current
+  grant pairs `ovr.create` with `ovr.edit`.
+- A retired "Others" tick whose `RequiresExplanation` was later switched on can leave the form
+  unable to submit: the 400 lands on a field the page does not render. Admin should not flip the
+  flag on an item already used on reports.
 - The old client treats "Others" by hard-coded item ids 8, 9, 20, 24 and 39 and the old form
   enforced no required field; CoreTrack uses `RequiresExplanation` and enforces the four write-ups.
 - Offense levels have no table of their own on a report: they are stored only through the ticked
@@ -292,7 +318,8 @@ Three sources in `Application/Features/Ovr/OvrHomeSources.cs`, found by the asse
   two racing saves answers 409. Two saves within the same DATETIME tick (3 ms) are not told apart.
 - Team leads must come from the Team Lead picker (active operations employees whose position names
   Team Lead or Manager, as PIP's manager picker); the old form offered the employee list instead.
-- More entries are added by the later tasks.
+- Setup writes that race (two Admins adding the same code or map pair) can answer 500 instead of
+  409: the check-then-insert has no `DbUpdateException` mapping (template-wide).
 
 ## Open questions
 
