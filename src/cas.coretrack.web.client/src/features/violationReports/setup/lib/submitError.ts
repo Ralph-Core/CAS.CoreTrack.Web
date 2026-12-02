@@ -9,7 +9,7 @@ import { applyServerErrors } from "@shared/lib/applyServerErrors";
  */
 export function showSetupError<T extends FieldValues>(form: UseFormReturn<T>, fieldNames: Iterable<string>, error: unknown): void {
   if (applyServerErrors(form, fieldNames, error)) return;
-  if (error instanceof ApiError && error.status === 409 && /\bcode\b/i.test(error.message)) {
+  if (error instanceof ApiError && error.status === 409 && /with code '|^Code '.* belongs to a retired/.test(error.message)) {
     form.setError("code" as Path<T>, { message: error.message });
     return;
   }

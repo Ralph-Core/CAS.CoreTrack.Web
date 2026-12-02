@@ -42,7 +42,7 @@ Carried over (verified in the old code):
 New in CoreTrack:
 
 - The four write-ups are enforced (the old form only showed asterisks, BR-OVR-003).
-- "Others" is decided by `RequiresExplanation` on the item, not by hard-coded ids 8, 9, 20, 24, 39
+- "Others" is decided by `RequiresExplanation` on the item, not by hard-coded ids (policy items 9, 20, 24, 39; violation 8)
   (BR-OVR-002).
 - Names saved on the report as snapshots (BR-OVR-005).
 - Setup lists Admin only (BR-OVR-006).
@@ -55,7 +55,7 @@ New in CoreTrack:
 
 ## Main entities
 
-Schema `ovr` (`references/database/Sql/OVR_Schema.sql`, DESIGN NOTES at its top):
+Schema `ovr` (the mapping follows `references/database/Current/ovr_tables.sql`, ADR 0008; `references/database/Sql/OVR_Schema.sql` is the design):
 
 - Setup: `ViolationTypes`, `OffenseLevels`, `ViolationOffenseLevelMap` (which levels a violation
   offers), `OffenseItems` (on a violation + level pair, with `RequiresExplanation`), `SanctionTypes`,
@@ -252,7 +252,6 @@ null only on a level's "Others" item (`requiresExplanation`). Missing or retired
 - Access (BR-ACC-001 to BR-ACC-005): record reach and the senior-staff overlay.
 - Signature lifecycle (BR-SIG-002 to BR-SIG-007), overridden for completion by BR-OVR-004.
 - Employee and department data (HRIS) for the employee, position and team leads.
-- Detailed technical dependencies: to be added by the backend task.
 
 ## Home (Portal dashboard)
 
@@ -271,7 +270,9 @@ Three sources in `Application/Features/Ovr/OvrHomeSources.cs`, found by the asse
 
 ## Technical notes
 
-<!-- STUB: EF mapping, PDF generation and client notes are added by the later Plan 07 tasks. -->
+- EF: 12 tables under `Persistence/Configurations/CurrentApplication/Tables/Ovr`, mapped from `references/database/Current/ovr_tables.sql` (ADR 0008).
+- PDF: `OvrDocument` renders through `IPdfRenderer` from the report's saved snapshots, not live setup names.
+- Client: `features/violationReports` (list, form, detail, acknowledge) and `features/violationReports/setup` (Admin setup lists and the two maps).
 
 ## Known gotchas
 
@@ -304,7 +305,7 @@ Three sources in `Application/Features/Ovr/OvrHomeSources.cs`, found by the asse
 - A retired "Others" tick whose `RequiresExplanation` was later switched on can leave the form
   unable to submit: the 400 lands on a field the page does not render. Admin should not flip the
   flag on an item already used on reports.
-- The old client treats "Others" by hard-coded item ids 8, 9, 20, 24 and 39 and the old form
+- The old client treats "Others" by hard-coded ids (policy items 9, 20, 24 and 39 in `useOvrForm.js:99`, `services/ovr.js:88` and `DataEntry.jsx:17-22`; violation 8 in `DataEntry.jsx:16`) and the old form
   enforced no required field; CoreTrack uses `RequiresExplanation` and enforces the four write-ups.
 - Offense levels have no table of their own on a report: they are stored only through the ticked
   policy violations (`OffenseRecords.OffenseLevelId`), as in the old portal, and the detail derives
@@ -314,8 +315,8 @@ Three sources in `Application/Features/Ovr/OvrHomeSources.cs`, found by the asse
   retired it since); it must still fit the cascade of what is ticked now, like a new tick (400
   otherwise, ruling R14). Names are copied again on every save until the employee signs.
 - `ovr.ViolationReports` has no rowversion; `UpdatedAt` is an EF concurrency token (no schema
-  change). Edit, acknowledge, supervisor-sign and delete all write the report row, so the later of
-  two racing saves answers 409. Two saves within the same DATETIME tick (3 ms) are not told apart.
+  change). Edit, acknowledge, supervisor-sign and delete all write the report row, so two overlapping requests answer 409 (the later one). An edit (PUT) carries no
+  version, so two edits from two browsers are last-writer-wins, as PIP; acknowledge carries a version and a stale one is refused (409). Two saves within the same DATETIME tick (3 ms) are not told apart.
 - Team leads must come from the Team Lead picker (active operations employees whose position names
   Team Lead or Manager, as PIP's manager picker); the old form offered the employee list instead.
 - Setup writes that race (two Admins adding the same code or map pair) can answer 500 instead of
@@ -325,10 +326,11 @@ Three sources in `Application/Features/Ovr/OvrHomeSources.cs`, found by the asse
 
 The lettered items are in `docs/BUSINESS-RULES.md` under "Open questions for Ralph".
 
-- (am) Server enforcement of the cascade (BR-OVR-001).
+- (am) Built (server-side cascade check); Ralph to confirm (BR-OVR-001).
 - (an) Required fields beyond the four write-ups (BR-OVR-002).
 - (ao) Stricter enforcement than the old form (BR-OVR-002, BR-OVR-003).
 - (ap) Label and requirement of the fourth write-up and the employee comment (BR-OVR-003).
 - (aq) Settled by controller rulings R10 and R12, not open: supervisor-sign while Pending (BR-OVR-004).
-- (ar) Settings screen maintains the maps (BR-OVR-006).
+- (ar) Built (Settings maintain both maps); Ralph to confirm (BR-OVR-006).
+- (ak) also covers OVR: a Supervisor signature stays on a report after a later edit by Admin, OM or BPM (security note L1, Plan 07).
 - (as) Decision #26 (BR-OVR-008).

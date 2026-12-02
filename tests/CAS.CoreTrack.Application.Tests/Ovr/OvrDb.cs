@@ -15,6 +15,9 @@ namespace CAS.CoreTrack.Application.Tests.Ovr;
 /// </summary>
 public sealed class OvrDb : IDisposable
 {
+	/// <summary>BR-ACC-003: the senior-staff map the directory answers (empty unless a test fills it).</summary>
+	public Dictionary<int, IReadOnlyList<string>> Senior { get; } = new();
+
 	public OvrDb()
 	{
 		Db = new ScorecardDb(DecorateDirectory);
@@ -120,15 +123,15 @@ public sealed class OvrDb : IDisposable
 
 	private static string Sql(int? value) => value?.ToString() ?? "NULL";
 
-	private static void DecorateDirectory(IServiceCollection services)
+	private void DecorateDirectory(IServiceCollection services)
 	{
 		var original = services.Last(d => d.ServiceType == typeof(IEmployeeDirectory));
 		services.Remove(original);
-		services.AddScoped<IEmployeeDirectory>(sp => new NamedDirectory((IEmployeeDirectory)original.ImplementationFactory!(sp)));
+		services.AddScoped<IEmployeeDirectory>(sp => new NamedDirectory((IEmployeeDirectory)original.ImplementationFactory!(sp), Senior));
 	}
 
 	/// <summary>The org chart's directory with names and positions (everything else forwarded).</summary>
-	private sealed class NamedDirectory(IEmployeeDirectory inner) : IEmployeeDirectory
+	private sealed class NamedDirectory(IEmployeeDirectory inner, IReadOnlyDictionary<int, IReadOnlyList<string>> senior) : IEmployeeDirectory
 	{
 		public async Task<EmployeeInfo?> GetAsync(int employeeId, CancellationToken ct = default) =>
 			await inner.GetAsync(employeeId, ct) is { } info
@@ -144,6 +147,6 @@ public sealed class OvrDb : IDisposable
 			inner.DepartmentEmployeeIdsAsync(departmentId, ct);
 
 		public Task<IReadOnlyDictionary<int, IReadOnlyList<string>>> SeniorStaffCodesAsync(CancellationToken ct = default) =>
-			inner.SeniorStaffCodesAsync(ct);
+			Task.FromResult(senior);
 	}
 }

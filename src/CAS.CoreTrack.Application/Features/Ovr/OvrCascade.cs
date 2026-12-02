@@ -68,7 +68,7 @@ public sealed record OvrKeptTicks(
 /// <c>GET /cascade</c> endpoint and the save check all answer from the same rules. Only active setup rows are ever
 /// offered (ADR 0002), each list in display order (DisplayOrder, then id). Carried over from the old hook
 /// (cas.opsportal.web.client/src/features/ovr/hooks/useOvrForm.js:71-179), except that "Others" is the item's
-/// <c>RequiresExplanation</c> flag, not the hard-coded ids 9, 20, 24 and 39 (BR-OVR-002).
+/// <c>RequiresExplanation</c> flag, not the hard-coded ids 9, 20, 24 and 39 for the policy items (useOvrForm.js:99, services/ovr.js:88, DataEntry.jsx:17-22) and 8 for the violation (DataEntry.jsx:16) (BR-OVR-002).
 /// </summary>
 public static class OvrCascade
 {

@@ -1,3 +1,4 @@
+using CAS.CoreTrack.Application.Common.Access;
 using CAS.CoreTrack.Application.Common.Exceptions;
 using CAS.CoreTrack.Application.Common.Records;
 using CAS.CoreTrack.Application.Features.Ovr;
@@ -385,6 +386,24 @@ public sealed class OvrServiceTests : OvrTestBase
 		Assert.Equal(Missing(id), pdf.Message);
 		await Assert.ThrowsAsync<NotFoundException>(() => DetailAsync(Hr, id));
 		Assert.Empty(Db.Pdf.Rendered);
+	}
+
+	[Fact]
+	public async Task BR_ACC_003_a_report_about_senior_staff_is_hidden_from_a_team_lead_and_from_an_om_peer()
+	{
+		var aboutStl = await CreateIdAsync(TlA, Agent10);
+		var aboutOm = await CreateIdAsync(Admin, Agent11);
+		Ovr.Senior[Agent10] = [AccessTypeCodes.SeniorTeamLead];
+		Ovr.Senior[Agent11] = [AccessTypeCodes.OperationsManager];
+
+		var tl = await Assert.ThrowsAsync<NotFoundException>(() => DetailAsync(TlA, aboutStl));
+		Assert.Equal(Missing(aboutStl), tl.Message);
+		Assert.DoesNotContain(aboutStl, (await As(TlA, s => s.GetTableAsync(new OvrTableRequest { Length = 10 }))).Data!.Data.Select(r => r.Id));
+		var om = await Assert.ThrowsAsync<NotFoundException>(() => DetailAsync(TlB, aboutOm, AccessTypeCodes.OperationsManager));
+		Assert.Equal(Missing(aboutOm), om.Message);
+		Assert.DoesNotContain(aboutOm,
+			(await As(TlB, s => s.GetTableAsync(new OvrTableRequest { Length = 10 }), AccessTypeCodes.OperationsManager)).Data!.Data.Select(r => r.Id));
+		Assert.Equal(aboutStl, (await DetailAsync(Admin, aboutStl)).Id);
 	}
 
 	[Fact]

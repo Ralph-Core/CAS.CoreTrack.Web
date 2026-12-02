@@ -434,6 +434,22 @@ PIP (`pip`). Fixed items name what closed them; the rest are accepted or owned b
 
 ---
 
+## Plan 07 residuals (final review, 2026-12-03)
+
+OVR (`ovr`). Accepted, pending Ralph.
+
+- **L1 (Low, accepted, open question (ak)): a Supervisor signature stays after a later edit.** Edits
+  lock only on the employee signature (ruling R10), so an edit by Admin, OM or BPM leaves the
+  Supervisor signature on the changed report. Same as PIP L2; (ak) now covers OVR too. Options: drop
+  the Supervisor signature on an edit by someone else, or refuse edits once a Supervisor signature
+  exists except by the signer.
+- **L2 (Low, accepted): the team-lead picker lists names across departments.** `GET
+  dropdowns/team-leads` (`ovr.create`) lists all active operations staff titled "Team Lead" or
+  "Manager", including senior staff otherwise hidden under BR-ACC-003. Names only, no record access;
+  accepted on the precedent of PIP's manager picker.
+
+---
+
 ## Verified clean
 
 The same review checked these and found no issue. Recorded so the work is not

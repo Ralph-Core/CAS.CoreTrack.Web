@@ -124,3 +124,12 @@ public static class OvrPermissions
 	public const string Delete = "ovr.delete";
 	public const string Acknowledge = "ovr.acknowledge";
 }
+
+/// <summary>BR-OVR-006: the OVR setup permission strings; Admin-only grants, plus the real-ADMIN check in <c>OvrSetupAccess</c>.</summary>
+public static class OvrSettingsPermissions
+{
+	public const string View = "ovrsettings.view";
+	public const string Create = "ovrsettings.create";
+	public const string Edit = "ovrsettings.edit";
+	public const string Delete = "ovrsettings.delete";
+}

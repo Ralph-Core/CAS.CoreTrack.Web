@@ -40,14 +40,15 @@ export function isPairMapped(map: readonly LevelMapDto[], violationId: number, l
   return map.some((m) => m.violationTypeId === violationId && m.offenseLevelId === levelId);
 }
 
-/** BR-OVR-001: what a report offers for a pair: the ruled sanctions, or ALL active ones when the pair has no rule. */
+/** BR-OVR-001: what a report offers for a pair: the ruled sanctions, or ALL active ones when the pair has no rule on an active sanction (as OvrCascade.SanctionsFor). */
 export function sanctionsOffered(
   rules: readonly SanctionMapDto[], sanctions: readonly SetupListDto[], violationId: number, levelId: number,
 ): { offersAll: boolean; names: string[] } {
   const ruled = rules.filter((r) => r.violationTypeId === violationId && r.offenseLevelId === levelId);
   const active = sanctions.filter((s) => s.isActive);
-  if (ruled.length === 0) return { offersAll: true, names: active.map((s) => s.name) };
-  return { offersAll: false, names: active.filter((s) => ruled.some((r) => r.sanctionTypeId === s.id)).map((s) => s.name) };
+  const ruledActive = active.filter((s) => ruled.some((r) => r.sanctionTypeId === s.id));
+  if (ruledActive.length === 0) return { offersAll: true, names: active.map((s) => s.name) };
+  return { offersAll: false, names: ruledActive.map((s) => s.name) };
 }
 
 /** Request body of a simple list: only the fields the kind has; blank description is sent as null. */

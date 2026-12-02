@@ -60,8 +60,8 @@ export function SanctionMapTab() {
         <section aria-label={`Sanctions for ${pair.violationName}, ${pair.offenseLevelName}`} className="space-y-3 rounded-lg border p-4">
           <p role="status" className="text-sm">
             {offered.offersAll
-              ? `No sanction is ticked for this pair, so a report offers all ${offered.names.length} active sanctions.`
-              : `A report offers only the ticked sanctions: ${offered.names.join(", ") || "none are active"}.`}
+              ? `No active sanction is ticked for this pair, so a report offers all ${offered.names.length} active sanctions.`
+              : `A report offers only the ticked sanctions: ${offered.names.join(", ")}.`}
           </p>
           <ul className="grid gap-2 sm:grid-cols-2">
             {(sanctions.data ?? []).map((s) => {
