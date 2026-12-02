@@ -1,5 +1,6 @@
 using CAS.CoreTrack.Application.Common.Documents;
 using CAS.CoreTrack.Application.Features.Coaching;
+using CAS.CoreTrack.Application.Features.Ovr;
 using CAS.CoreTrack.Application.Features.PerformanceEvaluations;
 using CAS.CoreTrack.Application.Features.Pips;
 using CAS.CoreTrack.Application.Features.Scorecards;
@@ -24,6 +25,7 @@ public sealed class QuestPdfRenderer : IPdfRenderer
 			[EvaluationDocumentService.PdfTemplate] = (typeof(EvaluationDetailDto), model => new EvaluationDocument((EvaluationDetailDto)model)),
 			[CoachingDocumentService.PdfTemplate] = (typeof(CoachingDocumentModel), model => new CoachingDocument((CoachingDocumentModel)model)),
 			[PipDocumentService.PdfTemplate] = (typeof(PipDocumentModel), model => new PipDocument((PipDocumentModel)model)),
+			[OvrDocumentService.PdfTemplate] = (typeof(OvrDocumentModel), model => new OvrDocument((OvrDocumentModel)model)),
 		};
 
 	public Task<byte[]> RenderAsync<TModel>(string templateName, TModel model, CancellationToken ct = default)

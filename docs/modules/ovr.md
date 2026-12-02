@@ -202,11 +202,26 @@ a later task (`references/database/Sql/App_Menus_And_Grants.sql`); the pattern f
 
 ## Endpoints
 
-<!-- STUB: filled by the backend task (Plan 07). Summary only; Swagger holds the full reference. -->
+Summary only; Swagger holds the full reference. Controller `ViolationReportsController`, base
+`api/violation-reports`. Setup (`ovrsettings.*`) endpoints are Plan 07 Task 3b.
 
 | Method | Route | Permission | Purpose |
 |--------|-------|------------|---------|
-| (to be added) | | | |
+| POST | `table` | `ovr.view` | Scoped DataTable (filters `departmentId`, `businessUnitId`) |
+| GET | `dashboard-summary` | `ovr.view` | Total / Pending / Completed over the table's rows |
+| GET | `mine` | `ovr.view` | Reports about the caller (My records) |
+| GET | `{id}` | `ovr.view` | Detail with ticks, signatures and `canEdit` / `canDelete` / `canAcknowledge` / `canSupervisorSign` |
+| GET | `cascade?violationTypeIds=&offenseLevelIds=` | `ovr.view` | Options of every cascade step (BR-OVR-001) |
+| POST | (base) | `ovr.create` | Create; supervisor signature optional (BR-OVR-003) |
+| PUT | `{id}` | `ovr.edit` | Edit the form fields until the employee signs (BR-SIG-002) |
+| DELETE | `{id}` | `ovr.delete` | Soft delete (BR-OVR-007) |
+| POST | `{id}/acknowledge` | `ovr.acknowledge` | Subject's comments + signature + version (BR-OVR-004) |
+| POST | `{id}/supervisor-sign` | `ovr.edit` | Supervisor signature while Pending (R10, R12) |
+| GET | `{id}/pdf` | `ovr.view` | `OVR-{id}.pdf` from the saved names (BR-OVR-005) |
+| GET | `employees/{employeeId}/placement` | `ovr.create` | Position and department from HRIS (BR-OVR-002) |
+| GET | `dropdowns/departments`, `dropdowns/business-units` | `ovr.view` | Scorecard's scoped pickers |
+| GET | `dropdowns/employees?departmentId=&businessUnitId=` | `ovr.view` | Scoped employees, department optional, never the caller |
+| GET | `dropdowns/team-leads` | `ovr.create` | Active operations Team Leads and Managers |
 
 ## Dependencies on other modules
 
@@ -226,6 +241,17 @@ a later task (`references/database/Sql/App_Menus_And_Grants.sql`); the pattern f
   change (BR-OVR-008).
 - The old client treats "Others" by hard-coded item ids 8, 9, 20, 24 and 39 and the old form
   enforced no required field; CoreTrack uses `RequiresExplanation` and enforces the four write-ups.
+- Offense levels have no table of their own on a report: they are stored only through the ticked
+  policy violations (`OffenseRecords.OffenseLevelId`), as in the old portal. A level ticked with no
+  policy violation under it is not saved, and the detail derives the levels from the items.
+- On edit, a tick already on the report may stay even after Admin retired or re-mapped it; every
+  new tick must be offered by the cascade now (400 otherwise). Names are copied again on every
+  save until the employee signs.
+- `ovr.ViolationReports` has no rowversion; `UpdatedAt` is an EF concurrency token (no schema
+  change). Edit, acknowledge, supervisor-sign and delete all write the report row, so the later of
+  two racing saves answers 409. Two saves within the same DATETIME tick (3 ms) are not told apart.
+- Team leads must come from the Team Lead picker (active operations employees whose position names
+  Team Lead or Manager, as PIP's manager picker); the old form offered the employee list instead.
 - More entries are added by the later tasks.
 
 ## Open questions

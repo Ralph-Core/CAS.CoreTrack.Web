@@ -35,7 +35,12 @@ public class OvrViolationReportConfiguration : IEntityTypeConfiguration<OvrViola
 		builder.Property(e => e.CreatedAt).HasColumnName("CreatedAt").HasColumnType("datetime")
 			.HasDefaultValueSql("(GETDATE())").ValueGeneratedNever();
 		builder.Property(e => e.UpdatedBy).HasColumnName("UpdatedBy");
-		builder.Property(e => e.UpdatedAt).HasColumnName("UpdatedAt").HasColumnType("datetime");
+		builder.Property(e => e.UpdatedAt).HasColumnName("UpdatedAt").HasColumnType("datetime")
+			// Race guard (as PIP's Plan 05 R2; EF only, no schema change: the table has no rowversion): every edit,
+			// acknowledgement, supervisor signature and delete writes the report row and moves UpdatedAt, so
+			// UPDATE ... WHERE UpdatedAt = <value read> loses (DbUpdateConcurrencyException, mapped to 409) when another
+			// of them committed in between. A never-edited report reads NULL and compares IS NULL.
+			.IsConcurrencyToken();
 
 		// Serves "reports about an employee" (My records, the employee list, the record scope filter).
 		builder.HasIndex(e => e.EmployeeId).HasDatabaseName("IX_ViolationReports_EmployeeId");
