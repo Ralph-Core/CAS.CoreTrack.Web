@@ -242,11 +242,12 @@ Summary only; Swagger holds the full reference. Controller `ViolationReportsCont
 - The old client treats "Others" by hard-coded item ids 8, 9, 20, 24 and 39 and the old form
   enforced no required field; CoreTrack uses `RequiresExplanation` and enforces the four write-ups.
 - Offense levels have no table of their own on a report: they are stored only through the ticked
-  policy violations (`OffenseRecords.OffenseLevelId`), as in the old portal. A level ticked with no
-  policy violation under it is not saved, and the detail derives the levels from the items.
-- On edit, a tick already on the report may stay even after Admin retired or re-mapped it; every
-  new tick must be offered by the cascade now (400 otherwise). Names are copied again on every
-  save until the employee signs.
+  policy violations (`OffenseRecords.OffenseLevelId`), as in the old portal, and the detail derives
+  the levels from the items. So a ticked level with no policy violation under it is refused with 400
+  on `OffenseLevelIds[i]` (ruling R14), never silently dropped.
+- On edit, a tick already on the report is exempt only from "must be active" (Admin may have
+  retired it since); it must still fit the cascade of what is ticked now, like a new tick (400
+  otherwise, ruling R14). Names are copied again on every save until the employee signs.
 - `ovr.ViolationReports` has no rowversion; `UpdatedAt` is an EF concurrency token (no schema
   change). Edit, acknowledge, supervisor-sign and delete all write the report row, so the later of
   two racing saves answers 409. Two saves within the same DATETIME tick (3 ms) are not told apart.

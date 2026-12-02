@@ -51,8 +51,8 @@ public sealed record OvrTickInput(
 	IReadOnlyList<int> SanctionTypeIds);
 
 /// <summary>
-/// The ticks already saved on the report being edited. A kept tick may stay even when the setup has since retired or
-/// re-mapped it (as Coaching's kept ticks, ruling R8 there); every NEW tick must be offered now.
+/// The ticks already saved on the report being edited. Ruling R14: a kept tick is exempt ONLY from "must be active"
+/// (the setup may have retired it since); it must still fit the cascade of what is ticked now, as a new tick does.
 /// </summary>
 public sealed record OvrKeptTicks(
 	IReadOnlySet<int> Violations,
@@ -174,28 +174,34 @@ public static class OvrCascade
 	}
 
 	/// <summary>
-	/// BR-OVR-001 / BR-OVR-002 (server enforcement, ruling for open question (am)): the ticks to save. Each NEW tick must
-	/// be offered by the cascade for the ticks above it (a tick in <paramref name="kept"/> may stay); a policy violation
-	/// must sit under a ticked level; a RequiresExplanation violation or item needs its "Please specify:" text, trimmed
+	/// BR-OVR-001 / BR-OVR-002 (server enforcement, ruling for open question (am)): the ticks to save. Every tick must be
+	/// offered by the cascade for the ticks above it; a tick in <paramref name="kept"/> is exempt ONLY from "must be
+	/// active" (ruling R14): the cascade runs over the setup with the kept rows counted as active, so a kept item still
+	/// needs its level ticked and its violation offered, and a kept sanction a ticked pair it is mapped to (or the
+	/// fallback). Every ticked level needs a policy violation under it (R14: it is stored only through its items, so it
+	/// is refused, never dropped). A RequiresExplanation violation or item needs its "Please specify:" text, trimmed
 	/// (text on any other tick is dropped). Every refusal is collected and thrown as ONE 400, keyed to the tick
 	/// (<c>Violations[i]</c>, <c>OffenseLevelIds[i]</c>, <c>OffenseItems[i]</c>, <c>SanctionTypeIds[i]</c>, and
 	/// <c>.Specifics</c>). The composite FKs are the database backstop.
 	/// </summary>
 	public static OvrTicks Resolve(OvrSetup setup, OvrTickInput input, OvrKeptTicks kept)
 	{
+		// R14: kept rows are treated as active; nothing else about them is exempt.
+		setup = WithKeptActive(setup, kept);
+
 		var errors = new Dictionary<string, string[]>();
 		var violationsById = setup.Violations.ToDictionary(v => v.Id);
 		var levelsById = setup.Levels.ToDictionary(l => l.Id);
 		var itemsById = setup.Items.ToDictionary(i => i.Id);
 		var sanctionsById = setup.Sanctions.ToDictionary(s => s.Id);
 
-		// (1) violations: active, or kept.
+		// (1) violations: active (or kept).
 		var violations = new List<OvrResolvedViolation>();
 		for (var i = 0; i < input.Violations.Count; i++)
 		{
 			var tick = input.Violations[i];
 			if (!violationsById.TryGetValue(tick.ViolationTypeId, out var violation)
-				|| (!violation.IsActive && !kept.Violations.Contains(violation.Id))
+				|| !violation.IsActive
 				|| violations.Any(v => v.Violation.Id == violation.Id))
 			{
 				errors[$"Violations[{i}]"] = [OvrMessages.ViolationNotOffered];
@@ -209,16 +215,23 @@ public static class OvrCascade
 
 		var violationIds = violations.Select(v => v.Violation.Id).ToList();
 
-		// (2) levels: offered for the ticked violations, or kept.
+		// (2) levels: offered for the ticked violations.
 		var offeredLevels = LevelsFor(setup, violationIds).Select(l => l.Id).ToHashSet();
 		var levels = new List<OvrSetupLevel>();
 		for (var i = 0; i < input.OffenseLevelIds.Count; i++)
 		{
 			var id = input.OffenseLevelIds[i];
-			if (!levelsById.TryGetValue(id, out var level) || violationIds.Count == 0
-				|| (!offeredLevels.Contains(id) && !kept.Levels.Contains(id)) || levels.Contains(level))
+			if (!levelsById.TryGetValue(id, out var level) || !offeredLevels.Contains(id) || levels.Contains(level))
 			{
 				errors[$"OffenseLevelIds[{i}]"] = [OvrMessages.LevelNotOffered];
+				continue;
+			}
+
+			// R14: a level is stored only through its policy violations, so one must be ticked under it (judged on the
+			// posted items, so an item refused below does not also refuse its level).
+			if (!input.OffenseItems.Any(t => itemsById.TryGetValue(t.OffenseItemId, out var posted) && posted.OffenseLevelId == id))
+			{
+				errors[$"OffenseLevelIds[{i}]"] = [OvrMessages.LevelWithoutItem];
 				continue;
 			}
 
@@ -227,7 +240,7 @@ public static class OvrCascade
 
 		var levelIds = levels.Select(l => l.Id).ToList();
 
-		// (3) policy violations: under a ticked level, offered in that level's group, or kept.
+		// (3) policy violations: under a ticked level and offered in that level's group.
 		var items = new List<OvrResolvedItem>();
 		for (var i = 0; i < input.OffenseItems.Count; i++)
 		{
@@ -236,7 +249,7 @@ public static class OvrCascade
 				? levels.FirstOrDefault(x => x.Id == l)
 				: null;
 			if (item is null || level is null
-				|| (!kept.Items.Contains(item.Id) && !ItemsFor(setup, violationIds, level.Id).Contains(item))
+				|| !ItemsFor(setup, violationIds, level.Id).Contains(item)
 				|| items.Any(x => x.Item.Id == item.Id))
 			{
 				errors[$"OffenseItems[{i}]"] = [OvrMessages.ItemNotOffered];
@@ -248,14 +261,13 @@ public static class OvrCascade
 				items.Add(new OvrResolvedItem(item, level, text));
 		}
 
-		// (4) sanctions: offered for the ticked violation x level pairs, or kept.
+		// (4) sanctions: offered for the ticked violation x level pairs (the levels that passed above).
 		var offeredSanctions = SanctionsFor(setup, violationIds, levelIds).Select(s => s.Id).ToHashSet();
 		var sanctions = new List<OvrSetupSanction>();
 		for (var i = 0; i < input.SanctionTypeIds.Count; i++)
 		{
 			var id = input.SanctionTypeIds[i];
-			if (!sanctionsById.TryGetValue(id, out var sanction) || levelIds.Count == 0
-				|| (!offeredSanctions.Contains(id) && !kept.Sanctions.Contains(id)) || sanctions.Contains(sanction))
+			if (!sanctionsById.TryGetValue(id, out var sanction) || !offeredSanctions.Contains(id) || sanctions.Contains(sanction))
 			{
 				errors[$"SanctionTypeIds[{i}]"] = [OvrMessages.SanctionNotOffered];
 				continue;
@@ -267,6 +279,18 @@ public static class OvrCascade
 		if (errors.Count > 0) throw new Common.Exceptions.ValidationException(errors);
 		return new OvrTicks(violations, items, sanctions);
 	}
+
+	/// <summary>
+	/// Ruling R14: the setup as an edit sees it, with the rows already on the report counted as active. Only the
+	/// active flag changes, so the maps (and the fallbacks) judge kept ticks exactly as they judge new ones.
+	/// </summary>
+	private static OvrSetup WithKeptActive(OvrSetup setup, OvrKeptTicks kept) => setup with
+	{
+		Violations = setup.Violations.Select(v => kept.Violations.Contains(v.Id) ? v with { IsActive = true } : v).ToList(),
+		Levels = setup.Levels.Select(l => kept.Levels.Contains(l.Id) ? l with { IsActive = true } : l).ToList(),
+		Items = setup.Items.Select(i => kept.Items.Contains(i.Id) ? i with { IsActive = true } : i).ToList(),
+		Sanctions = setup.Sanctions.Select(s => kept.Sanctions.Contains(s.Id) ? s with { IsActive = true } : s).ToList()
+	};
 
 	/// <summary>BR-OVR-002: required (trimmed) text on a RequiresExplanation tick; dropped on any other.</summary>
 	private static bool Specifics(bool required, string? posted, string key, Dictionary<string, string[]> errors, out string? text)

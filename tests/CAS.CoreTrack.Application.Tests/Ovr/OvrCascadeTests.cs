@@ -116,6 +116,41 @@ public sealed class OvrCascadeTests
 		Assert.Equal([Sleeping, Cheating, SeriousOthers], Ids(OvrCascade.ItemsFor(Setup, [HouseRules, OthersViolation], Serious)));
 	}
 
+	private static OvrTickInput Ticks(int[] violations, int[] levels, int[] items, int[] sanctions) => new(
+		violations.Select(v => new OvrViolationTickRequest { ViolationTypeId = v }).ToList(), levels,
+		items.Select(i => new OvrOffenseTickRequest { OffenseItemId = i }).ToList(), sanctions);
+
+	[Fact]
+	public void BR_OVR_001_kept_ticks_are_exempt_only_from_the_active_check()
+	{
+		var kept = new OvrKeptTicks(new HashSet<int>(), new HashSet<int>(), new HashSet<int> { RetiredItem },
+			new HashSet<int> { RetiredSanction });
+
+		// A retired item and sanction already on the report may stay while they still fit the ticks ...
+		var ticks = OvrCascade.Resolve(Setup, Ticks([HouseRules], [Serious], [RetiredItem], [RetiredSanction]), kept);
+		Assert.Equal([RetiredItem], ticks.Items.Select(i => i.Item.Id));
+		Assert.Equal([RetiredSanction], ticks.Sanctions.Select(s => s.Id));
+
+		// ... but not once the violation they belong to is unticked (Training COC x Serious is mapped, so only its own
+		// items and the "Others" item are offered, and its sanctions are Final and Suspension).
+		var error = Assert.Throws<CAS.CoreTrack.Application.Common.Exceptions.ValidationException>(() =>
+			OvrCascade.Resolve(Setup, Ticks([TrainingCoc], [Serious], [RetiredItem], [RetiredSanction]), kept));
+		Assert.Equal([OvrMessages.ItemNotOffered], error.Errors["OffenseItems[0]"]);
+		Assert.Equal([OvrMessages.SanctionNotOffered], error.Errors["SanctionTypeIds[0]"]);
+	}
+
+	[Fact]
+	public void BR_OVR_001_a_ticked_level_without_a_policy_violation_is_refused()
+	{
+		// Ruling R14: Moderate has no item under it; it would not be stored, so it is refused, never dropped.
+		var error = Assert.Throws<CAS.CoreTrack.Application.Common.Exceptions.ValidationException>(() =>
+			OvrCascade.Resolve(Setup, Ticks([HouseRules], [Moderate, Serious], [Sleeping], [Verbal]), OvrKeptTicks.None));
+		Assert.Equal([OvrMessages.LevelWithoutItem], error.Errors["OffenseLevelIds[0]"]);
+		// Verbal was offered only through House Rules x Moderate, so it has no justifying level left either.
+		Assert.Equal([OvrMessages.SanctionNotOffered], error.Errors["SanctionTypeIds[0]"]);
+		Assert.Equal(2, error.Errors.Count);
+	}
+
 	[Fact]
 	public void BR_OVR_001_unmapped_sanctions_fall_back_to_all()
 	{

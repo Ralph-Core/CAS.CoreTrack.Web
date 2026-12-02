@@ -93,6 +93,38 @@ public sealed class OvrServiceTests : OvrTestBase
 		Assert.Equal([OvrMessages.SanctionNotOffered], error.Errors["SanctionTypeIds[1]"]);
 	}
 
+	[Fact]
+	public async Task BR_OVR_001_an_edit_cannot_keep_ticks_outside_the_cascade_of_the_new_ticks()
+	{
+		// The report has House Rules / Serious / Sleeping / Written. The edit swaps the violation to Training COC and
+		// keeps the rest: Sleeping belongs to House Rules and Written is not offered for Training COC x Serious.
+		var id = await CreateIdAsync(TlA, Agent10);
+
+		var error = await Assert.ThrowsAsync<ValidationException>(() => UpdateAsync(TlA, id, Edit() with
+		{
+			Violations = [new() { ViolationTypeId = TrainingCoc }]
+		}));
+
+		Assert.Equal([OvrMessages.ItemNotOffered], error.Errors["OffenseItems[0]"]);
+		Assert.Equal([OvrMessages.SanctionNotOffered], error.Errors["SanctionTypeIds[0]"]);
+		Assert.Equal(1, Count("ViolationRecords", $"ReportId = {id} AND ViolationTypeId = {HouseRules}"));
+	}
+
+	[Fact]
+	public async Task BR_OVR_001_a_ticked_level_without_a_policy_violation_is_400_not_dropped()
+	{
+		// Ruling R14: Moderate has no policy violation under it, and Verbal is offered only through House Rules x Moderate.
+		var error = await Assert.ThrowsAsync<ValidationException>(() => CreateAsync(TlA, NewOvr(Agent10) with
+		{
+			OffenseLevelIds = [Moderate, Serious],
+			SanctionTypeIds = [Verbal]
+		}));
+
+		Assert.Equal([OvrMessages.LevelWithoutItem], error.Errors["OffenseLevelIds[0]"]);
+		Assert.Equal([OvrMessages.SanctionNotOffered], error.Errors["SanctionTypeIds[0]"]);
+		Assert.Equal(0, Count("ViolationReports"));
+	}
+
 	// ---- BR-OVR-002: employee, team leads, "Others" ------------------------------------------------
 
 	[Fact]

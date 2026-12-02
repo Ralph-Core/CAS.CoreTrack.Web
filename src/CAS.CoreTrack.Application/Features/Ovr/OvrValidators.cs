@@ -48,6 +48,9 @@ public static class OvrMessages
 	public static readonly string TooManyTicks = $"At most {OvrRules.MaxTicks} choices can be ticked.";
 	public const string ViolationNotOffered = "This violation is not available. Reload the form.";
 	public const string LevelNotOffered = "This offense level is not offered for the ticked violations.";
+
+	/// <summary>Ruling R14: a ticked level is stored only through its policy violations, so it needs one.</summary>
+	public const string LevelWithoutItem = "Tick a policy violation under this offense level.";
 	public const string ItemNotOffered = "This policy violation is not offered for the ticked violations and offense levels.";
 	public const string SanctionNotOffered = "This sanction is not offered for the ticked violations and offense levels.";
 
