@@ -99,12 +99,17 @@ those columns at `services/ovr.js:157-160`; employee comment null at create,
 
 1. Create: the supervisor (Admin, OM, BPM, DL, STL or TL) saves the report. Status Pending. With a
    Supervisor signature, one `Supervisor` row is written.
-2. Edit: until the employee has signed (BR-SIG-002), by Admin, OM or BPM on any report and DL, STL
+2. Edit of the form fields: until the employee has signed (BR-SIG-002), by Admin, OM or BPM on any report and DL, STL
    or TL on their own.
-3. Acknowledge: the report's subject writes `EmployeeCommentsCommitments` and signs, once
+3. Supervisor signs (when the create had no supervisor signature): while the report is Pending,
+   before or after the employee signs, by the creator or by Admin/OM/BPM (`ovr.edit` plus the
+   record-level edit set, no employee-signed lock). Not an edit under BR-SIG-002; 409 if a
+   Supervisor signature already exists; the subject employee can never sign as Supervisor
    (BR-OVR-004).
-4. Completed when both roles have signed; otherwise Pending.
-5. Delete: soft, per the role table (BR-OVR-007).
+4. Acknowledge: the report's subject writes `EmployeeCommentsCommitments` and signs, once
+   (BR-OVR-004).
+5. Completed when both roles have signed; otherwise Pending.
+6. Delete: soft, per the role table (BR-OVR-007).
 
 ## Business rules
 
@@ -157,6 +162,9 @@ See `docs/BUSINESS-RULES.md`.
   signed, then Completed and locked for edit.
 - BR-OVR-004: Given the Employee signed and no Supervisor signature exists, then Pending (BR-SIG-001
   does not apply).
+- BR-OVR-004: Given the Employee signed and the Supervisor then signs, then Completed.
+- BR-OVR-004: Given a Supervisor signature already exists, when another is sent, then 409.
+- BR-OVR-004: Given the subject employee, when they sign as Supervisor, then it is refused.
 - BR-OVR-004: Given an Employee signature already on the report, when a second is sent, then 409.
 - BR-OVR-004: Given an acknowledge with an empty `EmployeeCommentsCommitments` or no signature,
   then 400.
@@ -186,9 +194,10 @@ a later task (`references/database/Sql/App_Menus_And_Grants.sql`); the pattern f
 | Admin, OM, BPM, DL, STL, TL | `ovr.create` | Save an OVR about someone else (BR-ACC-004) |
 | Admin, OM, BPM, DL, STL, TL | `ovr.edit` | Edit until the employee signs (Admin/OM/BPM any, DL/STL/TL their own; BR-SIG-002) |
 | Admin, OM, BPM, DL, STL, TL | `ovr.delete` | Delete (Admin/OM/BPM any; DL/STL/TL their own, unsigned only; BR-OVR-007) |
-| Every access type except HR_PERSONNEL (as for PIP; confirm in the grants task) | `ovr.acknowledge` | Open, comment on and sign OVRs about themselves (BR-ACC-002, BR-OVR-004) |
+| Every access type except HR_PERSONNEL  | `ovr.acknowledge` | Open, comment on and sign OVRs about themselves (BR-ACC-002, BR-OVR-004) |
 | Agent | `ovr.view` | Own OVRs only |
 | HR Personnel | none | No OVR record permission (decision #2 = D2, BR-ACC-001) |
+| Admin, OM, BPM (any report in scope); DL, STL, TL (only the report's creator) | `ovr.edit` | Also gates supervisor-sign (add the Supervisor signature while Pending), without the employee-signed lock; the subject employee can never sign as Supervisor (BR-OVR-004, rulings R10, R12) |
 | ADMIN only | `ovrsettings.view`, `ovrsettings.create`, `ovrsettings.edit`, `ovrsettings.delete` | Maintain violation types, offense levels, offense items and sanctions (BR-OVR-006); the ADMIN access type is checked as well as the permission |
 
 ## Endpoints
@@ -217,8 +226,6 @@ a later task (`references/database/Sql/App_Menus_And_Grants.sql`); the pattern f
   change (BR-OVR-008).
 - The old client treats "Others" by hard-coded item ids 8, 9, 20, 24 and 39 and the old form
   enforced no required field; CoreTrack uses `RequiresExplanation` and enforces the four write-ups.
-- An employee-signed report with no supervisor signature stays Pending and is locked (open question
-  (aq)).
 - More entries are added by the later tasks.
 
 ## Open questions
@@ -229,6 +236,6 @@ The lettered items are in `docs/BUSINESS-RULES.md` under "Open questions for Ral
 - (an) Required fields beyond the four write-ups (BR-OVR-002).
 - (ao) Stricter enforcement than the old form (BR-OVR-002, BR-OVR-003).
 - (ap) Label and requirement of the fourth write-up and the employee comment (BR-OVR-003).
-- (aq) Supervisor signature after the employee signed (BR-OVR-004).
+- (aq) Settled by controller rulings R10 and R12, not open: supervisor-sign while Pending (BR-OVR-004).
 - (ar) Settings screen maintains the maps (BR-OVR-006).
 - (as) Decision #26 (BR-OVR-008).
