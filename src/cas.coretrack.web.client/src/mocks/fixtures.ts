@@ -32,6 +32,7 @@ export const MOCK_ROLE_PERMISSIONS = {
     "performanceevaluation.delete", "performanceevaluation.acknowledge", "performanceevaluation.email",
     "coaching.view", "coaching.create", "coaching.edit", "coaching.delete", "coaching.acknowledge",
     "pip.view", "pip.create", "pip.edit", "pip.delete", "pip.acknowledge",
+    "ovr.view", "ovr.create", "ovr.edit", "ovr.delete", "ovr.acknowledge",
   ],
   readonly: ["systemsettings.view"],
   hr: ["global.view", "performanceevaluation.view"],
@@ -114,7 +115,7 @@ export const mockPreviewUser: Record<
     accessType: "Agent",
     permissions: [
       "global.view", "scorecard.view", "scorecard.acknowledge", "performanceevaluation.view", "performanceevaluation.acknowledge",
-      "coaching.view", "coaching.acknowledge", "pip.view", "pip.acknowledge",
+      "coaching.view", "coaching.acknowledge", "pip.view", "pip.acknowledge", "ovr.view", "ovr.acknowledge",
     ],
     preview: "AGENT",
   },
@@ -136,7 +137,7 @@ interface MockMenuRow {
   isSubParent: boolean;
 }
 
-/** The 38 rows of references/database/Sql/App_Menus_And_Grants.sql, in its order. */
+/** The rows of references/database/Sql/App_Menus_And_Grants.sql, in its order, with the OVR group of Plan 07 (ruling R3). */
 const MENU_ROWS: MockMenuRow[] = [
   ["Overview", "#overview", null, null, true, false],
   ["Dashboard", "/", "#overview", null, false, false],
@@ -158,7 +159,12 @@ const MENU_ROWS: MockMenuRow[] = [
   ["Dashboard", "/pips", "#pip", null, false, false],
   ["My Records", "/pips/my-records", "#pip", null, false, false],
   ["Compliance", "#compliance", null, null, true, false],
-  ["Violation Reports", "/violation-reports", "#compliance", null, false, false],
+  // OVR (Plan 07, ruling R3): a module group like PIP's; Settings is ADMIN only (BR-OVR-006).
+  ["Violation Reports", "#violation-reports", "#compliance", null, false, true],
+  ["Data Entry", "/violation-reports/new", "#violation-reports", null, false, false],
+  ["Dashboard", "/violation-reports", "#violation-reports", null, false, false],
+  ["My Records", "/violation-reports/my-records", "#violation-reports", null, false, false],
+  ["Settings", "/violation-reports/settings", "#violation-reports", null, false, false],
   ["Policies", "/policies", "#compliance", null, false, false],
   ["File Manager", "/file-manager", "#compliance", null, false, false],
   ["Analytics & training", "#analytics-training", null, null, true, false],
@@ -193,12 +199,13 @@ const MENU_GRANTS: Record<"ADMIN" | PreviewCode, ReadonlySet<string>> = {
     "#overview", "/", "#performance", "#scorecard", "/scorecards", "/scorecards/my-records",
     "#performance-evaluation", "/performance-evaluations", "/performance-evaluations/my-records",
     "#coaching", "/coaching", "/coaching/my-records", "#pip", "/pips", "/pips/my-records",
-    "#compliance", "/violation-reports", "/policies", "#analytics-training", "/trainee-attendance",
+    "#compliance", "#violation-reports", "/violation-reports", "/violation-reports/my-records", "/policies", "#analytics-training", "/trainee-attendance",
     "/trainee-attendance/my-evrs",
   ]),
   HR_PERSONNEL: new Set([
     "#performance", "#performance-evaluation", "/performance-evaluations", "/performance-evaluations/my-records",
     "#scorecard", "/scorecards/my-records", "#coaching", "/coaching/my-records", "#pip", "/pips/my-records",
+    "#compliance", "#violation-reports", "/violation-reports/my-records",
   ]),
 };
 
