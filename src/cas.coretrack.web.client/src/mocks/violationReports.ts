@@ -9,6 +9,7 @@ import type {
   SupervisorSignOvrRequest, UpdateOvrRequest,
 } from "@features/violationReports/types";
 import { MOCK_ROLE, mockUser } from "./fixtures";
+import { activeItems, activeLevels, activeSanctions, activeViolations, levelMapTuples, sanctionMapTuples } from "./ovrSetupStore";
 import { DEPARTMENTS, PDF, PEOPLE, RECORD_CHANGED, RECORD_CHANGED_RELOAD, TEAMS, manilaNow, nameOf, person } from "./scorecards";
 
 /**
@@ -31,48 +32,20 @@ const TEAM_LEADS: DropDownDto[] = [
 ];
 const nameFor = (id: number) => (person(id) ? nameOf(person(id)!) : TEAM_LEADS.find((t) => t.id === id)?.name);
 
-// ---- setup (stand-in for the OPS General Standards of Conduct data, BR-OVR-008) ----
-// 1 House Rules -> Moderate, Serious; 2 Attendance -> Minor, Moderate, Extreme; 3 Training Code of Conduct has NO level
-// mapped (every level is offered, every item of a ticked level, and every sanction: the fallback); 4 "Others" asks
-// "Please specify" and is unmapped too.
-const VIOLATIONS = [
-  { id: 1, name: "Ops House Rules", requiresExplanation: false },
-  { id: 2, name: "Attendance and Punctuality", requiresExplanation: false },
-  { id: 3, name: "Training Code of Conduct", requiresExplanation: false },
-  { id: 4, name: "Others", requiresExplanation: true },
-];
-const LEVELS = [{ id: 1, name: "Minor" }, { id: 2, name: "Moderate" }, { id: 3, name: "Serious" }, { id: 4, name: "Extreme" }];
-const LEVEL_MAP: [number, number][] = [[1, 2], [1, 3], [2, 1], [2, 2], [2, 4]];
-const ITEMS = [
-  { id: 11, violationId: 1, levelId: 2, name: "Loitering on the production floor", requiresExplanation: false },
-  { id: 12, violationId: 1, levelId: 3, name: "Sleeping during shift", requiresExplanation: false },
-  { id: 13, violationId: 1, levelId: 3, name: "Use of a mobile phone on the floor", requiresExplanation: false },
-  { id: 21, violationId: 2, levelId: 1, name: "Late login (under 15 minutes)", requiresExplanation: false },
-  { id: 22, violationId: 2, levelId: 2, name: "Repeated late logins in one month", requiresExplanation: false },
-  { id: 24, violationId: 2, levelId: 4, name: "No call, no show (3 days)", requiresExplanation: false },
-  { id: 91, violationId: null, levelId: 2, name: "Others", requiresExplanation: true },
-  { id: 92, violationId: null, levelId: 3, name: "Others", requiresExplanation: true },
-];
-const SANCTIONS = [
-  { id: 1, name: "Verbal Warning" }, { id: 2, name: "Written Warning" }, { id: 3, name: "Final Written Warning" },
-  { id: 4, name: "Suspension" }, { id: 5, name: "Termination" },
-];
-const SANCTION_MAP: [number, number, number][] = [
-  [1, 2, 1], [1, 2, 2], [1, 3, 2], [1, 3, 3], [2, 1, 1], [2, 2, 2], [2, 4, 4], [2, 4, 5],
-];
+// ---- setup: the shared store (mocks/ovrSetupStore.ts), available rows only, so Settings changes reach this form ----
 
 /** `OvrCascade.LevelsFor`. */
 function levelsFor(violationIds: readonly number[]) {
   if (violationIds.length === 0) return [];
-  if (violationIds.some((v) => !LEVEL_MAP.some(([mv]) => mv === v))) return LEVELS;
-  return LEVELS.filter((l) => LEVEL_MAP.some(([mv, ml]) => ml === l.id && violationIds.includes(mv)));
+  if (violationIds.some((v) => !levelMapTuples().some(([mv]) => mv === v))) return activeLevels();
+  return activeLevels().filter((l) => levelMapTuples().some(([mv, ml]) => ml === l.id && violationIds.includes(mv)));
 }
 
 /** `OvrCascade.ItemsFor`. */
 function itemsFor(violationIds: readonly number[], levelId: number) {
   if (violationIds.length === 0) return [];
-  const ofLevel = ITEMS.filter((i) => i.levelId === levelId);
-  if (violationIds.some((v) => !LEVEL_MAP.some(([mv, ml]) => mv === v && ml === levelId))) return ofLevel;
+  const ofLevel = activeItems().filter((i) => i.levelId === levelId);
+  if (violationIds.some((v) => !levelMapTuples().some(([mv, ml]) => mv === v && ml === levelId))) return ofLevel;
   return ofLevel.filter((i) => i.requiresExplanation || (i.violationId !== null && violationIds.includes(i.violationId)));
 }
 
@@ -80,9 +53,9 @@ function itemsFor(violationIds: readonly number[], levelId: number) {
 function sanctionsFor(violationIds: readonly number[], levelIds: readonly number[]) {
   if (violationIds.length === 0 || levelIds.length === 0) return [];
   const pairs = violationIds.flatMap((v) => levelIds.map((l) => [v, l] as const));
-  const mapped = (v: number, l: number) => SANCTION_MAP.filter(([mv, ml]) => mv === v && ml === l).map(([, , s]) => s);
-  if (pairs.some(([v, l]) => mapped(v, l).length === 0)) return SANCTIONS;
-  return SANCTIONS.filter((s) => pairs.some(([v, l]) => mapped(v, l).includes(s.id)));
+  const mapped = (v: number, l: number) => sanctionMapTuples().filter(([mv, ml]) => mv === v && ml === l).map(([, , s]) => s);
+  if (pairs.some(([v, l]) => mapped(v, l).length === 0)) return activeSanctions();
+  return activeSanctions().filter((s) => pairs.some(([v, l]) => mapped(v, l).includes(s.id)));
 }
 
 /** `OvrCascade.Options` (GET /cascade). */
@@ -90,7 +63,7 @@ function options(violationIds: number[], levelIds: number[]): OvrCascadeDto {
   const levels = levelsFor(violationIds);
   const ticked = levels.filter((l) => levelIds.includes(l.id));
   return {
-    violations: VIOLATIONS.map((v) => ({ violationTypeId: v.id, name: v.name, requiresExplanation: v.requiresExplanation })),
+    violations: activeViolations().map((v) => ({ violationTypeId: v.id, name: v.name, requiresExplanation: v.requiresExplanation === true })),
     offenseLevels: levels.map((l) => ({ offenseLevelId: l.id, name: l.name })),
     offenseItemGroups: ticked.map((l) => ({
       offenseLevelId: l.id, offenseLevelName: l.name,
@@ -106,7 +79,7 @@ type Ticks = Pick<OvrDetailDto, "violations" | "offenseLevels" | "offenseItems" 
 function resolve(body: UpdateOvrRequest, errors: Record<string, string[]>): Ticks {
   const violations: Ticks["violations"] = [];
   body.violations.forEach((tick, i) => {
-    const v = VIOLATIONS.find((x) => x.id === tick.violationTypeId);
+    const v = activeViolations().find((x) => x.id === tick.violationTypeId);
     if (!v || violations.some((x) => x.violationTypeId === v.id)) { errors[`Violations[${i}]`] = ["This violation is not available. Reload the form."]; return; }
     if (v.requiresExplanation && !tick.specifics?.trim()) { errors[`Violations[${i}].Specifics`] = [OVR_MESSAGES.specificsRequired]; return; }
     violations.push({ violationTypeId: v.id, violationName: v.name, specifics: v.requiresExplanation ? tick.specifics?.trim() : undefined });
@@ -117,26 +90,26 @@ function resolve(body: UpdateOvrRequest, errors: Record<string, string[]>): Tick
   body.offenseLevelIds.forEach((id, i) => {
     if (!offered.includes(id) || levels.includes(id)) { errors[`OffenseLevelIds[${i}]`] = ["This offense level is not offered for the ticked violations."]; return; }
     // Ruling R14: a ticked level needs a policy violation under it.
-    if (!body.offenseItems.some((t) => ITEMS.find((x) => x.id === t.offenseItemId)?.levelId === id)) { errors[`OffenseLevelIds[${i}]`] = [OVR_MESSAGES.levelWithoutItem]; return; }
+    if (!body.offenseItems.some((t) => activeItems().find((x) => x.id === t.offenseItemId)?.levelId === id)) { errors[`OffenseLevelIds[${i}]`] = [OVR_MESSAGES.levelWithoutItem]; return; }
     levels.push(id);
   });
   const items: Ticks["offenseItems"] = [];
   body.offenseItems.forEach((tick, i) => {
-    const item = ITEMS.find((x) => x.id === tick.offenseItemId);
+    const item = activeItems().find((x) => x.id === tick.offenseItemId);
     if (!item || !levels.includes(item.levelId) || !itemsFor(ids, item.levelId).includes(item) || items.some((x) => x.offenseItemId === item.id)) {
       errors[`OffenseItems[${i}]`] = ["This policy violation is not offered for the ticked violations and offense levels."]; return;
     }
     if (item.requiresExplanation && !tick.specifics?.trim()) { errors[`OffenseItems[${i}].Specifics`] = [OVR_MESSAGES.specificsRequired]; return; }
-    const level = LEVELS.find((l) => l.id === item.levelId)!;
+    const level = activeLevels().find((l) => l.id === item.levelId)!;
     items.push({ offenseItemId: item.id, offenseName: item.name, offenseLevelId: level.id, offenseLevelName: level.name, specifics: item.requiresExplanation ? tick.specifics?.trim() : undefined });
   });
   const offeredSanctions = sanctionsFor(ids, levels).map((s) => s.id);
   const sanctions: Ticks["sanctions"] = [];
   body.sanctionTypeIds.forEach((id, i) => {
     if (!offeredSanctions.includes(id) || sanctions.some((s) => s.sanctionTypeId === id)) { errors[`SanctionTypeIds[${i}]`] = ["This sanction is not offered for the ticked violations and offense levels."]; return; }
-    sanctions.push({ sanctionTypeId: id, sanctionName: SANCTIONS.find((s) => s.id === id)!.name });
+    sanctions.push({ sanctionTypeId: id, sanctionName: activeSanctions().find((s) => s.id === id)!.name });
   });
-  const offenseLevels = [...new Set(items.map((i) => i.offenseLevelId!))].map((id) => ({ offenseLevelId: id, offenseLevelName: LEVELS.find((l) => l.id === id)!.name }));
+  const offenseLevels = [...new Set(items.map((i) => i.offenseLevelId!))].map((id) => ({ offenseLevelId: id, offenseLevelName: activeLevels().find((l) => l.id === id)!.name }));
   return { violations, offenseLevels, offenseItems: items, sanctions };
 }
 

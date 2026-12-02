@@ -36,6 +36,7 @@ import OvrDashboardPage from "@features/violationReports/pages/OvrDashboardPage"
 import OvrDetailPage from "@features/violationReports/pages/OvrDetailPage";
 import OvrEditPage from "@features/violationReports/pages/OvrEditPage";
 import OvrEntryPage from "@features/violationReports/pages/OvrEntryPage";
+import OvrSettingsPage from "@features/violationReports/setup/pages/OvrSettingsPage";
 import { HrModeShell } from "@shared/coretrack/components/HrModeShell";
 
 export const router = createBrowserRouter(
@@ -146,7 +147,11 @@ export const router = createBrowserRouter(
                   children: [{ path: ROUTES.pipAcknowledge, element: <PipAcknowledgePage /> }],
                 },
                 // OVR (Plan 07). Guards spell the ViolationReportsController [HasPermission] strings. The Admin setup
-                // pages (ROUTES.violationReportSettings) come with Task 4b.
+                // page spells OvrSettingsController's (the server also requires a real Administrator, BR-OVR-006).
+                {
+                  element: <PermissionGuard permission="ovrsettings.view" />,
+                  children: [{ path: ROUTES.violationReportSettings, element: <OvrSettingsPage /> }],
+                },
                 {
                   element: <PermissionGuard permission="ovr.view" />,
                   children: [

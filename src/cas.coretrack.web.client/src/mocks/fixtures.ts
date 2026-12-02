@@ -33,6 +33,7 @@ export const MOCK_ROLE_PERMISSIONS = {
     "coaching.view", "coaching.create", "coaching.edit", "coaching.delete", "coaching.acknowledge",
     "pip.view", "pip.create", "pip.edit", "pip.delete", "pip.acknowledge",
     "ovr.view", "ovr.create", "ovr.edit", "ovr.delete", "ovr.acknowledge",
+    "ovrsettings.view", "ovrsettings.create", "ovrsettings.edit", "ovrsettings.delete",
   ],
   readonly: ["systemsettings.view"],
   hr: ["global.view", "performanceevaluation.view"],
