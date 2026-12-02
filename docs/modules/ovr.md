@@ -203,7 +203,8 @@ a later task (`references/database/Sql/App_Menus_And_Grants.sql`); the pattern f
 ## Endpoints
 
 Summary only; Swagger holds the full reference. Controller `ViolationReportsController`, base
-`api/violation-reports`. Setup (`ovrsettings.*`) endpoints are Plan 07 Task 3b.
+`api/violation-reports`. The setup endpoints (`OvrSettingsController`, base `api/ovr-settings`) are listed
+after this table.
 
 | Method | Route | Permission | Purpose |
 |--------|-------|------------|---------|
@@ -222,6 +223,29 @@ Summary only; Swagger holds the full reference. Controller `ViolationReportsCont
 | GET | `dropdowns/departments`, `dropdowns/business-units` | `ovr.view` | Scorecard's scoped pickers |
 | GET | `dropdowns/employees?departmentId=&businessUnitId=` | `ovr.view` | Scoped employees, department optional, never the caller |
 | GET | `dropdowns/team-leads` | `ovr.create` | Active operations Team Leads and Managers |
+
+### Setup endpoints (BR-OVR-006)
+
+Controller `OvrSettingsController`, base `api/ovr-settings`. Admin only: every action needs its `ovrsettings.*`
+permission AND the caller's REAL access types to include ADMIN (reads too; the report form reads its options through
+`GET cascade`). A caller who passes the permission but is not Admin gets 409 "Only an Administrator can maintain the
+OVR setup." (403 is only for a missing permission, ADR 0006). Writes are refused during an Admin role preview (ADR 0007,
+`PreviewReadOnlyMiddleware`; none of these actions is `[ReadDuringPreview]`). Lists return retired rows too
+(`isActive: false`); a delete retires the row (ADR 0002) and `PUT` with `isActive: true` reactivates it.
+
+| Method | Route | Permission | Purpose |
+|--------|-------|------------|---------|
+| GET, POST | `violation-types`, `offense-levels`, `sanction-types`, `offense-items` | `ovrsettings.view`, `ovrsettings.create` | List (display order) / create |
+| GET, PUT, DELETE | `{list}/{id}` (same four lists) | `ovrsettings.view`, `ovrsettings.edit`, `ovrsettings.delete` | One row / edit (code editable, reactivate) / retire |
+| GET, POST | `level-map` | `ovrsettings.view`, `ovrsettings.create` | Violation x level pairs / add a pair (`violationTypeId`, `offenseLevelId`) |
+| DELETE | `level-map/{mapId}` | `ovrsettings.delete` | Remove a pair; 409 while it still has offense items or sanction rules |
+| GET, POST | `sanction-map` | `ovrsettings.view`, `ovrsettings.create` | Pair -> sanction rules / add (`violationTypeId`, `offenseLevelId`, `sanctionTypeId`) |
+| DELETE | `sanction-map/{mapId}` | `ovrsettings.delete` | Remove a rule (real delete: the map tables have no `IsActive`) |
+
+Codes (`code`) are required, trimmed and unique across all rows including retired ones (the deployed constraints are not
+filtered by `IsActive`): 409 with a clear message. An offense item's code is unique within its violation + level. An item
+and a sanction rule need their violation x level pair in the level map (409 "not mapped" otherwise); a violation may be
+null only on a level's "Others" item (`requiresExplanation`). Missing or retired referenced rows are 409.
 
 ## Dependencies on other modules
 

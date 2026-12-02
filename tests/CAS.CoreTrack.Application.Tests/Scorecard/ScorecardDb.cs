@@ -129,6 +129,9 @@ public sealed class ScorecardDb : IDisposable
 			user.GetEmployeeIdAsync(Arg.Any<CancellationToken>()).Returns(_ => ValueTask.FromResult<int?>(session.EmployeeId));
 			user.GetAccessTypeCodesAsync(Arg.Any<CancellationToken>())
 				.Returns(_ => ValueTask.FromResult<IReadOnlyCollection<string>>(session.Codes));
+			// The harness has no preview: the real access types are the effective ones (BR-OVR-006 setup guard).
+			user.IsRealAdminAsync(Arg.Any<CancellationToken>()).Returns(_ =>
+				ValueTask.FromResult(session.Codes.Contains(AccessTypeCodes.Admin)));
 			// The harness models the controllers' [HasPermission] gate as passed: every permission, unless the
 			// request names its own (RequestWithPermissions).
 			user.HasPermissionAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(c =>
