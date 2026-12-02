@@ -1,5 +1,6 @@
 using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.App;
 using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.Cch;
+using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.Ovr;
 using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.Pev;
 using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.Pip;
 using CAS.CoreTrack.Domain.Entities.CurrentApplication.Tables.Scr;
@@ -72,6 +73,20 @@ public class CurrentApplicationDbContext(DbContextOptions<CurrentApplicationDbCo
 	public DbSet<PipWeeklyCheckIn> PipWeeklyCheckIns => Set<PipWeeklyCheckIn>();
 	public DbSet<PipCheckInSignature> PipCheckInSignatures => Set<PipCheckInSignature>();
 	public DbSet<PipObjectiveRecord> PipObjectiveRecords => Set<PipObjectiveRecord>();
+
+	// OVR (ovr schema, references/database/Current/ovr_tables.sql).
+	public DbSet<OvrViolationType> OvrViolationTypes => Set<OvrViolationType>();
+	public DbSet<OvrOffenseLevel> OvrOffenseLevels => Set<OvrOffenseLevel>();
+	public DbSet<OvrViolationOffenseLevelMap> OvrViolationOffenseLevelMaps => Set<OvrViolationOffenseLevelMap>();
+	public DbSet<OvrOffenseItem> OvrOffenseItems => Set<OvrOffenseItem>();
+	public DbSet<OvrSanctionType> OvrSanctionTypes => Set<OvrSanctionType>();
+	public DbSet<OvrViolationOffenseLevelSanctionMap> OvrViolationOffenseLevelSanctionMaps => Set<OvrViolationOffenseLevelSanctionMap>();
+	public DbSet<OvrTemplate> OvrTemplates => Set<OvrTemplate>();
+	public DbSet<OvrViolationReport> OvrViolationReports => Set<OvrViolationReport>();
+	public DbSet<OvrViolationRecord> OvrViolationRecords => Set<OvrViolationRecord>();
+	public DbSet<OvrOffenseRecord> OvrOffenseRecords => Set<OvrOffenseRecord>();
+	public DbSet<OvrSanctionRecord> OvrSanctionRecords => Set<OvrSanctionRecord>();
+	public DbSet<OvrSignature> OvrSignatures => Set<OvrSignature>();
 
 	// SFR3 score tables the summary report reads (sfr3 schema, references/database/Current/sfr3_tables.sql).
 	// Plan 08 (SFR3 module) extends these.
