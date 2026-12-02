@@ -1,0 +1,234 @@
+# OVR (Ops Violation Report)
+
+## Purpose
+
+An OVR records a supervisor's formal report that one employee broke a rule. The supervisor picks
+the employee (the position fills in) and up to 2 team leads, ticks the violations, offense levels,
+policy violations and sanctions from a cascade the Admin maintains, writes four summaries and may
+sign. The OVR is then Pending. The employee opens it, writes their own comments and commitments
+and signs. The OVR is Completed only when both the Employee and the Supervisor have signed
+(BR-OVR-004), and an employee-signed OVR is locked. One PDF is produced from a Word template.
+Plan 07. Prototype: `docs/superpowers/specs/2026-11-20-coretrack/prototype-reference.md` section 2,
+OVR.
+
+An OVR is not a coaching log or a PIP: it records a breach and its sanction (see the glossary).
+Nobody creates an OVR about themselves (BR-ACC-004).
+
+## Carried over vs new
+
+Old portal paths are under `C:\Users\Ralph.Magat\repos\core-ops-portal` (read only), client in
+`cas.opsportal.web.client/src/features/ovr`, server in `Core.Agile.OpsPortal.Web.Server`
+(`OvrViolationReportService`, `OvrViolationReportRepository`, `OvrViolationTypeRepository`).
+
+Carried over (verified in the old code):
+
+- The cascade: levels by ticked violation, items by level and violation, sanctions by violation
+  and level, each falling back to "all" when unmapped; every group multi-select (BR-OVR-001;
+  `hooks/useOvrForm.js:71-257`, `pages/DataEntry.jsx:224-300`).
+- Employee with position auto-fill, optional Department that narrows the list, up to 2 team leads
+  (BR-OVR-002; `useOvrForm.js:259-310`, `DataEntry.jsx:182-219`).
+- "Please specify" text on an "Others" item, saved as `Specifics` and printed in brackets
+  (BR-OVR-002; `DataEntry.jsx:226-290`, `services/ovr.js:119-133`,
+  `OvrViolationReportService.cs:549-575`).
+- Four required rich-text write-ups at create and an optional supervisor signature (BR-OVR-003;
+  `DataEntry.jsx:308-343`, `services/ovr.js:157-160`).
+- The employee's own comment and signature on the acknowledge page, once, subject only
+  (BR-OVR-004; `pages/EmployeeAcknowledgement.jsx:24-30`, `OvrViolationReportService.cs:410-470`).
+- Completed = Employee and Supervisor both signed (BR-OVR-004;
+  `OvrViolationReportRepository.cs:195-198`).
+- Employee name, position and department taken from HRIS at create
+  (`OvrViolationReportService.cs:72-83`).
+
+New in CoreTrack:
+
+- The four write-ups are enforced (the old form only showed asterisks, BR-OVR-003).
+- "Others" is decided by `RequiresExplanation` on the item, not by hard-coded ids 8, 9, 20, 24, 39
+  (BR-OVR-002).
+- Names saved on the report as snapshots (BR-OVR-005).
+- Setup lists Admin only (BR-OVR-006).
+- Delete follows the role table; the old delete had no checks (BR-OVR-007).
+- Stored Pending / Completed status; one signature per role, DB-enforced (BR-OVR-004,
+  BR-SIG-005, BR-SIG-006).
+- Edit locked when the employee signs (BR-SIG-002); the old portal locked only when both signed.
+- Record reach by access type and the senior-staff overlay, 404 outside scope (BR-ACC-001,
+  BR-ACC-003, BR-ACC-005).
+
+## Main entities
+
+Schema `ovr` (`references/database/Sql/OVR_Schema.sql`, DESIGN NOTES at its top):
+
+- Setup: `ViolationTypes`, `OffenseLevels`, `ViolationOffenseLevelMap` (which levels a violation
+  offers), `OffenseItems` (on a violation + level pair, with `RequiresExplanation`), `SanctionTypes`,
+  `ViolationOffenseLevelSanctionMap` (sanctions per violation + level). `Templates` holds the Word
+  template.
+- `ViolationReports`: the report, with the employee snapshot, `TeamLead1Id`, `TeamLead2Id`, the five
+  text columns, stored `Status`, soft delete (`IsDeleted`), audit.
+- `ViolationRecords`, `OffenseRecords`, `SanctionRecords`: the ticks, one row per violation, offense
+  item or sanction (UNIQUE per report), with name snapshots and `Specifics` on the first two.
+- `Signatures`: one row per role (`Supervisor`, `Employee`) per report, UNIQUE (ReportId, Role).
+
+### The five write-ups
+
+| Column | Form label | Filled by | Required |
+|--------|------------|-----------|----------|
+| `DiscussionSummary` | Summary of Discussion | Supervisor, at create | Yes (BR-OVR-003) |
+| `ViolationSummary` | Summary of Violation | Supervisor, at create | Yes |
+| `SupervisorCommentsCommitments` | Supervisor Comments and Commitments | Supervisor, at create | Yes |
+| `AdditionalNotes` | Note, Follow-up review plan date(s), etc. | Supervisor, at create | Yes |
+| `EmployeeCommentsCommitments` | Employee Comments and Commitments | Employee, on the acknowledge page | Required there with the signature (BR-OVR-004), not at create |
+
+Evidence: four editors marked required on create, `DataEntry.jsx:308-343` (field names
+`summaryOfDiscussion`, `summaryOfViolation`, `supervisorComments`, `followUpNotes`), mapped to
+those columns at `services/ovr.js:157-160`; employee comment null at create,
+`OvrViolationReportService.cs:86`, set on acknowledge `:439-447`, required by
+`EmployeeAcknowledgement.jsx:24-27`.
+
+### Other fields
+
+| Field | Required? | Notes |
+|-------|-----------|-------|
+| Employee | Yes | Not oneself (BR-ACC-004) |
+| Position | Not a field to fill | Read-only, auto-filled (BR-OVR-002) |
+| Department | No | Narrows the employee list; saved by the server |
+| Team Lead(s) | At least 1, at most 2 | Open question (an) |
+| Violation, Offense level, Policy violation, Sanction | Not required by the old form | Multi-select; open question (an) |
+| "Please specify" | Yes when an item with `RequiresExplanation` is ticked | BR-OVR-002 |
+| Supervisor signature | No | BR-OVR-003 |
+
+## Lifecycle
+
+1. Create: the supervisor (Admin, OM, BPM, DL, STL or TL) saves the report. Status Pending. With a
+   Supervisor signature, one `Supervisor` row is written.
+2. Edit: until the employee has signed (BR-SIG-002), by Admin, OM or BPM on any report and DL, STL
+   or TL on their own.
+3. Acknowledge: the report's subject writes `EmployeeCommentsCommitments` and signs, once
+   (BR-OVR-004).
+4. Completed when both roles have signed; otherwise Pending.
+5. Delete: soft, per the role table (BR-OVR-007).
+
+## Business rules
+
+See `docs/BUSINESS-RULES.md`.
+
+- BR-OVR-001: the cascade and multiple ticks.
+- BR-OVR-002: employee, team leads, "Others" specifics.
+- BR-OVR-003: the four required write-ups, optional supervisor signature.
+- BR-OVR-004: Completed needs Employee and Supervisor (overrides BR-SIG-001).
+- BR-OVR-005: name snapshots.
+- BR-OVR-006: setup lists Admin only.
+- BR-OVR-007: delete follows the role table.
+- BR-OVR-008: sanction list and map from data, `Open — decision #26`.
+- Shared: BR-ACC-001 to BR-ACC-005, BR-SIG-002 to BR-SIG-007.
+
+### Acceptance criteria
+
+- BR-OVR-001: Given violation "Ops House Rules" ticked and mapped only to Moderate and Serious,
+  then Offense level offers Moderate and Serious and not Extreme.
+- BR-OVR-001: Given no violation ticked, then Offense level and Sanction are not shown.
+- BR-OVR-001: Given a ticked violation with no level mapped at all, then Offense level offers every
+  active level.
+- BR-OVR-001: Given a ticked violation and a ticked level where the pair has no row in the
+  sanction map, then Sanction offers every active sanction.
+- BR-OVR-001: Given Serious ticked and every ticked violation mapped to Serious, then only the
+  Serious items of the ticked violations and the Serious "Others" item are offered; given one ticked
+  violation unmapped for Serious, then every Serious item is offered.
+- BR-OVR-001: Given 2 violations, 2 levels, 3 policy violations and 2 sanctions ticked, then all are
+  saved as separate rows, and a repeat of the same item is refused (UNIQUE per report).
+- BR-OVR-001: Given a level is unticked, then its ticked policy violations are cleared.
+- BR-OVR-002: Given the Serious "Others" item (`RequiresExplanation` set) ticked and Specifics
+  empty, then 400 on that item's Specifics; given text "Used phone on floor", then it is saved
+  and printed as "Others (Used phone on floor)".
+- BR-OVR-002: Given an item without `RequiresExplanation` ticked, then no Specifics field is shown.
+- BR-OVR-002: Given 3 team leads, then it is refused; given none, then 400; given 2, then
+  `TeamLead1Id` and `TeamLead2Id` are saved.
+- BR-OVR-002: Given an employee picked and no department chosen, then position and department are
+  filled in.
+- BR-ACC-004: Given a supervisor creates an OVR with themselves as the employee, then it is
+  refused.
+- BR-OVR-003: Given a create with `DiscussionSummary`, `ViolationSummary`,
+  `SupervisorCommentsCommitments` and `AdditionalNotes` filled and no supervisor signature, then
+  it succeeds and the status is Pending.
+- BR-OVR-003: Given a create with `AdditionalNotes` empty or `<p><br></p>`, then 400 on
+  `AdditionalNotes`; the same for each of the other three.
+- BR-OVR-003: Given a create with all four filled and `EmployeeCommentsCommitments` empty, then it
+  succeeds.
+- BR-OVR-004: Given the Supervisor signed and the Employee has not, then Pending.
+- BR-OVR-004: Given the Employee acknowledges with comments and a signature and the Supervisor has
+  signed, then Completed and locked for edit.
+- BR-OVR-004: Given the Employee signed and no Supervisor signature exists, then Pending (BR-SIG-001
+  does not apply).
+- BR-OVR-004: Given an Employee signature already on the report, when a second is sent, then 409.
+- BR-OVR-004: Given an acknowledge with an empty `EmployeeCommentsCommitments` or no signature,
+  then 400.
+- BR-OVR-004: Given a caller who is not the report's subject, when they acknowledge, then it is
+  refused.
+- BR-SIG-002: Given the employee has signed, when the creator (a TL) edits the report, then 409.
+- BR-OVR-005: Given a saved report and the sanction renamed in setup afterwards, then the report
+  and its PDF still show the saved name.
+- BR-OVR-006: Given a caller with ADMIN, then `ovrsettings.*` work; given OM, BPM, DL, STL, TL,
+  HR or Agent, then 403.
+- BR-OVR-007: Given a signed report, when its creator (a TL) deletes it, then 409; when Admin, OM
+  or BPM deletes it, then it is deleted (soft, child rows kept).
+- BR-OVR-007: Given an unsigned report, when its creator deletes it, then it is deleted.
+- BR-OVR-008: Given the setup is the migrated OPS General Standards of Conduct data, then the form
+  offers those sanctions; given Admin changes the sanction map, then the form offers the new list
+  without a release.
+- BR-ACC-005: Given an OVR outside the caller's scope, when they open it or its PDF, then 404.
+
+## Roles and permissions
+
+Reach per access type is BR-ACC-001; the table shows the action permissions. Grants are written in
+a later task (`references/database/Sql/App_Menus_And_Grants.sql`); the pattern follows PIP.
+
+| Role / access type | Permission string | What it allows |
+|--------------------|-------------------|----------------|
+| Admin, OM, BPM, DL, STL, TL | `ovr.view` | List and open OVRs in their scope, download the PDF |
+| Admin, OM, BPM, DL, STL, TL | `ovr.create` | Save an OVR about someone else (BR-ACC-004) |
+| Admin, OM, BPM, DL, STL, TL | `ovr.edit` | Edit until the employee signs (Admin/OM/BPM any, DL/STL/TL their own; BR-SIG-002) |
+| Admin, OM, BPM, DL, STL, TL | `ovr.delete` | Delete (Admin/OM/BPM any; DL/STL/TL their own, unsigned only; BR-OVR-007) |
+| Every access type except HR_PERSONNEL (as for PIP; confirm in the grants task) | `ovr.acknowledge` | Open, comment on and sign OVRs about themselves (BR-ACC-002, BR-OVR-004) |
+| Agent | `ovr.view` | Own OVRs only |
+| HR Personnel | none | No OVR record permission (decision #2 = D2, BR-ACC-001) |
+| ADMIN only | `ovrsettings.view`, `ovrsettings.create`, `ovrsettings.edit`, `ovrsettings.delete` | Maintain violation types, offense levels, offense items and sanctions (BR-OVR-006); the ADMIN access type is checked as well as the permission |
+
+## Endpoints
+
+<!-- STUB: filled by the backend task (Plan 07). Summary only; Swagger holds the full reference. -->
+
+| Method | Route | Permission | Purpose |
+|--------|-------|------------|---------|
+| (to be added) | | | |
+
+## Dependencies on other modules
+
+- Access (BR-ACC-001 to BR-ACC-005): record reach and the senior-staff overlay.
+- Signature lifecycle (BR-SIG-002 to BR-SIG-007), overridden for completion by BR-OVR-004.
+- Employee and department data (HRIS) for the employee, position and team leads.
+- Detailed technical dependencies: to be added by the backend task.
+
+## Technical notes
+
+<!-- STUB: EF mapping, PDF generation and client notes are added by the later Plan 07 tasks. -->
+
+## Known gotchas
+
+- Decision #26 (live sanction list and map) is unanswered as of 2026-12-03; the stand-in is the
+  OPS General Standards of Conduct data copied by migration 02. A later answer is an Admin data
+  change (BR-OVR-008).
+- The old client treats "Others" by hard-coded item ids 8, 9, 20, 24 and 39 and the old form
+  enforced no required field; CoreTrack uses `RequiresExplanation` and enforces the four write-ups.
+- An employee-signed report with no supervisor signature stays Pending and is locked (open question
+  (aq)).
+- More entries are added by the later tasks.
+
+## Open questions
+
+The lettered items are in `docs/BUSINESS-RULES.md` under "Open questions for Ralph".
+
+- (am) Server enforcement of the cascade (BR-OVR-001).
+- (an) Required fields beyond the four write-ups (BR-OVR-002).
+- (ao) Stricter enforcement than the old form (BR-OVR-002, BR-OVR-003).
+- (ap) Label and requirement of the fourth write-up and the employee comment (BR-OVR-003).
+- (aq) Supervisor signature after the employee signed (BR-OVR-004).
+- (ar) Settings screen maintains the maps (BR-OVR-006).
+- (as) Decision #26 (BR-OVR-008).
