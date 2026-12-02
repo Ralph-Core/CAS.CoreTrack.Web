@@ -30,6 +30,12 @@ import PipDashboardPage from "@features/pips/pages/PipDashboardPage";
 import PipDetailPage from "@features/pips/pages/PipDetailPage";
 import PipEditPage from "@features/pips/pages/PipEditPage";
 import PipEntryPage from "@features/pips/pages/PipEntryPage";
+import MyOvrsPage from "@features/violationReports/pages/MyOvrsPage";
+import OvrAcknowledgePage from "@features/violationReports/pages/OvrAcknowledgePage";
+import OvrDashboardPage from "@features/violationReports/pages/OvrDashboardPage";
+import OvrDetailPage from "@features/violationReports/pages/OvrDetailPage";
+import OvrEditPage from "@features/violationReports/pages/OvrEditPage";
+import OvrEntryPage from "@features/violationReports/pages/OvrEntryPage";
 import { HrModeShell } from "@shared/coretrack/components/HrModeShell";
 
 export const router = createBrowserRouter(
@@ -138,6 +144,28 @@ export const router = createBrowserRouter(
                 {
                   element: <PermissionGuard permission="pip.acknowledge" />,
                   children: [{ path: ROUTES.pipAcknowledge, element: <PipAcknowledgePage /> }],
+                },
+                // OVR (Plan 07). Guards spell the ViolationReportsController [HasPermission] strings. The Admin setup
+                // pages (ROUTES.violationReportSettings) come with Task 4b.
+                {
+                  element: <PermissionGuard permission="ovr.view" />,
+                  children: [
+                    { path: ROUTES.violationReports, element: <OvrDashboardPage /> },
+                    { path: ROUTES.violationReportMyRecords, element: <MyOvrsPage /> },
+                    { path: ROUTES.violationReportDetail, element: <OvrDetailPage /> },
+                  ],
+                },
+                {
+                  element: <PermissionGuard permission="ovr.create" />,
+                  children: [{ path: ROUTES.violationReportNew, element: <OvrEntryPage /> }],
+                },
+                {
+                  element: <PermissionGuard permission="ovr.edit" />,
+                  children: [{ path: ROUTES.violationReportEdit, element: <OvrEditPage /> }],
+                },
+                {
+                  element: <PermissionGuard permission="ovr.acknowledge" />,
+                  children: [{ path: ROUTES.violationReportAcknowledge, element: <OvrAcknowledgePage /> }],
                 },
                 // Dev-only component showcase. `import.meta.env.DEV` is the literal `false` in a
                 // production build, so this branch and its lazy import are dropped from the bundle.

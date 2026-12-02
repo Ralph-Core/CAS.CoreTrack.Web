@@ -29,6 +29,15 @@ export const ROUTES = {
   pipDetail: "/pips/:id",
   pipEdit: "/pips/:id/edit",
   pipAcknowledge: "/pips/:id/acknowledge",
+  /** OVR (Plan 07). `my-records` is fixed by DashboardModuleCatalog (Home's module row links to it). */
+  violationReports: "/violation-reports",
+  violationReportNew: "/violation-reports/new",
+  violationReportMyRecords: "/violation-reports/my-records",
+  /** Admin setup (BR-OVR-006); its pages come with Plan 07 Task 4b. */
+  violationReportSettings: "/violation-reports/settings",
+  violationReportDetail: "/violation-reports/:id",
+  violationReportEdit: "/violation-reports/:id/edit",
+  violationReportAcknowledge: "/violation-reports/:id/acknowledge",
   unauthorized: "/unauthorized",
 } as const;
 
@@ -54,4 +63,7 @@ export const ROUTE_TITLES: Record<string, string> = {
   "/pips": "PIP",
   "/pips/new": "Data Entry",
   "/pips/my-records": "PIP Records",
+  "/violation-reports": "Violation Reports",
+  "/violation-reports/new": "Data Entry",
+  "/violation-reports/my-records": "Violation Records",
 };
