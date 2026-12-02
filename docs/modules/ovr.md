@@ -254,6 +254,21 @@ null only on a level's "Others" item (`requiresExplanation`). Missing or retired
 - Employee and department data (HRIS) for the employee, position and team leads.
 - Detailed technical dependencies: to be added by the backend task.
 
+## Home (Portal dashboard)
+
+Three sources in `Application/Features/Ovr/OvrHomeSources.cs`, found by the assembly scan (key `ovr`):
+
+- **Awaiting** (`OvrAwaitingSource`, BR-ACC-007 / BR-OVR-004): about me, available, `Status = Pending` and no `Employee`
+  signature. Pending with the employee signed and the Supervisor not is waiting on the Supervisor: not counted.
+- **Recent activity** (`OvrRecentSource`, BR-ACC-008): scoped under the EmployeeRecord policy. Action "acknowledged"
+  (no actor) when the subject was the last writer, else "updated" / "created" with the last writer as actor.
+- **Violations, 30 days tile** (`OvrViolationsTileSource`, BR-ACC-009): value = available OVRs in the caller's scope
+  with `CreatedAt >= Manila midnight 30 days before today` (`IDateTimeProvider.Now.Date.AddDays(-30)`, inclusive; the
+  table has no separate report-date column, and the list's ReportDate is `CreatedAt`). Hint = the subjects' CURRENT HRIS
+  team ("Business Unit": `VwOperationEmployee.TeamName`, the same source as the dashboard's business-unit filter; not the
+  saved `DepartmentName`, which is a department), counted over the same scoped rows, most frequent first, ties by name
+  (ordinal), at most two, joined " · "; no hint when the value is 0 or no team is known.
+
 ## Technical notes
 
 <!-- STUB: EF mapping, PDF generation and client notes are added by the later Plan 07 tasks. -->
