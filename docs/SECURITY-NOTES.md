@@ -432,6 +432,57 @@ PIP (`pip`). Fixed items name what closed them; the rest are accepted or owned b
   the PIP row is written on every check-in add, acknowledge and delete. Two writes stamped with the
   same clock value do not conflict (the Plan 03 M4 granularity; not changed).
 
+## Plan 06 residuals (security audit and final review)
+
+Policies (`pol`) and File Manager (`fmg`). Fixed items name what closed them; the rest are accepted
+with their conditions or owned by a later plan.
+
+- **L4 (accepted with conditions): the File Manager PDF viewer frame is not sandboxed.** Chrome blocks
+  sandboxed PDF blobs, so the viewer frame renders the blob without `sandbox`. The content is a
+  server-verified PDF (the `%PDF-` check) shown by the browser's isolated PDF viewer. Conditions: (a) the
+  File Manager stays Admin-only for upload and view; opening it to others through `fmg.FolderPermissions`
+  reopens this item; (b) browsers are managed and current (cost if wrong: a Firefox pdf.js engine bug
+  reaches Admins only); (c) keep the extension-based blob retyping to `application/pdf` and the server
+  `%PDF-` check. Open question (at).
+- **docx-preview renders in a sandboxed frame.** The frame has no `allow-scripts` and a CSP that blocks
+  fetches. Re-check both on any docx-preview upgrade: the library builds nodes with the parent document.
+  The version is 0.4.1 (Apache-2.0; keep its licence notice).
+- **H1, H2, M1 (fixed): the package inspector.** Every policy `.docx` is inspected at upload and at the
+  start of every stamp (`PolicyPackageInspector`): a stored package of at most 50 MiB, at most 1,000
+  entries, real decompressed bytes counted while streaming (25 MiB per entry, 50 MiB total, declared
+  sizes never trusted), XML read with DTDs prohibited and depth at most 128 (also for XML hidden under a
+  non-xml name), the main part exactly the Word document type, only hyperlink external relationships, and
+  no attached template, alternative-format chunk, OLE, ActiveX or VBA parts. A refusal is 400 at upload
+  and 409 at preview and download. The stamper's `MaxCharactersInPart` is 50,000,000 and its SDK failures
+  are 409, never 500 (L1).
+- **Field codes are not stripped (open question (as)).** INCLUDEPICTURE, INCLUDETEXT and DDE/DDEAUTO inside
+  the document text are neither stripped nor inspected; Word may prompt or fetch when an employee opens a
+  downloaded copy. The inspector does not check image or media parts' content, only sizes and
+  relationships.
+- **M2 (fixed, open question (ar)): Department Lead narrowing.** A caller without all-documents reach sees,
+  downloads and copy-signs only employees in their `ScopePolicies.Policy` reach on a multi-department
+  document; delete and management signatures need every assignment row in their department (409). It
+  follows the employee's CURRENT department.
+- **L2 (fixed): captions are XML-safe.** Characters XML cannot hold and unpaired surrogates are dropped
+  before stamping.
+- **L3 (fixed in the scripts; Ralph runs them): import names.** `Migration/09_FileManager_Import.ps1` skips names with `$(`,
+  control or Unicode format characters, reserved characters or over 255 characters; manifest stored names
+  are re-validated. Run the generated SQL and `09_FileManager_Import.sql` with `sqlcmd -I -x -f 65001`.
+- **App-wide: a unique-constraint violation is 409, not 500.** `UniqueConstraintException` maps to 409;
+  the constraint name is logged at Warning; primary-key violations stay 500 (detected by SQL Server's
+  English message text, `UniqueViolations`, info I1). EF's own Update-category log still records
+  duplicate key ids: pre-existing, ids only.
+- **`HasAnyPermission` exists and is used only on policy preview and download** (a manager with
+  `policy.view` or an assignee with `policy.acknowledge`; the service then decides which copy, or 404).
+- **L4 reflection test.** `PolicyService` is a permitted `IFileReader` consumer (with
+  `RecordFileReader`, `PolicyDocumentService` and `FileManagerFileService`): it reads back only the file
+  its own save returned, to run the inspector.
+- **Restore and purge can race** on one Trash item (Admin only, no tokens): accepted.
+- **Oversized File Manager uploads answer a bare 413.** The limit is 53,000,000 bytes; IIS's default
+  `maxAllowedContentLength` (30,000,000) already needs Coaching's 70,000,000 precondition.
+- **HR under D2 has no Policies reach.** An HR-only caller gets 403 until open question (d); open
+  question (am) covers HR employees in required sets.
+
 ---
 
 ## Plan 07 residuals (final review, 2026-12-03)

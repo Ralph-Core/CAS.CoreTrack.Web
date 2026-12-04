@@ -34,6 +34,8 @@ export const MOCK_ROLE_PERMISSIONS = {
     "pip.view", "pip.create", "pip.edit", "pip.delete", "pip.acknowledge",
     "ovr.view", "ovr.create", "ovr.edit", "ovr.delete", "ovr.acknowledge",
     "ovrsettings.view", "ovrsettings.create", "ovrsettings.edit", "ovrsettings.delete",
+    "policy.view", "policy.create", "policy.edit", "policy.delete", "policy.sign", "policy.acknowledge",
+    "filemanager.view", "filemanager.create", "filemanager.edit", "filemanager.delete",
   ],
   readonly: ["systemsettings.view"],
   hr: ["global.view", "performanceevaluation.view"],
@@ -108,15 +110,16 @@ export const mockPreviewUser: Record<
   PreviewCode,
   { accessTypes: string[]; accessType: string; permissions: string[]; preview: PreviewCode }
 > = {
-  // Grants per App_Menus_And_Grants.sql: Agent views and acknowledges scorecards, evaluations, coaching logs
-  // and PIPs. HR holds no scorecard.*, coaching.* or pip.* code (decision D2), though the seed grants it those My
-  // Records menu rows, and only performanceevaluation.view.
+  // Grants per App_Menus_And_Grants.sql: Agent views and acknowledges scorecards, evaluations, coaching logs, PIPs
+  // and policy documents. HR holds no scorecard.*, coaching.*, pip.* or policy.* code (decision D2), though the seed
+  // grants it those My Records menu rows, and only performanceevaluation.view.
   AGENT: {
     accessTypes: ["AGENT"],
     accessType: "Agent",
     permissions: [
       "global.view", "scorecard.view", "scorecard.acknowledge", "performanceevaluation.view", "performanceevaluation.acknowledge",
       "coaching.view", "coaching.acknowledge", "pip.view", "pip.acknowledge", "ovr.view", "ovr.acknowledge",
+      "policy.view", "policy.acknowledge",
     ],
     preview: "AGENT",
   },
@@ -138,7 +141,10 @@ interface MockMenuRow {
   isSubParent: boolean;
 }
 
-/** The rows of references/database/Sql/App_Menus_And_Grants.sql, in its order, with the OVR group of Plan 07 (ruling R3). */
+/**
+ * The rows of references/database/Sql/App_Menus_And_Grants.sql, in its order: the Policies group of Plan 06 (R18)
+ * and the OVR group of Plan 07 (ruling R3).
+ */
 const MENU_ROWS: MockMenuRow[] = [
   ["Overview", "#overview", null, null, true, false],
   ["Dashboard", "/", "#overview", null, false, false],
@@ -166,7 +172,9 @@ const MENU_ROWS: MockMenuRow[] = [
   ["Dashboard", "/violation-reports", "#violation-reports", null, false, false],
   ["My Records", "/violation-reports/my-records", "#violation-reports", null, false, false],
   ["Settings", "/violation-reports/settings", "#violation-reports", null, false, false],
-  ["Policies", "/policies", "#compliance", null, false, false],
+  ["Policies", "#policies", "#compliance", null, false, true],
+  ["Dashboard", "/policies", "#policies", null, false, false],
+  ["My Records", "/policies/my-records", "#policies", null, false, false],
   ["File Manager", "/file-manager", "#compliance", null, false, false],
   ["Analytics & training", "#analytics-training", null, null, true, false],
   ["SFR3 Analytic Dashboard", "/sfr3-analytics", "#analytics-training", null, false, false],
@@ -200,13 +208,14 @@ const MENU_GRANTS: Record<"ADMIN" | PreviewCode, ReadonlySet<string>> = {
     "#overview", "/", "#performance", "#scorecard", "/scorecards", "/scorecards/my-records",
     "#performance-evaluation", "/performance-evaluations", "/performance-evaluations/my-records",
     "#coaching", "/coaching", "/coaching/my-records", "#pip", "/pips", "/pips/my-records",
-    "#compliance", "#violation-reports", "/violation-reports", "/violation-reports/my-records", "/policies", "#analytics-training", "/trainee-attendance",
+    "#compliance", "#violation-reports", "/violation-reports", "/violation-reports/my-records",
+    "#policies", "/policies/my-records", "#analytics-training", "/trainee-attendance",
     "/trainee-attendance/my-evrs",
   ]),
   HR_PERSONNEL: new Set([
     "#performance", "#performance-evaluation", "/performance-evaluations", "/performance-evaluations/my-records",
     "#scorecard", "/scorecards/my-records", "#coaching", "/coaching/my-records", "#pip", "/pips/my-records",
-    "#compliance", "#violation-reports", "/violation-reports/my-records",
+    "#compliance", "#violation-reports", "/violation-reports/my-records", "#policies", "/policies/my-records",
   ]),
 };
 
@@ -225,16 +234,16 @@ export function mockMenusFor(accessType: "ADMIN" | PreviewCode): MockMenu[] {
 }
 /**
  * GET /api/dashboard/home as the prototype screenshot shows it to a Team Lead and above: the four
- * tiles with their screenshot figures, four modules with documents waiting (total 5), the rest
+ * tiles with their screenshot figures, five modules with documents waiting (total 6), the rest
  * not built yet. Keys, titles, row titles and My records routes are DashboardModuleCatalog's, in
  * its order. Recent times are fixed Manila wall-clock values, so they read as days ago or as a
  * date; relativeTime is checked with a fixed `now` instead.
  */
 export const mockHome: HomeDto = {
   firstName: "Ralph Gerard",
-  awaitingTotal: 5,
+  awaitingTotal: 6,
   tiles: [
-    { key: "awaiting", label: "Awaiting your signature", value: 5, unit: "count", hint: "Across 4 modules" },
+    { key: "awaiting", label: "Awaiting your signature", value: 6, unit: "count", hint: "Across 5 modules" },
     { key: "open-pips", label: "Open PIPs", value: 2, unit: "count", hint: "1 waiting on employee signature" },
     { key: "violations-30-days", label: "Violations, 30 days", value: 2, unit: "count", hint: "HCV · Support" },
     { key: "policy-acknowledgement", label: "Policy acknowledgement", value: 85, unit: "percent", hint: "105 of 124 signatures" },
@@ -252,7 +261,7 @@ export const mockHome: HomeDto = {
     { key: "pip", title: "PIP", recordsTitle: "PIP Records", awaitingCount: 1, route: "/pips/my-records" },
     { key: "ovr", title: "Violation", recordsTitle: "Violation Records", awaitingCount: null, route: "/violation-reports/my-records" },
     { key: "evr", title: "Attendance EVR", recordsTitle: "Attendance EVR Records", awaitingCount: null, route: "/trainee-attendance/my-evrs" },
-    { key: "policy", title: "Policy Documents", recordsTitle: "Policy Documents", awaitingCount: null, route: "/policies/my-records" },
+    { key: "policy", title: "Policy Documents", recordsTitle: "Policy Documents", awaitingCount: 1, route: "/policies/my-records" },
   ],
   // Signing acts are the subject's own (actorName null); "submitted" and "created" are a
   // supervisor's, so the line names them: "Maria Santos created Performance Evaluation #21 for Dana Lim".

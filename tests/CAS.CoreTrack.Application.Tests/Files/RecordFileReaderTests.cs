@@ -113,7 +113,21 @@ public class RecordFileReaderTests
 			.Select(t => t.FullName)
 			.ToList();
 
-		Assert.Equal([typeof(RecordFileReader).FullName], offenders);
+		// Plan 06 R7: a policy document is not an IScopedRecord, so PolicyDocumentService checks its own access
+		// (PolicyAccess: 404 out of reach) before it opens the file named on the document. Plan 06 R15: a File Manager file is
+		// not one either, so FileManagerFileService runs the Admin guard and the live-row lookup (trashed = 404) first. The
+		// only other consumers. Plan 06 final fix wave (security audit H1/H2): PolicyService reads back ONLY the file its
+		// own IFileStore.SaveAsync call just returned (never a name from a request or a row), to run the package inspector
+		// before the document row is saved; it serves nothing.
+		Assert.Equal(
+			new[]
+			{
+				typeof(RecordFileReader).FullName,
+				typeof(CAS.CoreTrack.Application.Features.Policies.PolicyDocumentService).FullName,
+				typeof(CAS.CoreTrack.Application.Features.Policies.PolicyService).FullName,
+				typeof(CAS.CoreTrack.Application.Features.FileManager.FileManagerFileService).FullName
+			}.Order(),
+			offenders.Order());
 	}
 
 	[Fact]
@@ -146,6 +160,9 @@ public class RecordFileReaderTests
 		var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
 		services.AddSingleton<Microsoft.Extensions.Configuration.IConfiguration>(configuration);
 		services.AddSingleton(environment);
+		// Plan 06 R14: the store's IFileTypePolicySource reads fmg.AllowedFileTypes through the unit of work, which logs;
+		// the host always registers logging.
+		services.AddLogging();
 		CAS.CoreTrack.Infrastructure.DependencyInjection.AddInfrastructure(services, configuration, environment);
 
 		// Only the interfaces are registered: no concrete file class can be injected and cast.

@@ -18,8 +18,8 @@ public interface IFileTypePolicySource
 }
 
 /// <summary>
-/// The default <see cref="IFileTypePolicySource"/>: allows nothing, so File Manager uploads are
-/// refused (fail closed) until Plan 06 registers the real source.
+/// An <see cref="IFileTypePolicySource"/> that allows nothing (fail closed). No longer the registered default:
+/// Plan 06 registers <c>FileManagerFileTypePolicySource</c>; kept for stores built outside DI (tests).
 /// </summary>
 public sealed class DenyAllFileTypePolicySource : IFileTypePolicySource
 {

@@ -12,7 +12,7 @@ public static class OvrRules
 	public const int MaxTeamLeads = 2;
 
 	/// <summary>
-	/// BR-OVR-002 (provisional, open question (an)): at least one team lead, as the module's acceptance criteria say
+	/// BR-OVR-002 (provisional, open question (aw)): at least one team lead, as the module's acceptance criteria say
 	/// ("given none, then 400").
 	/// </summary>
 	public const int MinTeamLeads = 1;

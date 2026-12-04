@@ -9,10 +9,10 @@ public enum FilePurpose
 	/// <summary>Coaching session attachment: pdf.</summary>
 	CoachingAttachment,
 
-	/// <summary>Policy document: docx, doc.</summary>
+	/// <summary>Policy document: docx only (BR-POL-003: a binary .doc cannot be stamped).</summary>
 	PolicyDocument,
 
-	/// <summary>File Manager (fmg): the allow-list comes from <see cref="IFileTypePolicySource"/>; refused until Plan 06.</summary>
+	/// <summary>File Manager (fmg): the allow-list comes from <see cref="IFileTypePolicySource"/> (fmg.AllowedFileTypes, Plan 06 R14).</summary>
 	FileManager,
 
 	/// <summary>SFR3 import: xlsx, csv.</summary>

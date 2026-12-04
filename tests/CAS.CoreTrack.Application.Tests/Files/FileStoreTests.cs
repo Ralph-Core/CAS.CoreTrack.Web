@@ -177,7 +177,6 @@ public sealed class FileStoreTests : IDisposable
 
 	[Theory]
 	[InlineData(FilePurpose.PolicyDocument, "p.docx", new byte[] { 0x50, 0x4B, 0x03, 0x04, 9 })]
-	[InlineData(FilePurpose.PolicyDocument, "p.doc", new byte[] { 0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1, 9 })]
 	[InlineData(FilePurpose.Sfr3Import, "s.xlsx", new byte[] { 0x50, 0x4B, 0x03, 0x04, 9 })]
 	[InlineData(FilePurpose.AnnouncementAsset, "a.png", new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A })]
 	[InlineData(FilePurpose.AnnouncementAsset, "a.jpg", new byte[] { 0xFF, 0xD8, 0xFF, 0xE0 })]
@@ -189,6 +188,16 @@ public sealed class FileStoreTests : IDisposable
 		var sut = CreateSut();
 		var stored = await sut.SaveAsync(Ms(bytes), purpose, name);
 		Assert.EndsWith(Path.GetExtension(name).ToLowerInvariant(), stored.StoredFileName);
+	}
+
+	[Fact]
+	public async Task BR_POL_003_PolicyDocument_RefusesABinaryDoc()
+	{
+		// Plan 06 R7: a binary .doc (valid OLE signature) cannot be stamped, so the purpose takes .docx only.
+		var sut = CreateSut();
+		await Assert.ThrowsAsync<ValidationException>(() => sut.SaveAsync(
+			Ms([0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1, 9]), FilePurpose.PolicyDocument, "p.doc"));
+		Assert.Equal(["docx"], FilePurposes.Extensions(FilePurpose.PolicyDocument));
 	}
 
 	[Fact]

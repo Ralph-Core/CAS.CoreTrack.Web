@@ -8,4 +8,6 @@ One file per module, named `<module>.md` (lowercase, kebab-case). Copy `_TEMPLAT
 | Scorecard | [scorecard.md](scorecard.md) | Business analyst | Plan 02 |
 | Performance Evaluation | [performance-evaluation.md](performance-evaluation.md) | Business analyst | Plan 03 |
 | PIP | [pip.md](pip.md) | Business analyst | Plan 05 |
+| Policies | [policies.md](policies.md) | Business analyst | Plan 06 |
+| File Manager | [file-manager.md](file-manager.md) | Business analyst | Plan 06 |
 | OVR (Ops Violation Report) | [ovr.md](ovr.md) | Business analyst | Plan 07 |

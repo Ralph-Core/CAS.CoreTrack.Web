@@ -174,7 +174,7 @@ public static class OvrCascade
 	}
 
 	/// <summary>
-	/// BR-OVR-001 / BR-OVR-002 (server enforcement, ruling for open question (am)): the ticks to save. Every tick must be
+	/// BR-OVR-001 / BR-OVR-002 (server enforcement, ruling for open question (av)): the ticks to save. Every tick must be
 	/// offered by the cascade for the ticks above it; a tick in <paramref name="kept"/> is exempt ONLY from "must be
 	/// active" (ruling R14): the cascade runs over the setup with the kept rows counted as active, so a kept item still
 	/// needs its level ticked and its violation offered, and a kept sanction a ticked pair it is mapped to (or the

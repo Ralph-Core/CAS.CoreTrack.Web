@@ -90,8 +90,8 @@ those columns at `services/ovr.js:157-160`; employee comment null at create,
 | Employee | Yes | Not oneself (BR-ACC-004) |
 | Position | Not a field to fill | Read-only, auto-filled (BR-OVR-002) |
 | Department | No | Narrows the employee list; saved by the server |
-| Team Lead(s) | At least 1, at most 2 | Open question (an) |
-| Violation, Offense level, Policy violation, Sanction | Not required by the old form | Multi-select; open question (an) |
+| Team Lead(s) | At least 1, at most 2 | Open question (aw) |
+| Violation, Offense level, Policy violation, Sanction | Not required by the old form | Multi-select; open question (aw) |
 | "Please specify" | Yes when an item with `RequiresExplanation` is ticked | BR-OVR-002 |
 | Supervisor signature | No | BR-OVR-003 |
 
@@ -326,11 +326,11 @@ Three sources in `Application/Features/Ovr/OvrHomeSources.cs`, found by the asse
 
 The lettered items are in `docs/BUSINESS-RULES.md` under "Open questions for Ralph".
 
-- (am) Built (server-side cascade check); Ralph to confirm (BR-OVR-001).
-- (an) Required fields beyond the four write-ups (BR-OVR-002).
-- (ao) Stricter enforcement than the old form (BR-OVR-002, BR-OVR-003).
-- (ap) Label and requirement of the fourth write-up and the employee comment (BR-OVR-003).
-- (aq) Settled by controller rulings R10 and R12, not open: supervisor-sign while Pending (BR-OVR-004).
-- (ar) Built (Settings maintain both maps); Ralph to confirm (BR-OVR-006).
+- (av) Built (server-side cascade check); Ralph to confirm (BR-OVR-001).
+- (aw) Required fields beyond the four write-ups (BR-OVR-002).
+- (ax) Stricter enforcement than the old form (BR-OVR-002, BR-OVR-003).
+- (ay) Label and requirement of the fourth write-up and the employee comment (BR-OVR-003).
+- (az) Settled by controller rulings R10 and R12, not open: supervisor-sign while Pending (BR-OVR-004).
+- (ba) Built (Settings maintain both maps); Ralph to confirm (BR-OVR-006).
 - (ak) also covers OVR: a Supervisor signature stays on a report after a later edit by Admin, OM or BPM (security note L1, Plan 07).
-- (as) Decision #26 (BR-OVR-008).
+- (bb) Decision #26 (BR-OVR-008).

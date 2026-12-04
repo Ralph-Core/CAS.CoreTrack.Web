@@ -38,6 +38,17 @@ export const ROUTES = {
   violationReportDetail: "/violation-reports/:id",
   violationReportEdit: "/violation-reports/:id/edit",
   violationReportAcknowledge: "/violation-reports/:id/acknowledge",
+  /**
+   * Policies (Plan 06, ruling R18). `my-records` is fixed by DashboardModuleCatalog (Home's module row links to it).
+   * The API's shapes: the manager's Document Summary at `/:id/summary` (GET /{id}/summary), the employee page at
+   * `/:id` (GET /{id}); there is no data-entry page (publishing is the dashboard's Upload dialog).
+   */
+  policies: "/policies",
+  policyMyRecords: "/policies/my-records",
+  policySummary: "/policies/:id/summary",
+  policyDocument: "/policies/:id",
+  /** File Manager (Plan 06): Administrators only (the server refuses others with 409). The menu row already exists. */
+  fileManager: "/file-manager",
   unauthorized: "/unauthorized",
 } as const;
 
@@ -66,4 +77,7 @@ export const ROUTE_TITLES: Record<string, string> = {
   "/violation-reports": "Violation Reports",
   "/violation-reports/new": "Data Entry",
   "/violation-reports/my-records": "Violation Records",
+  "/policies": "Policies",
+  "/policies/my-records": "Policy Documents",
+  "/file-manager": "File Manager",
 };
