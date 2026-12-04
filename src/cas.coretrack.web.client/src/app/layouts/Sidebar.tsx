@@ -70,16 +70,16 @@ const ICONS_BY_PATH: Record<string, Icon> = {
 };
 
 /**
- * The prototype's one selection rule: a pill; the selected item gets a light red tint,
+ * The one selection rule: a rounded rectangle; the selected item gets a light red tint,
  * red text and a faint red outline. Dark mode uses the sidebar's lighter red so the
  * text keeps AA contrast.
  */
-const PILL =
-  "rounded-full border border-transparent data-active:border-primary/25 data-active:bg-primary/10 data-active:text-primary data-active:hover:bg-primary/15 data-active:hover:text-primary dark:data-active:border-sidebar-primary/30 dark:data-active:bg-sidebar-primary/10 dark:data-active:text-sidebar-primary dark:data-active:hover:text-sidebar-primary";
+const SELECTABLE =
+  "rounded-md border border-transparent data-active:border-primary/25 data-active:bg-primary/10 data-active:text-primary data-active:hover:bg-primary/15 data-active:hover:text-primary dark:data-active:border-sidebar-primary/30 dark:data-active:bg-sidebar-primary/10 dark:data-active:text-sidebar-primary dark:data-active:hover:text-sidebar-primary";
 
 /**
  * end:false so a parent stays highlighted while one of its children is open. "/" would
- * then match every route, so the Dashboard pill matches exactly.
+ * then match every route, so the Dashboard row matches exactly.
  */
 function useIsActive(path: string): boolean {
   return useMatch({ path, end: path === "/" }) !== null;
@@ -155,7 +155,7 @@ function SubMenuItem({ menu, isActive }: { menu: UserSystemMenu; isActive: boole
     <SidebarMenuSubItem>
       {/* The icon is a direct child of the button, which is where the primitive
           sizes and colours it; wrapping it in a span would skip that. */}
-      <SidebarMenuSubButton asChild size="sm" isActive={isActive} className={PILL}>
+      <SidebarMenuSubButton asChild size="sm" isActive={isActive} className={SELECTABLE}>
         <NavLink to={menu.path} end onClick={close}>
           {SubIcon && <SubIcon />}
           <span>{menu.menuName}</span>
@@ -202,7 +202,7 @@ function MenuGroup({ menu, icon: GroupIcon }: { menu: UserSystemMenu; icon: Icon
     <Collapsible asChild open={open} onOpenChange={setOpen} className="group/collapsible">
       <SidebarMenuItem>
         <CollapsibleTrigger asChild>
-          <SidebarMenuButton isActive={isActive} tooltip={menu.menuName} className={PILL} onClick={onClick}>
+          <SidebarMenuButton isActive={isActive} tooltip={menu.menuName} className={SELECTABLE} onClick={onClick}>
             <GroupIcon />
             <span>{menu.menuName}</span>
             <IconChevronRight className="ml-auto transition-transform group-data-[state=open]/collapsible:rotate-90" />
@@ -234,7 +234,7 @@ function MenuItem({ menu }: { menu: UserSystemMenu }) {
   // inside it. Wrapping it instead nests one anchor in another and leaves
   // isActive on the wrapper, where the button's active styling never sees it.
   const button = (
-    <SidebarMenuButton asChild isActive={isActive} tooltip={menu.menuName} className={PILL}>
+    <SidebarMenuButton asChild isActive={isActive} tooltip={menu.menuName} className={SELECTABLE}>
       <NavLink to={menu.path} end={menu.path === "/"} onClick={close}>
         <MenuIcon />
         <span>{menu.menuName}</span>
