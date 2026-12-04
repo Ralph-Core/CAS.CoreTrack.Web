@@ -293,8 +293,9 @@ Three sources in `Application/Features/Ovr/OvrHomeSources.cs`, found by the asse
   cascade (ruling R14).
 - The OVR menu rows (group `#violation-reports`, Data Entry, Dashboard, My Records, Settings) exist
   only in Ralph's working copy of `references/database/Sql/App_Menus_And_Grants.sql` (ADR 0008
-  section 5: `references/database` is not committed). Until they are pasted and the script is run,
-  the live sidebar has no OVR group, no Settings and no My Records, only the old single
+  section 5: `references/database` is not committed). They were run on dev (.4) on 2026-12-04, and
+  the grants checked: 30 OVR menu grants and 36 `ovr*` permission grants. Any other database needs
+  the script run before its sidebar shows the OVR group; until then it has only the old single
   `/violation-reports` row.
 - The Violations tile's "business unit" is the subject's CURRENT HRIS team (`TeamName`), not the
   saved `DepartmentName`; its date is `CreatedAt` (no report-date column).
@@ -334,3 +335,43 @@ The lettered items are in `docs/BUSINESS-RULES.md` under "Open questions for Ral
 - (ba) Built (Settings maintain both maps); Ralph to confirm (BR-OVR-006).
 - (ak) also covers OVR: a Supervisor signature stays on a report after a later edit by Admin, OM or BPM (security note L1, Plan 07).
 - (bb) Decision #26 (BR-OVR-008).
+
+## Parked decisions (2026-12-04)
+
+Ralph parked these on 2026-12-04, to come back to after the live test. What runs today is the built
+default shown in each item, so none of them blocks testing. Tick each one when it is answered, then
+update the rule or gotcha it names.
+
+- [ ] **Decision #26: which sanctions the live OVR offers** (BR-OVR-008, (bb)). Stakeholder answer
+      needed. Today the lists are the OPS General Standards of Conduct data copied by migration 02.
+      Answering it is an Admin data change in Settings, with no code change or release; then mark
+      BR-OVR-008 decided.
+- [ ] **Team Lead picker titles** (BR-OVR-002). The picker takes HRIS `Position` containing "Team Lead"
+      or "Manager" (`OvrReader.cs`, as PIP's manager picker). Check the live titles on dev:
+      `SELECT DISTINCT Position FROM <HRIS employee view> WHERE Position LIKE '%Team Lead%' OR Position LIKE '%Manager%';`
+      If a real supervisor title is missed (for example "Supervisor" or "TL"), that is a code change
+      in `OvrReader.cs`.
+- [ ] **Server-side cascade enforcement** ((av), BR-OVR-001). Built: a tick the cascade would not
+      offer is refused with 400, where the old server trusted the client. Confirm it stays.
+- [ ] **Required fields** ((aw), (ax), BR-OVR-002, BR-OVR-003). Built: an employee, 1 to 2 team leads,
+      the four write-ups and the "Please specify" text are required, which the old form never
+      enforced. Open: whether at least one violation, offense level and sanction must also be
+      required.
+- [ ] **Fourth write-up and employee comment** ((ay), BR-OVR-003). Confirm the label for
+      `AdditionalNotes` ("Note, Follow-up review plan date(s), etc." in the old form), and that the
+      employee's comment (`EmployeeCommentsCommitments`) is not required when the report is created.
+- [ ] **Settings maintains both maps** ((ba), BR-OVR-006). Built: Admin edits the violation + level
+      map and the violation + level -> sanction map, and offense items hang off a violation + level
+      pair. Confirm.
+- [ ] **Supervisor signature after a later edit** ((ak), security note L1). An edit by someone other
+      than the signer keeps the existing Supervisor signature, so it can sit over text the signer did
+      not see (shared with PIP). Confirm, or pick one of the following: drop the Supervisor signature
+      on an edit by someone else, refuse edits once it exists except by the signer, or keep an edit
+      history.
+- [ ] **HR-only users and My Records** ((d), all modules). HR_PERSONNEL is granted the My Records
+      menu row but holds no `ovr.view`, so an HR-only user who clicks it lands on the unauthorized
+      page; it works only for an HR user who also holds AGENT. Coaching, PIP and Performance
+      Evaluation behave the same. Decide once for every module.
+
+Not a decision, still to test: the `UpdatedAt` concurrency check on SQL Server (two overlapping
+writes answer 409). It is the optional check in section F of the test guide.
