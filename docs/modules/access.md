@@ -27,7 +27,8 @@ Read-only views as deployed (`references/database/Current/app_views.sql`, ADR 00
 | `ShiftAttendanceLogsView` | `VwEvrShiftAttendanceLog` | snake_case | Trainee Attendance detection |
 | `StaffingLogsView` | `VwStaffing` | PascalCase | Scorecard / Performance Evaluation attendance snapshots |
 | `OperationEmployeeView` | `VwOperationEmployee` | PascalCase | Scorecard / Performance Evaluation |
-| `DepartmentsView`, `DepartmentTeamsView` | not mapped yet | | the first module that needs a department or team list |
+| `DepartmentsView` | `VwDepartment` | `id`, `Name`, `alias` + PascalCase ids | the roster pickers (ISS-001): department names |
+| `DepartmentTeamsView` | not mapped | | the first module that needs it |
 
 The C# names still carry the old view names (`VwEvr…`, `VwStaffing`); only the mapped object
 changed.

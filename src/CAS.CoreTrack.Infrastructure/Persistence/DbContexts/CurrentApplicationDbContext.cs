@@ -113,6 +113,7 @@ public class CurrentApplicationDbContext(DbContextOptions<CurrentApplicationDbCo
 
 	// Read-only HRIS views as deployed on the dev server (references/database/Current/app_views.sql).
 	public DbSet<VwEvrTraineeEmployee> VwEvrTraineeEmployees => Set<VwEvrTraineeEmployee>();
+	public DbSet<VwDepartment> VwDepartments => Set<VwDepartment>();
 	public DbSet<VwEvrShiftAttendanceLog> VwEvrShiftAttendanceLogs => Set<VwEvrShiftAttendanceLog>();
 	public DbSet<VwOperationEmployee> VwOperationEmployees => Set<VwOperationEmployee>();
 	public DbSet<VwStaffing> VwStaffings => Set<VwStaffing>();

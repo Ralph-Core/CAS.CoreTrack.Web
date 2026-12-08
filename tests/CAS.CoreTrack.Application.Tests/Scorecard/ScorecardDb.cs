@@ -35,6 +35,8 @@ public sealed class ScorecardDb : IDisposable
 	public const int Admin = 1, TlA = 2, TlB = 3, Hr = 5, Agent10 = 10, Agent11 = 11, Agent20 = 20;
 	public const int Sfr3Department = 19, OtherDepartment = 7;
 	public const int AlphaTeam = 100, BravoTeam = 200;
+	// Team Roster teams (app.RosterTeams, ISS-001): RosterAlpha is in department 19, RosterBravo in department 7.
+	public const int RosterAlpha = 500, RosterBravo = 600;
 
 	private static readonly Dictionary<int, (string[] Codes, int Department, int Team)> People = new()
 	{
@@ -68,6 +70,19 @@ public sealed class ScorecardDb : IDisposable
 			CREATE TABLE app.OperationEmployeeView (IsActive INTEGER, EmployeeId INTEGER, FirstName TEXT, LastName TEXT,
 				Position TEXT, ImmediateSuperior INTEGER, DepartmentId INTEGER, TeamId INTEGER, DepartmentGroupId INTEGER,
 				DepartmentName TEXT, TeamName TEXT, CompanyEmail TEXT, CoreServiceId INTEGER);
+			CREATE TABLE app.TraineeEmployeeView (employee_id INTEGER, eid TEXT, first_name TEXT, last_name TEXT,
+				employment_status TEXT, date_hired TEXT, department_id INTEGER, department_name TEXT,
+				department_group_id INTEGER, core_service_id INTEGER, team_id INTEGER, team_name TEXT,
+				immediate_superior_id INTEGER, company_email TEXT, is_active INTEGER, position TEXT, regularization_date TEXT);
+			CREATE TABLE app.DepartmentsView (id INTEGER, Name TEXT, alias TEXT, DepartmentStatusId INTEGER,
+				DepartmentGroupId INTEGER, CoreServiceId INTEGER);
+			CREATE TABLE app.RosterTeams (TeamId INTEGER PRIMARY KEY, TeamName TEXT NOT NULL, DepartmentId INTEGER,
+				DefaultTeamLeadId INTEGER, IsActive INTEGER NOT NULL DEFAULT 1, CreatedBy INTEGER NOT NULL,
+				CreatedAt TEXT NOT NULL DEFAULT '2026-01-01 00:00:00', UpdatedBy INTEGER, UpdatedAt TEXT);
+			CREATE TABLE app.EmployeeRosters (EmployeeRosterId INTEGER PRIMARY KEY AUTOINCREMENT, EmployeeId INTEGER NOT NULL,
+				EmployeeName TEXT NOT NULL, EmployeeSystemName TEXT, TeamId INTEGER NOT NULL, TeamLeadId INTEGER,
+				IsActive INTEGER NOT NULL DEFAULT 1, CreatedBy INTEGER NOT NULL,
+				CreatedAt TEXT NOT NULL DEFAULT '2026-01-01 00:00:00', UpdatedBy INTEGER, UpdatedAt TEXT);
 			CREATE TABLE app.StaffingLogsView (Id INTEGER, EmployeeId INTEGER, ShiftDate TEXT, ShiftStart TEXT, ShiftEnd TEXT,
 				ClockIn TEXT, ClockOut TEXT, Late TEXT, Undertime TEXT, Tag TEXT);
 			CREATE TABLE scr.Scorecards (ScorecardId INTEGER PRIMARY KEY AUTOINCREMENT, EmployeeId INTEGER NOT NULL,
@@ -114,6 +129,21 @@ public sealed class ScorecardDb : IDisposable
 			Exec($"INSERT INTO app.OperationEmployeeView VALUES (1, {id}, 'First{id}', 'Last{id}', 'Position{id}', NULL, " +
 				$"{person.Department}, {person.Team}, 2, 'Department{person.Department}', 'Team{person.Team}', " +
 				$"'e{id}@corp.test', 2)");
+
+		// Everyone is in the HRIS directory (TraineeEmployeeView) and in the department list.
+		foreach (var (id, person) in People)
+			Exec($"INSERT INTO app.TraineeEmployeeView VALUES ({id}, 'E{id}', 'First{id}', 'Last{id}', 'Active', " +
+				$"'2026-01-01 00:00:00', {person.Department}, 'Department{person.Department}', 2, 2, {person.Team}, " +
+				$"'Team{person.Team}', NULL, 'e{id}@corp.test', 1, 'Position{id}', NULL)");
+		Exec($"INSERT INTO app.DepartmentsView VALUES ({Sfr3Department}, 'Department{Sfr3Department}', NULL, 1, 2, 2), " +
+			$"({OtherDepartment}, 'Department{OtherDepartment}', NULL, 1, 2, 2)");
+
+		// The Team Roster: RosterAlpha holds TlA's people, RosterBravo holds TlB's. The HRIS teams 100/200 are unchanged.
+		RosterTeam(RosterAlpha, "RosterAlpha", Sfr3Department);
+		RosterTeam(RosterBravo, "RosterBravo", OtherDepartment);
+		foreach (var (leadId, members) in Teams)
+			foreach (var member in members)
+				Roster(member, leadId == TlA ? RosterAlpha : RosterBravo, leadId);
 
 		_clock.Now.Returns(Now);
 
@@ -245,6 +275,18 @@ public sealed class ScorecardDb : IDisposable
 		cmd.CommandText = sql;
 		return cmd.ExecuteScalar() as string;
 	}
+
+	/// <summary>A row of app.RosterTeams.</summary>
+	public void RosterTeam(int teamId, string name, int? departmentId, int? defaultLeadId = null, bool active = true) =>
+		Exec($"INSERT INTO app.RosterTeams (TeamId, TeamName, DepartmentId, DefaultTeamLeadId, IsActive, CreatedBy) VALUES " +
+			$"({teamId}, '{name}', {Sql(departmentId)}, {Sql(defaultLeadId)}, {(active ? 1 : 0)}, 1)");
+
+	/// <summary>A row of app.EmployeeRosters: the employee on a roster team under a team lead.</summary>
+	public void Roster(int employeeId, int teamId, int? teamLeadId, bool active = true) =>
+		Exec($"INSERT INTO app.EmployeeRosters (EmployeeId, EmployeeName, EmployeeSystemName, TeamId, TeamLeadId, IsActive, CreatedBy) " +
+			$"VALUES ({employeeId}, 'Last{employeeId}, First{employeeId}', 'sys{employeeId}', {teamId}, {Sql(teamLeadId)}, {(active ? 1 : 0)}, 1)");
+
+	private static string Sql(int? value) => value is { } v ? v.ToString() : "NULL";
 
 	/// <summary>A row of app.StaffingLogsView. Date "yyyy-MM-dd"; late "hh:mm:ss".</summary>
 	public void Staffing(int employeeId, string date, string tag, string? late = null) =>
