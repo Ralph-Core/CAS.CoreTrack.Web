@@ -1,0 +1,71 @@
+# 0011. Team and employee pickers come from the Team Roster
+
+- **Status:** Proposed
+- **Date:** 2026-12-09
+- **Deciders:** Ralph Magat
+
+## Context
+
+ISS-001 (`docs/ISSUES.md`). Two sources describe teams, and CoreTrack used both:
+
+- **Reach** (who a Team Lead or Senior Team Lead may list, open and create about) comes from the Team
+  Roster: `app.EmployeeRosters` and `app.RosterTeams`, with the effective lead
+  `EmployeeRosters.TeamLeadId ?? RosterTeams.DefaultTeamLeadId` (`EmployeeDirectory.LoadTeamAsync`).
+- **The Business Unit dropdown, the dashboard Business Unit filter and the "Business Unit" shown on
+  records** come from HRIS teams (`app.OperationEmployeeView.TeamId` / `TeamName`), through
+  `ScorecardDropdownService` (also used by Coaching, PIP, OVR and Policies), `EvaluationDropdownService`,
+  `OvrService.GetEmployeesAsync`, and the module readers.
+
+The roster and HRIS team ids are unrelated numbers (roster team 11 "Recovery - Prevention Saves",
+HRIS team 11 "Data Generalist (Utilities)"). So a Team Lead filters and picks by teams they do not
+recognise, and any future join between the two id spaces would be wrong without failing.
+
+## Decision
+
+The Team Roster is the one source for teams and the employees on them, everywhere in CoreTrack's
+record modules (BR-ACC-010):
+
+1. **Department.** The departments offered are the `RosterTeams.DepartmentId` values of the teams
+   the caller reaches. Names come from `app.DepartmentsView`. When exactly one is offered, as for a
+   Department Lead or a Team Lead whose teams are all in one department, it is selected by default.
+2. **Business Unit.** The active `app.RosterTeams` in the chosen department that have at least one
+   active roster member the caller reaches. For a Team Lead this means the teams where they are the
+   effective lead of at least one member. For a Senior Team Lead it is their teams plus sub-teams,
+   for a Department Lead every roster team holding someone from their department, and for Admin, OM
+   and BPM every roster team. When exactly one is offered it is selected by default.
+3. **Employee Name.** The active `app.EmployeeRosters` rows of the chosen team that the caller
+   reaches, never the caller (BR-ACC-004), and only employees active in HRIS.
+4. **Business Unit is required on data entry** in Scorecard, Performance Evaluation, Coaching, PIP
+   and OVR. Dashboard filters stay optional.
+5. **The server refuses to create a record about an employee with no active roster row** (409),
+   for every role. The pickers alone would not stop a direct API call.
+6. **Dashboard Business Unit filters and the "Business Unit" shown on records use the subject's
+   current active roster team.**
+7. **Reach does not change.** Team Lead and Senior Team Lead reach was already the roster's.
+   Department Lead reach stays the subject's current HRIS department (BR-ACC-001). Records keep
+   storing the HRIS department they store today (BR-PEV-011 depends on it).
+8. **Policies keeps HRIS teams until its own phase.** `pol.DocumentPermissions.TeamId` holds HRIS
+   team ids, migrated ones included. Moving it needs a data conversion and is planned separately.
+
+Plan: `docs/superpowers/plans/2026-12-09-iss-001-roster-pickers.md`.
+
+## Alternatives considered
+
+- **Roster for Team Lead and Senior Team Lead only; HRIS for everyone else.** Rejected: it keeps
+  two sources of "team" in the same dropdown, depending on who is signed in.
+- **Roster teams, with an HRIS fallback when no Business Unit is picked.** Rejected: employees not
+  on the roster would stay invisible to the people who maintain the roster.
+- **The old portal's union** (roster, HRIS team, HRIS reporting line, creator). Rejected: it was
+  never pushed (`core-ops-portal`, uncommitted on `document-upload`). Its own HRIS-team clause is
+  documented there as wrong, because a Team Lead's HRIS `TeamId` is the team they belong to, not
+  the team they lead.
+- **HRIS reporting lines (`ImmediateSuperior`) as the truth.** Rejected: CoreTrack's reach is
+  already built on the roster, and the roster is what operations maintain.
+
+## Consequences
+
+- An employee with no active roster row cannot have a new record created about them by anyone
+  until they are rostered. Phase 0 of the plan counts them on .4 and .3 before any code changes.
+- A roster team with no `DepartmentId` is offered under no department. Phase 0 counts these too.
+- OVR's employee picker no longer works with the department alone. This amends BR-OVR-002.
+- The open question about creator reach ((c) in `docs/BUSINESS-RULES.md`) is not affected.
