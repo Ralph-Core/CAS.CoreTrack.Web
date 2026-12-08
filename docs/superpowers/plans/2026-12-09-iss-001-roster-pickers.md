@@ -22,6 +22,7 @@
 - Application never references EF Core (`docs/CONVENTIONS.md`); queries go through `IUnitOfWork.Repository<T>().Query()` and `IQueryExecutor`.
 - No `try`/`catch` in controllers; refusals are `ConflictException` (409) / `NotFoundException` (404).
 - Tests use roster team ids that DIFFER from HRIS team ids (roster 500/600, HRIS 100/200), so a test cannot pass by reading the wrong source.
+- Ralph runs every script on .4 and .3 himself (2026-12-09). Neither the controller nor any implementer runs SQL against a server; a "run" step means handing Ralph the script path and command, then waiting for his output.
 
 ## Review Focus
 
@@ -52,14 +53,14 @@ Read-only (`SELECT` only, no temp tables left behind), re-runnable, `USE [cas.co
 | C6 | Team Leads who lead nobody | active `TEAM_LEAD` or `SENIOR_TEAM_LEAD` grant holder (through `app.CombinedUserInformationView`, `user_type = 1`) who is the effective lead of no active roster row |
 | C7 | Roster teams outside operations | active `RosterTeams` whose department has `CoreServiceId <> 2` and `id <> 15` |
 
-- [ ] **Step 1:** Write the script.
-- [ ] **Step 2:** Run it on .4 (dev): `sqlcmd -S 172.16.254.4 -d cas.coretrack -I -b -i references/database/Manual/iss001_check_01_RosterCoverage.sql -o <scratchpad>/iss001-dev.txt`. Expected: completes with no error.
-- [ ] **Step 3:** Run it on .3 (production) the same way, read-only.
-- [ ] **Step 4:** Record the seven counts for both servers in the ISS-001 detail section of `docs/modules/access.md`.
-- [ ] **Step 5:** **Gate.**
-  - C2, C4, C5 or C7 above 0: Ralph confirms the plan's handling (Review Focus 4 and 5; C2 and C7 rows are simply not offered) before Phase 1.
-  - C1, C3 or C6 above 0: the lists go to whoever maintains the roster, and must be at 0 (or accepted by Ralph) before Phase 4 ships.
-- [ ] **Step 6:** Commit: `git commit -m "chore(iss-001): roster coverage check script and counts"`.
+- [x] **Step 1:** Write the script (41a3451, C7 fix 250e8c4).
+- [x] **Step 2:** Run it on .4 (dev), where the current `cas.coretrack` lives: `sqlcmd -S 172.16.254.4 -d cas.coretrack -I -b -i references/database/Manual/iss001_check_01_RosterCoverage.sql -o <output>`. Expected: completes with no error. (Done 2026-12-09: C1 = 20, C2–C7 = 0.)
+- [ ] **Step 3: Moved to go-live.** `cas.coretrack` on .3 is not in use yet (Ralph, 2026-12-09), so a .3 run now measures nothing. At go-live, after the production migration, Ralph runs the script on .3 as a deployment precondition (`docs/ISSUES.md` ISS-009).
+- [x] **Step 4:** Record the counts in `docs/modules/access.md` "ISS-001 roster coverage" (counts only, no names).
+- [x] **Step 5: Gate, on the .4 counts.**
+  - C2, C4, C5 or C7 above 0: Ralph confirms the plan's handling (Review Focus 4 and 5; C2 and C7 rows are simply not offered) before Phase 1. **.4: all 0, so Phase 1 is clear.**
+  - C1, C3 or C6 above 0: the lists go to whoever maintains the roster, and must be at 0 (or accepted by Ralph) before Phase 4 ships. **.4: C1 = 20, still open.**
+- [x] **Step 6:** Commit.
 
 ---
 
@@ -274,7 +275,7 @@ Branch: `fix/iss-001-roster-pickers` from `main`.
 
 `pol.DocumentPermissions.TeamId` holds HRIS team ids, migrated rows included. An HRIS team does not map one-to-one to a roster team, so this phase starts with a decision, not code. Do not start it until Phases 1–4 are merged and the Phase 0 counts are known.
 
-- [ ] **Step 1:** Count the stored team-level targets per document on .4 and .3 (`ScopeLevel = 'TEAM'`).
+- [ ] **Step 1:** Write a read-only count of the stored team-level targets per document (`ScopeLevel = 'TEAM'`). Ralph runs it on .4, and on .3 once `cas.coretrack` is live there.
 - [ ] **Step 2:** Ralph decides how each existing HRIS-team target converts. Options: to the roster teams whose members share the HRIS team; to employee-level targets frozen at conversion time; or to a department-level target.
 - [ ] **Step 3:** Write a detailed plan for: a conversion script (re-runnable, with a dry-run count); `PoliciesController` dropdowns switched to `IRosterPickerService` with `ScopePolicies.Policy`; and `PolicyService.cs:432-453` and `PolicyReader.cs:64-71, 205-231` joining roster teams. Then delete `IScorecardDropdownService`.
 

@@ -166,14 +166,16 @@ The record rules apply to every module's endpoints. The foundation itself expose
 - **ISS-001 roster coverage (Phase 0 of `docs/superpowers/plans/2026-12-09-iss-001-roster-pickers.md`).**
   Once the pickers read the Team Roster (ADR 0011), an employee with no active roster row cannot be
   picked or written about. `references/database/Manual/iss001_check_01_RosterCoverage.sql` counts the
-  gaps (read-only). Counts only here; the rows (with names) stay out of the repo.
+  gaps (read-only). Counts only here; the rows (with names) stay out of the repo. `cas.coretrack` on .3
+  is not in use yet, so .4 holds the current data. Ralph re-runs the script on .3 after the go-live
+  migration (`docs/ISSUES.md` ISS-009).
 
-  | Check | .4 dev (2026-12-09) | .3 production |
-  |---|---|---|
-  | C1 Unrostered operations employees | 20 (department 14: 10, 19: 5, 15: 3, 25: 1, 27: 1) | not run yet |
-  | C2 Rostered but inactive or missing in HRIS | 0 | not run yet |
-  | C3 Active teams with no usable department | 0 | not run yet |
-  | C4 Team department differs from member's HRIS department | 0 | not run yet |
-  | C5 Employees on more than one active roster row | 0 | not run yet |
-  | C6 Team Lead / Senior Team Lead holders who lead nobody | 0 (only 3 holders on dev) | not run yet |
-  | C7 Active teams outside operations | 0 | not run yet |
+  | Check | .4 (2026-12-09) |
+  |---|---|
+  | C1 Unrostered operations employees | 20 (department 14: 10, 19: 5, 15: 3, 25: 1, 27: 1) |
+  | C2 Rostered but inactive or missing in HRIS | 0 |
+  | C3 Active teams with no usable department | 0 |
+  | C4 Team department differs from member's HRIS department | 0 |
+  | C5 Employees on more than one active roster row | 0 |
+  | C6 Team Lead / Senior Team Lead holders who lead nobody | 0 (only 3 holders on .4) |
+  | C7 Active teams outside operations | 0 |
