@@ -22,7 +22,8 @@
      C5  Employees on more than one active roster row
      C6  Team Leads (TEAM_LEAD / SENIOR_TEAM_LEAD holders) who lead nobody
      C7  Active teams whose department is outside operations
-         (CoreServiceId <> 2 and id <> 15)
+         (CoreServiceId <> 2 or NULL, and id <> 15; a NULL CoreServiceId
+         counts as outside operations)
 
    "Active roster row" everywhere = EmployeeRosters.IsActive = 1 on a
    RosterTeams row with IsActive = 1.
@@ -152,13 +153,14 @@ ORDER BY p.last_name, p.first_name;
 GO
 
 /* ---- C7: roster teams outside operations ----------------------------------- */
-/* Teams with a NULL / unknown department are C3, not here. */
+/* Teams with a NULL / unknown department are C3, not here. A department with a
+   NULL CoreServiceId counts as outside operations (unless its id is 15). */
 WITH Problem AS (
     SELECT rt.TeamId, rt.TeamName, rt.DepartmentId, d.Name AS DepartmentName, d.CoreServiceId
     FROM app.RosterTeams rt
     JOIN app.DepartmentsView d ON d.id = rt.DepartmentId
     WHERE rt.IsActive = 1
-      AND d.CoreServiceId <> 2
+      AND (d.CoreServiceId IS NULL OR d.CoreServiceId <> 2)
       AND d.id <> 15
 )
 SELECT N'C7 Roster teams outside operations' AS [Check], c.[Count], p.*
