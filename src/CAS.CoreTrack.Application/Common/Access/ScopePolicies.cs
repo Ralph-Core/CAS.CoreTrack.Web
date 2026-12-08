@@ -32,6 +32,8 @@ public static class ScopePolicies
 		SeniorStaffOverlay = true,
 		// BR-ACC-004
 		NoSelfRecords = true,
+		// BR-ACC-010
+		RequiresRosteredSubject = true,
 		// BR-ACC-001: create is Admin, OM, BPM, DL, STL and TL.
 		CreateTypes = ScopePolicy.Types(Admin, OperationsManager, BusinessProcessManager,
 			DepartmentLead, SeniorTeamLead, TeamLead),

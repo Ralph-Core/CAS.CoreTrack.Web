@@ -40,6 +40,7 @@ public class PerformanceEvaluationScopeTests
 
 		var directory = Substitute.For<IEmployeeDirectory>();
 		directory.CurrentEmployeeIdAsync(Arg.Any<CancellationToken>()).Returns(Self);
+		directory.IsRosteredAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(true); // BR-ACC-010: no unrostered people here
 		directory.GetAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(call =>
 			departments.TryGetValue(call.Arg<int>(), out var dept)
 				? new EmployeeInfo(call.Arg<int>(), "F", "L", null, dept, "D", null, true, [])

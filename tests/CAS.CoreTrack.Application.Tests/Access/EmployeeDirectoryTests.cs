@@ -50,6 +50,20 @@ public class EmployeeDirectoryTests
 	}
 
 	[Fact]
+	public async Task IsRostered_is_true_only_for_an_active_row_on_an_active_team()
+	{
+		var (dir, src) = Make();
+		// The source returns active rows on active teams only (EmployeeDirectorySourceTests), so an
+		// inactive row and an inactive team both reach the directory as "no row returned".
+		src.Roster = [new(10, null, 1)];
+		Assert.True(await dir.IsRosteredAsync(10));
+		Assert.False(await dir.IsRosteredAsync(11)); // row inactive: not returned
+		Assert.False(await dir.IsRosteredAsync(12)); // team inactive: not returned
+		Assert.False(await dir.IsRosteredAsync(13)); // no row at all
+		Assert.Equal(1, src.RosterCalls); // answered from the one memoised roster read
+	}
+
+	[Fact]
 	public async Task BR_ACC_001_LeadWithTwoTeams_DefaultLeadAndOverrideBothCount()
 	{
 		var (dir, src) = Make();

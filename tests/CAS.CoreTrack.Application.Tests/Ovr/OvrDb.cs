@@ -143,6 +143,9 @@ public sealed class OvrDb : IDisposable
 		public Task<IReadOnlySet<int>> TeamMemberIdsAsync(int leadEmployeeId, bool includeSubTeams, CancellationToken ct = default) =>
 			inner.TeamMemberIdsAsync(leadEmployeeId, includeSubTeams, ct);
 
+		public Task<bool> IsRosteredAsync(int employeeId, CancellationToken ct = default) =>
+			inner.IsRosteredAsync(employeeId, ct);
+
 		public Task<IReadOnlySet<int>> DepartmentEmployeeIdsAsync(int departmentId, CancellationToken ct = default) =>
 			inner.DepartmentEmployeeIdsAsync(departmentId, ct);
 

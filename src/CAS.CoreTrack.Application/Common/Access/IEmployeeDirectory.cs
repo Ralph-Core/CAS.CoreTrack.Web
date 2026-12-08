@@ -47,6 +47,12 @@ public interface IEmployeeDirectory
 	/// </summary>
 	Task<IReadOnlySet<int>> TeamMemberIdsAsync(int leadEmployeeId, bool includeSubTeams, CancellationToken ct = default);
 
+	/// <summary>
+	/// BR-ACC-010 (ADR 0011): the employee has an active Team Roster row on an active team. Answered from
+	/// the same memoised active-roster read as <see cref="TeamMemberIdsAsync"/>, so it adds no query.
+	/// </summary>
+	Task<bool> IsRosteredAsync(int employeeId, CancellationToken ct = default);
+
 	/// <summary>Everyone in the department, inactive employees included.</summary>
 	Task<IReadOnlySet<int>> DepartmentEmployeeIdsAsync(int departmentId, CancellationToken ct = default);
 

@@ -105,6 +105,7 @@ public class HomeServiceTests
 	private static IEmployeeDirectory Directory(string firstName = "Ana")
 	{
 		var directory = Substitute.For<IEmployeeDirectory>();
+		directory.IsRosteredAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(true); // BR-ACC-010
 		directory.GetAsync(Me, Arg.Any<CancellationToken>())
 			.Returns(new EmployeeInfo(Me, firstName, "Reyes", null, 5, "Ops", "Team A", true, []));
 		return directory;

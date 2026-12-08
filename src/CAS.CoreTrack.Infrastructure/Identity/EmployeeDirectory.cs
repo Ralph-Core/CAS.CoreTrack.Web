@@ -56,6 +56,13 @@ public sealed class EmployeeDirectory(IEmployeeDirectorySource source, ICurrentU
 		return all;
 	}
 
+	public async Task<bool> IsRosteredAsync(int employeeId, CancellationToken ct = default)
+	{
+		// BR-ACC-010: the source returns active rows on active teams only.
+		var roster = await (_roster = Usable(_roster) ?? source.ActiveRosterAsync(ct));
+		return roster.Any(r => r.EmployeeId == employeeId);
+	}
+
 	public Task<IReadOnlySet<int>> DepartmentEmployeeIdsAsync(int departmentId, CancellationToken ct = default) =>
 		Memo(_departments, departmentId, async () =>
 			(IReadOnlySet<int>)(await source.DepartmentEmployeeIdsAsync(departmentId, ct)).ToHashSet());

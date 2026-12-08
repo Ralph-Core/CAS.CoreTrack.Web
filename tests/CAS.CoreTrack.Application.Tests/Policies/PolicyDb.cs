@@ -97,6 +97,7 @@ public sealed class PolicyDb : IDisposable
 				var session = sp.GetRequiredService<PolicySession>();
 				var directory = Substitute.For<IEmployeeDirectory>();
 				directory.CurrentEmployeeIdAsync(Arg.Any<CancellationToken>()).Returns(_ => session.EmployeeId);
+				directory.IsRosteredAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(c => _people.ContainsKey(c.Arg<int>())); // BR-ACC-010: the seeded people are rostered
 				directory.GetAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(c =>
 					_people.TryGetValue(c.Arg<int>(), out var p)
 						? new EmployeeInfo(c.Arg<int>(), "F", "L", null, p.Department, $"Department{p.Department}", null, true, p.Codes)

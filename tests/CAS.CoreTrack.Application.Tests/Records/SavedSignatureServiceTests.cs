@@ -30,6 +30,7 @@ public class SavedSignatureServiceTests
 	{
 		_clock.Now.Returns(Now);
 		_directory.CurrentEmployeeIdAsync(Arg.Any<CancellationToken>()).Returns(employeeId);
+		_directory.IsRosteredAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(true); // BR-ACC-010
 		_uow.Repository<EmployeeSavedSignature>().Returns(_repo);
 		_repo.Query().Returns(_ => _rows.AsQueryable());
 		_repo.GetByIdAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())

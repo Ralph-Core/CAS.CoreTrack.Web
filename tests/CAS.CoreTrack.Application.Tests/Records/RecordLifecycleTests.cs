@@ -41,6 +41,7 @@ public class RecordLifecycleTests
 	{
 		_clock.Now.Returns(Now);
 		_directory.CurrentEmployeeIdAsync(Arg.Any<CancellationToken>()).Returns(employeeId);
+		_directory.IsRosteredAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(true); // BR-ACC-010
 		return new RecordLifecycle(_scope, _directory, _clock);
 	}
 

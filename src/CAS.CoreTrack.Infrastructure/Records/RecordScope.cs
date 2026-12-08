@@ -121,10 +121,13 @@ public sealed class RecordScope(ICurrentUser currentUser, IEmployeeDirectory dir
 			throw reference.NotFound();
 
 		// BR-ACC-001: create needs a create type that itself reaches the subject.
-		if (ctx.Writers(employeeId, department).Any(policy.CreateTypes.Contains)) return;
+		if (!ctx.Writers(employeeId, department).Any(policy.CreateTypes.Contains))
+			throw new ConflictException(ctx.ReadOnlyFor(employeeId, department) ? ViewOnly
+				: "Your access does not allow creating a record about this employee.");
 
-		throw new ConflictException(ctx.ReadOnlyFor(employeeId, department) ? ViewOnly
-			: "Your access does not allow creating a record about this employee.");
+		// BR-ACC-010 (ADR 0011): last gate, so a 404 or an access 409 never reveals roster membership.
+		if (policy.RequiresRosteredSubject && !await directory.IsRosteredAsync(employeeId, ct))
+			throw new ConflictException("This employee is not on the Team Roster. Add them to a team before creating a record about them.");
 	}
 
 	public async Task EnsureCanEditAsync(ScopePolicy policy, RecordRef reference, [NotNull] IScopedRecord? record,

@@ -55,6 +55,7 @@ public sealed class RecordLifecycleRelationalTests : IDisposable
 			var directory = Substitute.For<IEmployeeDirectory>();
 			directory.CurrentEmployeeIdAsync(Arg.Any<CancellationToken>())
 				.Returns(_ => sp.GetRequiredService<Signer>().EmployeeId);
+				directory.IsRosteredAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(true); // BR-ACC-010
 			return directory;
 		});
 		// Scope is not under test here (RecordScope has its own suites): everyone may sign.

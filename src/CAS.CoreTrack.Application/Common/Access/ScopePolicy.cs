@@ -77,6 +77,13 @@ public sealed record ScopePolicy
 	/// <summary>BR-ACC-004: nobody creates, edits or deletes a record about themselves.</summary>
 	public bool NoSelfRecords { get; init; }
 
+	/// <summary>
+	/// BR-ACC-010 (ADR 0011): a record may only be created about an employee with an active Team Roster
+	/// row on an active team, so a direct API call cannot bypass the roster pickers. Checked last in
+	/// <c>EnsureCanCreateAboutAsync</c>, after the 404 visibility and create-type checks.
+	/// </summary>
+	public bool RequiresRosteredSubject { get; init; }
+
 	/// <summary>Types that may create a record about a subject they reach.</summary>
 	public IReadOnlySet<string> CreateTypes { get => _create; init => _create = Freeze(value); }
 

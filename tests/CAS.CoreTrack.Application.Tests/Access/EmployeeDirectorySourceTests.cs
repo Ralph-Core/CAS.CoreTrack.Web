@@ -129,6 +129,19 @@ public sealed class EmployeeDirectorySourceTests : IDisposable
 	}
 
 	[Fact]
+	public async Task ActiveRoster_FeedsIsRostered_ActiveRowOnActiveTeamOnly()
+	{
+		// BR-ACC-010: IsRostered is answered from these rows, so an inactive row or inactive team must be absent.
+		Exec("INSERT INTO app.RosterTeams VALUES (1, 'A', 1, 50, 1), (2, 'B', 1, 60, 0)");
+		Exec("INSERT INTO app.EmployeeRosters VALUES (1, 10, 'a', 1, NULL, 1), (2, 12, 'c', 1, NULL, 0), (3, 13, 'd', 2, NULL, 1)");
+		var directory = new EmployeeDirectory(_source, NSubstitute.Substitute.For<CAS.CoreTrack.Application.Common.Interfaces.ICurrentUser>());
+		Assert.True(await directory.IsRosteredAsync(10));
+		Assert.False(await directory.IsRosteredAsync(12)); // inactive row
+		Assert.False(await directory.IsRosteredAsync(13)); // inactive team
+		Assert.False(await directory.IsRosteredAsync(14)); // no row
+	}
+
+	[Fact]
 	public async Task DepartmentEmployeeIds_IncludeInactiveEmployees_AndOnlyThatDepartment()
 	{
 		Employee(1);

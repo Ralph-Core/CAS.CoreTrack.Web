@@ -60,6 +60,7 @@ public class ScopePolicyTests
 
 		var directory = Substitute.For<IEmployeeDirectory>();
 		directory.CurrentEmployeeIdAsync(Arg.Any<CancellationToken>()).Returns(callerEmployeeId);
+		directory.IsRosteredAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(true); // BR-ACC-010: no unrostered people here
 		directory.GetAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(call =>
 		{
 			var id = call.Arg<int>();

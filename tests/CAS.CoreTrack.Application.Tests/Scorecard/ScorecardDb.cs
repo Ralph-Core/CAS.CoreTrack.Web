@@ -173,6 +173,7 @@ public sealed class ScorecardDb : IDisposable
 			var session = sp.GetRequiredService<Session>();
 			var directory = Substitute.For<IEmployeeDirectory>();
 			directory.CurrentEmployeeIdAsync(Arg.Any<CancellationToken>()).Returns(_ => (int?)session.EmployeeId);
+			directory.IsRosteredAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(c => People.ContainsKey(c.Arg<int>())); // BR-ACC-010: the seeded people are rostered
 			directory.GetAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(c =>
 				People.TryGetValue(c.Arg<int>(), out var p)
 					? new EmployeeInfo(c.Arg<int>(), "F", "L", null, p.Department, $"Department{p.Department}", null, true, p.Codes)
