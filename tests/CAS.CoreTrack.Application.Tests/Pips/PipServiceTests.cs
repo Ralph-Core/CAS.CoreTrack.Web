@@ -579,10 +579,11 @@ public sealed class PipServiceTests : PipTestBase
 	}
 
 	[Fact]
-	public void The_dropdowns_reuse_the_scorecard_service_whose_policy_is_the_pip_policy()
+	public void The_dropdowns_use_the_roster_picker_with_the_pip_policy()
 	{
-		// PipsController's dropdowns/* call IScorecardDropdownService, scoped by ScorecardReader.Policy: that is only right
-		// while it is the same policy as PipReader.Policy (both readers are internal, hence reflection).
+		// PipsController's dropdowns/* call IRosterPickerService with PipReader.Policy. The Scorecard picker tests pin
+		// ScorecardReader.Policy, so they speak for PIP only while the two are the same policy
+		// (both readers are internal, hence reflection).
 		static object Policy(string reader) =>
 			typeof(IPipService).Assembly.GetType($"CAS.CoreTrack.Application.Features.{reader}", throwOnError: true)!
 				.GetField("Policy", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)!.GetValue(null)!;

@@ -1,9 +1,12 @@
+using CAS.CoreTrack.Application.Common.Access;
 using CAS.CoreTrack.Application.Common.Models;
 using CAS.CoreTrack.Application.Features.PerformanceEvaluations;
 using CAS.CoreTrack.Application.Features.Scorecards;
+using CAS.CoreTrack.Application.Features.Shared.Roster;
 using CAS.CoreTrack.Web.Server.Authorization;
 using CAS.CoreTrack.Web.Server.Filters;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 
 namespace CAS.CoreTrack.Web.Server.Controllers;
 
@@ -17,7 +20,7 @@ namespace CAS.CoreTrack.Web.Server.Controllers;
 public class PerformanceEvaluationsController(
 	IPerformanceEvaluationService service,
 	IEvaluationDocumentService documents,
-	IEvaluationDropdownService dropdowns) : ApiControllerBase
+	IRosterPickerService pickers) : ApiControllerBase
 {
 	[HttpPost("table")]
 	[ReadDuringPreview] // a read sent as POST: allowed during an Admin role preview
@@ -110,20 +113,30 @@ public class PerformanceEvaluationsController(
 	public async Task<ActionResult<ApiResponse>> Email(int id, CancellationToken ct) =>
 		Ok(await documents.SendEmailAsync(id, ct));
 
+	// The pickers come from the Team Roster (ADR 0011). Departments and business units also drive the table filters, so
+	// they use ScopePolicies.PerformanceEvaluation with the department as the record department: HR's filters offer the
+	// SFR3 departments (BR-PEV-011).
+	/// <summary>Departments to filter or create in. HR sees the SFR3 departments (BR-PEV-011).</summary>
 	[HttpGet("dropdowns/departments")]
 	[HasPermission("performanceevaluation.view")]
 	public async Task<ActionResult<ApiResponse<List<DropDownDto>>>> GetDepartments(CancellationToken ct) =>
-		Ok(await dropdowns.GetDepartmentsAsync(ct));
+		Ok(await pickers.GetDepartmentsAsync(ScopePolicies.PerformanceEvaluation, ct));
 
+	/// <summary>Business units (roster teams) of a department, under the same policy as the departments.</summary>
 	[HttpGet("dropdowns/business-units")]
 	[HasPermission("performanceevaluation.view")]
 	public async Task<ActionResult<ApiResponse<List<DropDownDto>>>> GetBusinessUnits(
 		[FromQuery] int departmentId, CancellationToken ct) =>
-		Ok(await dropdowns.GetBusinessUnitsAsync(departmentId, ct));
+		Ok(await pickers.GetBusinessUnitsAsync(ScopePolicies.PerformanceEvaluation, departmentId, ct));
 
+	/// <summary>
+	/// The create picker: <see cref="ScopePolicies.EmployeeRecord"/>, the PEV matrix without HR's view-only reach, so HR is
+	/// never offered a subject and a Team Lead who also holds HR is never offered someone they cannot evaluate. Never the
+	/// caller (BR-ACC-004). The business unit is required (ADR 0011, Ruling R6): a missing one is a 400, not an empty list.
+	/// </summary>
 	[HttpGet("dropdowns/employees")]
 	[HasPermission("performanceevaluation.view")]
 	public async Task<ActionResult<ApiResponse<List<DropDownDto>>>> GetEmployees(
-		[FromQuery] int departmentId, [FromQuery] int? businessUnitId, CancellationToken ct) =>
-		Ok(await dropdowns.GetEmployeesAsync(departmentId, businessUnitId, ct));
+		[FromQuery] int departmentId, [FromQuery, BindRequired] int businessUnitId, CancellationToken ct) =>
+		Ok(await pickers.GetEmployeesAsync(ScopePolicies.EmployeeRecord, departmentId, businessUnitId, ct));
 }

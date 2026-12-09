@@ -4,6 +4,7 @@ using CAS.CoreTrack.Application.Common.Exceptions;
 using CAS.CoreTrack.Application.Common.Models;
 using CAS.CoreTrack.Application.Common.Records;
 using CAS.CoreTrack.Application.Features.PerformanceEvaluations;
+using CAS.CoreTrack.Application.Features.Shared.Roster;
 using CAS.CoreTrack.Application.Tests.Scorecard;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -978,19 +979,30 @@ public sealed class EvaluationServiceTests : IDisposable
 	{
 		await using (var hr = _db.Request(Hr))
 		{
-			var dropdowns = hr.ServiceProvider.GetRequiredService<IEvaluationDropdownService>();
-			// The SFR3 department, plus HR's own (self-reach, BR-ACC-002: their own My Records).
-			Assert.Equal([Sfr3Department, OtherDepartment], (await dropdowns.GetDepartmentsAsync()).Data!.Select(d => d.Id));
-			Assert.Equal([AlphaTeam], (await dropdowns.GetBusinessUnitsAsync(Sfr3Department)).Data!.Select(u => u.Id));
-			Assert.Empty((await dropdowns.GetEmployeesAsync(Sfr3Department, null)).Data!); // HR creates about no one
+			var pickers = hr.ServiceProvider.GetRequiredService<IRosterPickerService>();
+			// The SFR3 department only. The pickers list roster teams (ADR 0011) and HR is on no roster team, so their
+			// self-reach (BR-ACC-002, their own My Records) no longer adds department 7 to the filters as the HRIS view did.
+			Assert.Equal([Sfr3Department], (await pickers.GetDepartmentsAsync(ScopePolicies.PerformanceEvaluation)).Data!.Select(d => d.Id));
+			Assert.Equal([RosterAlpha], (await pickers.GetBusinessUnitsAsync(ScopePolicies.PerformanceEvaluation, Sfr3Department)).Data!.Select(u => u.Id));
+			Assert.Empty((await pickers.GetEmployeesAsync(ScopePolicies.EmployeeRecord, Sfr3Department, RosterAlpha)).Data!); // HR creates about no one
 		}
 
 		await using var tlHr = _db.Request(TlB, AccessTypeCodes.TeamLead, AccessTypeCodes.HrPersonnel);
-		var picker = tlHr.ServiceProvider.GetRequiredService<IEvaluationDropdownService>();
+		var picker = tlHr.ServiceProvider.GetRequiredService<IRosterPickerService>();
 		// TL B + HR: filters show both departments, but only TL B's own team can be evaluated.
-		Assert.Equal([Sfr3Department, OtherDepartment], (await picker.GetDepartmentsAsync()).Data!.Select(d => d.Id));
-		Assert.Empty((await picker.GetEmployeesAsync(Sfr3Department, null)).Data!);
-		Assert.Equal([Agent20], (await picker.GetEmployeesAsync(OtherDepartment, null)).Data!.Select(e => e.Id));
+		Assert.Equal([Sfr3Department, OtherDepartment], (await picker.GetDepartmentsAsync(ScopePolicies.PerformanceEvaluation)).Data!.Select(d => d.Id));
+		Assert.Empty((await picker.GetEmployeesAsync(ScopePolicies.EmployeeRecord, Sfr3Department, RosterAlpha)).Data!);
+		Assert.Equal([Agent20], (await picker.GetEmployeesAsync(ScopePolicies.EmployeeRecord, OtherDepartment, RosterBravo)).Data!.Select(e => e.Id));
+	}
+
+	[Fact]
+	public async Task Hr_filters_offer_the_sfr3_roster_departments()
+	{
+		await using var hr = _db.Request(Hr);
+		var pickers = hr.ServiceProvider.GetRequiredService<IRosterPickerService>();
+
+		Assert.Contains(Sfr3Department, (await pickers.GetDepartmentsAsync(ScopePolicies.PerformanceEvaluation)).Data!.Select(d => d.Id));
+		Assert.Empty((await pickers.GetEmployeesAsync(ScopePolicies.EmployeeRecord, Sfr3Department, RosterAlpha)).Data!);
 	}
 
 	[Fact]

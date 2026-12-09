@@ -1,9 +1,12 @@
+using CAS.CoreTrack.Application.Common.Access;
 using CAS.CoreTrack.Application.Common.Models;
 using CAS.CoreTrack.Application.Features.Pips;
 using CAS.CoreTrack.Application.Features.Scorecards;
+using CAS.CoreTrack.Application.Features.Shared.Roster;
 using CAS.CoreTrack.Web.Server.Authorization;
 using CAS.CoreTrack.Web.Server.Filters;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 
 namespace CAS.CoreTrack.Web.Server.Controllers;
 
@@ -17,7 +20,7 @@ public class PipsController(
 	IPipService service,
 	IPipCheckInService checkIns,
 	IPipDocumentService documents,
-	IScorecardDropdownService dropdowns) : ApiControllerBase
+	IRosterPickerService pickers) : ApiControllerBase
 {
 	/// <summary>
 	/// BR-PIP-002: up to 20 issues of two rich fields each. Each field allows 6 images of 1 MB (BR-SCR-007 limits), so
@@ -138,25 +141,25 @@ public class PipsController(
 		return File(pdf.Content, PipPdfFile.ContentType, pdf.FileName);
 	}
 
-	// The pickers: PIP's scope policy is ScopePolicies.EmployeeRecord, the Scorecard's, so the Scorecard's scoped
-	// pickers are reused under pip.view (one picker implementation per policy), as Coaching does.
+	// The pickers come from the Team Roster (ADR 0011), scoped by PIP's policy, ScopePolicies.EmployeeRecord
+	// (PipReader.Policy; the reader is internal to Application, and a test pins the two as the same).
 
 	[HttpGet("dropdowns/departments")]
 	[HasPermission("pip.view")]
 	public async Task<ActionResult<ApiResponse<List<DropDownDto>>>> GetDepartments(CancellationToken ct) =>
-		Ok(await dropdowns.GetDepartmentsAsync(ct));
+		Ok(await pickers.GetDepartmentsAsync(ScopePolicies.EmployeeRecord, ct));
 
 	[HttpGet("dropdowns/business-units")]
 	[HasPermission("pip.view")]
 	public async Task<ActionResult<ApiResponse<List<DropDownDto>>>> GetBusinessUnits(
 		[FromQuery] int departmentId, CancellationToken ct) =>
-		Ok(await dropdowns.GetBusinessUnitsAsync(departmentId, ct));
+		Ok(await pickers.GetBusinessUnitsAsync(ScopePolicies.EmployeeRecord, departmentId, ct));
 
 	[HttpGet("dropdowns/employees")]
 	[HasPermission("pip.view")]
 	public async Task<ActionResult<ApiResponse<List<DropDownDto>>>> GetEmployees(
-		[FromQuery] int departmentId, [FromQuery] int? businessUnitId, CancellationToken ct) =>
-		Ok(await dropdowns.GetEmployeesAsync(departmentId, businessUnitId, ct));
+		[FromQuery] int departmentId, [FromQuery, BindRequired] int businessUnitId, CancellationToken ct) =>
+		Ok(await pickers.GetEmployeesAsync(ScopePolicies.EmployeeRecord, departmentId, businessUnitId, ct));
 
 	/// <summary>Ruling R7: the L1 / L2 Manager picker (entry and edit forms only).</summary>
 	[HttpGet("dropdowns/managers")]

@@ -960,10 +960,11 @@ public sealed class CoachingServiceTests : IDisposable
 	}
 
 	[Fact]
-	public void The_dropdowns_reuse_the_scorecard_service_whose_policy_is_the_coaching_policy()
+	public void The_dropdowns_use_the_roster_picker_with_the_coaching_policy()
 	{
-		// CoachingController's dropdowns/* call IScorecardDropdownService, scoped by ScorecardReader.Policy: that is only
-		// right while it is the same policy as CoachingReader.Policy (both readers are internal, hence reflection).
+		// CoachingController's dropdowns/* call IRosterPickerService with CoachingReader.Policy. The Scorecard picker
+		// tests pin ScorecardReader.Policy, so they speak for Coaching only while the two are the same policy
+		// (both readers are internal, hence reflection).
 		static object Policy(string reader) =>
 			typeof(ICoachingService).Assembly.GetType($"CAS.CoreTrack.Application.Features.{reader}", throwOnError: true)!
 				.GetField("Policy", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)!.GetValue(null)!;

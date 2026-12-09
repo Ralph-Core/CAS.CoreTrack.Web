@@ -1,8 +1,10 @@
+using CAS.CoreTrack.Application.Common.Access;
 using CAS.CoreTrack.Application.Common.Documents;
 using CAS.CoreTrack.Application.Common.Exceptions;
 using CAS.CoreTrack.Application.Common.Models;
 using CAS.CoreTrack.Application.Common.Records;
 using CAS.CoreTrack.Application.Features.Scorecards;
+using CAS.CoreTrack.Application.Features.Shared.Roster;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using static CAS.CoreTrack.Application.Tests.Scorecard.ScorecardDb;
@@ -1045,29 +1047,31 @@ public sealed class ScorecardServiceTests : IDisposable
 	public async Task Dropdowns_offer_only_reachable_employees_never_the_caller()
 	{
 		await using var request = _db.Request(TlA);
-		var dropdowns = request.ServiceProvider.GetRequiredService<IScorecardDropdownService>();
+		var pickers = request.ServiceProvider.GetRequiredService<IRosterPickerService>();
+		var policy = ScopePolicies.EmployeeRecord; // == ScorecardReader.Policy (internal reader; pinned in CoachingServiceTests)
 
-		var departments = (await dropdowns.GetDepartmentsAsync()).Data!;
-		var units = (await dropdowns.GetBusinessUnitsAsync(Sfr3Department)).Data!;
-		var employees = (await dropdowns.GetEmployeesAsync(Sfr3Department, AlphaTeam)).Data!;
+		var departments = (await pickers.GetDepartmentsAsync(policy)).Data!;
+		var units = (await pickers.GetBusinessUnitsAsync(policy, Sfr3Department)).Data!;
+		var employees = (await pickers.GetEmployeesAsync(policy, Sfr3Department, RosterAlpha)).Data!;
 
 		Assert.Equal([new DropDownDto(Sfr3Department, "Department19")], departments);
-		Assert.Equal([new DropDownDto(AlphaTeam, "Team100")], units);
-		Assert.Equal([Agent10, Agent11], employees.Select(e => e.Id));   // TlA (same team, the caller) excluded
-		Assert.Equal("First10 Last10", employees[0].Name);
-		Assert.Empty((await dropdowns.GetEmployeesAsync(OtherDepartment, null)).Data!);
+		Assert.Equal([new DropDownDto(RosterAlpha, "RosterAlpha")], units);
+		Assert.Equal([Agent10, Agent11], employees.Select(e => e.Id));   // TlA (the caller) excluded
+		Assert.Equal("Last10, First10", employees[0].Name);              // the roster's EmployeeName
+		Assert.Empty((await pickers.GetEmployeesAsync(policy, OtherDepartment, RosterBravo)).Data!);
 	}
 
 	[Fact]
-	public async Task Dropdowns_for_admin_list_every_operations_department()
+	public async Task Dropdowns_for_admin_list_every_roster_department()
 	{
 		await using var request = _db.Request(Admin);
-		var dropdowns = request.ServiceProvider.GetRequiredService<IScorecardDropdownService>();
+		var pickers = request.ServiceProvider.GetRequiredService<IRosterPickerService>();
+		var policy = ScopePolicies.EmployeeRecord; // == ScorecardReader.Policy (internal reader; pinned in CoachingServiceTests)
 
-		var departments = (await dropdowns.GetDepartmentsAsync()).Data!;
-		var employees = (await dropdowns.GetEmployeesAsync(OtherDepartment, null)).Data!;
+		var departments = (await pickers.GetDepartmentsAsync(policy)).Data!;
+		var employees = (await pickers.GetEmployeesAsync(policy, OtherDepartment, RosterBravo)).Data!;
 
 		Assert.Equal([Sfr3Department, OtherDepartment], departments.Select(d => d.Id)); // by name: "Department19" < "Department7"
-		Assert.Equal([Agent20, TlB, Hr], employees.Select(e => e.Id)); // by name; Admin (dept 7) excluded: never the caller
+		Assert.Equal([Agent20], employees.Select(e => e.Id)); // everyone rostered on RosterBravo (the harness rosters only the team members)
 	}
 }
