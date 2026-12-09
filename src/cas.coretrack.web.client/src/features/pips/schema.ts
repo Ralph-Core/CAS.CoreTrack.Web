@@ -64,7 +64,8 @@ const pipFields = {
 /** Data entry: Department (filters the employee list; not sent), Business Unit (filter), Employee, then the PIP. */
 export const pipEntrySchema = yup.object({
   departmentId: yup.number().required().min(1, PIP_MESSAGES.departmentRequired),
-  businessUnitId: yup.number().nullable().defined(),
+  // Required (ISS-001): the Employee list is one roster team's members; not sent.
+  businessUnitId: yup.number().nullable().defined().test("business-unit", PIP_MESSAGES.businessUnitRequired, (value) => value !== null && value > 0),
   employeeId: yup.number().required().min(1, PIP_MESSAGES.employeeRequired),
   ...pipFields,
   supervisorSignature: yup.string().defined().required(PIP_MESSAGES.supervisorSignatureRequired),

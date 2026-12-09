@@ -110,8 +110,8 @@ export function useEvaluationEmployees(
 ): UseQueryResult<DropDownDto[], ApiError> {
   return useQuery({
     queryKey: [...keys.all, "dropdowns", "employees", departmentId, businessUnitId],
-    queryFn: () => performanceEvaluationsApi.getEmployees(departmentId as number, businessUnitId ?? undefined),
-    enabled: departmentId !== null && departmentId > 0,
+    queryFn: () => performanceEvaluationsApi.getEmployees(departmentId as number, businessUnitId as number),
+    enabled: departmentId !== null && departmentId > 0 && businessUnitId !== null && businessUnitId > 0,
   });
 }
 

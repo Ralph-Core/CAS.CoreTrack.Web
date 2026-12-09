@@ -10,6 +10,7 @@ import { SUPERVISOR_COMMENT_IMAGE_MESSAGES, SUPERVISOR_COMMENT_LIMITS } from "@f
  */
 export const SCORECARD_MESSAGES = {
   departmentRequired: "Campaign/Department is required.",
+  businessUnitRequired: "Business Unit is required.",
   employeeRequired: "Employee is required.",
   evaluationDateRequired: "Evaluation date is required.",
   periodRequired: "Evaluation period is required.",
@@ -52,8 +53,8 @@ export function supervisorCommentProblem(value: string | null | undefined): stri
 /** BR-SCR-001: department, employee, evaluation date, period, supervisor comments and signature. */
 export const scorecardEntrySchema = yup.object({
   departmentId: yup.number().required().min(1, SCORECARD_MESSAGES.departmentRequired),
-  /** Optional filter for the employee list; not sent. */
-  businessUnitId: yup.number().nullable().defined(),
+  /** Required (ISS-001): the Employee list is one roster team's members; not sent. */
+  businessUnitId: yup.number().nullable().defined().test("business-unit", SCORECARD_MESSAGES.businessUnitRequired, (value) => value !== null && value > 0),
   employeeId: yup.number().required().min(1, SCORECARD_MESSAGES.employeeRequired),
   evaluationDate: yup.string().defined().required(SCORECARD_MESSAGES.evaluationDateRequired),
   // One message for a missing end, a missing start or start after end, on the start field (server key).

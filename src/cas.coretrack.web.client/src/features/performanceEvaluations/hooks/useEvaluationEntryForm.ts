@@ -5,6 +5,7 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { applyServerErrors } from "@shared/lib/applyServerErrors";
 import { apiErrorMessage } from "@shared/coretrack/lib/recordErrors";
+import { useSingleOptionDefault } from "@shared/coretrack/hooks/useSingleOptionDefault";
 import type { DateRange } from "@shared/coretrack/lib/period";
 import { isValidPeriod } from "@features/scorecards/schema";
 import { responsesFor, scorePreview, sectionsFromTemplate, toScoreRequests } from "@features/performanceEvaluations/lib/assessment";
@@ -76,6 +77,10 @@ export function useEvaluationEntryForm() {
     setValue("businessUnitId", id);
     setValue("employeeId", 0);
   }
+
+  // ISS-001: a caller who reaches exactly one department (or one roster team) has it selected already.
+  useSingleOptionDefault(departments.data, departmentId, changeDepartment);
+  useSingleOptionDefault(businessUnits.data, businessUnitId, changeBusinessUnit);
 
   function changePeriod(range: DateRange) {
     setValue("periodStartDate", range.start, revalidate);

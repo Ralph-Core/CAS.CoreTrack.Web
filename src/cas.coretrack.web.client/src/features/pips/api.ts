@@ -69,7 +69,8 @@ export const pipsApi = {
   getBusinessUnits: (departmentId: number) =>
     request<DropDownDto[]>({ url: `${base}/dropdowns/business-units`, method: "GET", params: { departmentId } }),
 
-  getEmployees: (departmentId: number, businessUnitId?: number) =>
+  /** Both ids are required: the server lists the roster members of one team (BR-ACC-010). */
+  getEmployees: (departmentId: number, businessUnitId: number) =>
     request<DropDownDto[]>({ url: `${base}/dropdowns/employees`, method: "GET", params: { departmentId, businessUnitId } }),
 
   /** GET /dropdowns/managers (pip.create): the L1 / L2 Manager picker. */

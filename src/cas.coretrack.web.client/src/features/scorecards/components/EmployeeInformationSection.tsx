@@ -87,7 +87,7 @@ export function ChoiceField({ label, value, options, onChange, required, clearLa
 
 /**
  * Employee Information, inline (prototype; the old portal used a dialog): the old dialog's fields
- * in its order. Campaign/Department, Business Unit (optional), Employee Name, Evaluation Date,
+ * in its order. Campaign/Department, Business Unit (required: the Employee list is that roster team's members), Employee Name, Evaluation Date,
  * Evaluation Period. Shared by Performance Evaluation's entry form, whose values carry the same fields.
  */
 export function EmployeeInformationSection<TValues extends EmployeeInformationValues>({
@@ -114,8 +114,8 @@ export function EmployeeInformationSection<TValues extends EmployeeInformationVa
           onChange={(id) => entry.changeDepartment(id ?? 0)}
         />
         <ChoiceField
-          label="Business Unit" value={businessUnitId} options={businessUnits.data}
-          clearLabel="All business units" disabled={!departmentId} loading={businessUnits.isLoading}
+          label="Business Unit" required value={businessUnitId} options={businessUnits.data}
+          disabled={!(departmentId > 0)} loading={businessUnits.isLoading} error={errors.businessUnitId?.message}
           onChange={entry.changeBusinessUnit}
         />
       </div>
@@ -125,7 +125,7 @@ export function EmployeeInformationSection<TValues extends EmployeeInformationVa
         render={({ field, fieldState }) => (
           <ChoiceField
             label="Employee Name" required value={field.value} options={employees.data}
-            disabled={!departmentId} loading={employees.isFetching} error={fieldState.error?.message}
+            disabled={!(departmentId > 0 && businessUnitId !== null && businessUnitId > 0)} loading={employees.isFetching} error={fieldState.error?.message}
             onChange={(id) => field.onChange(id ?? 0)}
           />
         )}

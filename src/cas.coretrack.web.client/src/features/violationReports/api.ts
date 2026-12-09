@@ -66,9 +66,9 @@ export const ovrApi = {
   getBusinessUnits: (departmentId: number) =>
     request<DropDownDto[]>({ url: `${base}/dropdowns/business-units`, method: "GET", params: { departmentId } }),
 
-  /** GET /dropdowns/employees: the department is optional here (BR-OVR-002); never the caller. */
-  getEmployees: (departmentId?: number) =>
-    request<DropDownDto[]>({ url: `${base}/dropdowns/employees`, method: "GET", params: { departmentId } }),
+  /** GET /dropdowns/employees: both ids are required, the roster members of one team (BR-OVR-002, BR-ACC-010); never the caller. */
+  getEmployees: (departmentId: number, businessUnitId: number) =>
+    request<DropDownDto[]>({ url: `${base}/dropdowns/employees`, method: "GET", params: { departmentId, businessUnitId } }),
 
   /** GET /dropdowns/team-leads (ovr.create): active operations Team Leads and Managers. */
   getTeamLeads: () => request<DropDownDto[]>({ url: `${base}/dropdowns/team-leads`, method: "GET" }),

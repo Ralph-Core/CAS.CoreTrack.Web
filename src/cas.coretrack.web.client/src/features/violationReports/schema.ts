@@ -75,9 +75,13 @@ const reportFields = {
   additionalNotes: writeUp("additionalNotes"),
 };
 
-/** Data entry: Department only narrows the employee list (not sent); the supervisor signature is optional (BR-OVR-003). */
+/**
+ * Data entry: Department and Business Unit (the roster team) narrow the employee list and are not sent; the supervisor
+ * signature is optional (BR-OVR-003).
+ */
 export const ovrEntrySchema = yup.object({
-  departmentId: yup.number().required(),
+  departmentId: yup.number().required().min(1, OVR_MESSAGES.departmentRequired),
+  businessUnitId: yup.number().nullable().defined().test("business-unit", OVR_MESSAGES.businessUnitRequired, (value) => value !== null && value > 0),
   ...reportFields,
   supervisorSignature: yup.string().defined(),
 });

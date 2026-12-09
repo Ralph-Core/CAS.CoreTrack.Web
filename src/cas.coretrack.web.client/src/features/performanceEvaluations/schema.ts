@@ -67,8 +67,8 @@ const editableFields = {
 /** BR-PEV-006 / BR-SCR-001: Scorecard's header, every criterion scored, the action plan, the supervisor's signature. */
 export const evaluationEntrySchema = yup.object({
   departmentId: yup.number().required().min(1, SCORECARD_MESSAGES.departmentRequired),
-  /** Optional filter for the employee list; not sent. */
-  businessUnitId: yup.number().nullable().defined(),
+  /** Required (ISS-001): the Employee list is one roster team's members; not sent. */
+  businessUnitId: yup.number().nullable().defined().test("business-unit", SCORECARD_MESSAGES.businessUnitRequired, (value) => value !== null && value > 0),
   employeeId: yup.number().required().min(1, SCORECARD_MESSAGES.employeeRequired),
   evaluationDate: yup.string().defined().required(SCORECARD_MESSAGES.evaluationDateRequired),
   periodStartDate: yup

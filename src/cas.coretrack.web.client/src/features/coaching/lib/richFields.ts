@@ -27,6 +27,7 @@ export interface CoachingRichField<TName extends CoachingRichFieldName = Coachin
 /** `CoachingMessages` required texts (old validation.js and EmployeeAcknowledgement.jsx, verbatim). */
 export const COACHING_MESSAGES = {
   departmentRequired: "Campaign/Department is required.",
+  businessUnitRequired: "Business Unit is required.",
   employeeRequired: "Employee Name is required.",
   perfConcernsRequired: "Performance Concerns or Issues are required.",
   supervisorNotesRequired: "Supervisor Notes are required.",

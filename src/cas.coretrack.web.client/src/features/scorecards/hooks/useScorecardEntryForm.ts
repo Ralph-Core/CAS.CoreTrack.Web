@@ -5,6 +5,7 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { applyServerErrors } from "@shared/lib/applyServerErrors";
 import { apiErrorMessage } from "@shared/coretrack/lib/recordErrors";
+import { useSingleOptionDefault } from "@shared/coretrack/hooks/useSingleOptionDefault";
 import type { DateRange } from "@shared/coretrack/lib/period";
 import { scorecardPath } from "@features/scorecards/lib/scorecardRules";
 import {
@@ -16,8 +17,9 @@ import {
 
 /**
  * The data-entry form (BR-SCR-001): the Employee Information pickers, the live Summary Report for
- * the chosen employee and period, and the submit. Changing the department clears the business unit
- * and the employee, reloads both lists and picks the first employee (prototype).
+ * the chosen employee and period, and the submit. The business unit is required and the
+ * employee list is that roster team's members (ISS-001): changing the department clears the business unit and the
+ * employee, changing the business unit clears the employee, and the list then picks its first employee (prototype).
  */
 export function useScorecardEntryForm() {
   const navigate = useNavigate();
@@ -59,6 +61,10 @@ export function useScorecardEntryForm() {
     setValue("businessUnitId", id);
     setValue("employeeId", 0);
   }
+
+  // ISS-001: a caller who reaches exactly one department (or one roster team) has it selected already.
+  useSingleOptionDefault(departments.data, departmentId, changeDepartment);
+  useSingleOptionDefault(businessUnits.data, businessUnitId, changeBusinessUnit);
 
   function changePeriod(range: DateRange) {
     setValue("periodStartDate", range.start, revalidate);

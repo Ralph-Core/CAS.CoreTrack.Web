@@ -6,22 +6,24 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { applyServerErrors } from "@shared/lib/applyServerErrors";
 import { apiErrorMessage } from "@shared/coretrack/lib/recordErrors";
+import { useSingleOptionDefault } from "@shared/coretrack/hooks/useSingleOptionDefault";
 import { useOvrTickCascade } from "@features/violationReports/hooks/useOvrTickCascade";
 import { NO_KEPT, toTickRequests } from "@features/violationReports/lib/cascade";
 import { isStaleTick, remapOvrErrors, tickFieldNames } from "@features/violationReports/lib/formErrors";
 import { ovrPath } from "@features/violationReports/lib/ovrRules";
 import {
-  ovrQueries, useOvrDepartments, useOvrEmployees, useOvrPlacement, useOvrTeamLeads,
+  ovrQueries, useOvrBusinessUnits, useOvrDepartments, useOvrEmployees, useOvrPlacement, useOvrTeamLeads,
 } from "@features/violationReports/queries";
 import { ovrContentDefaults, ovrEntrySchema, type OvrContentValues, type OvrEntryValues } from "@features/violationReports/schema";
 
 const FIELDS = Object.keys(ovrEntrySchema.fields);
 
 /**
- * The data-entry form (BR-OVR-001..003). The Department only narrows the Employee Name list (no department lists
- * every employee the caller may report on); picking the employee fills the read-only Position and, when no
- * department is chosen, the Department (BR-OVR-002). Neither is sent: the server copies them from HRIS. The
- * supervisor signature is optional (BR-OVR-003).
+ * The data-entry form (BR-OVR-001..003). Department, then Business Unit (the roster team), narrow the Employee Name
+ * list to that team's members: changing the Department clears the Business Unit and the employee, changing the
+ * Business Unit clears the employee (ISS-001). Picking the employee fills the read-only Position only (BR-OVR-002);
+ * the department and business unit are never sent (the create request has no such field, and the server copies the
+ * department from HRIS). The supervisor signature is optional (BR-OVR-003).
  */
 export function useOvrEntryForm() {
   const navigate = useNavigate();
@@ -29,14 +31,15 @@ export function useOvrEntryForm() {
   const queryClient = useQueryClient();
   const form = useForm<OvrEntryValues>({
     resolver: yupResolver(ovrEntrySchema),
-    defaultValues: { departmentId: 0, ...ovrContentDefaults, supervisorSignature: "" },
+    defaultValues: { departmentId: 0, businessUnitId: null, ...ovrContentDefaults, supervisorSignature: "" },
     mode: "onSubmit",
   });
-  const { control, setValue, getValues } = form;
-  const [departmentId, employeeId] = useWatch({ control, name: ["departmentId", "employeeId"] });
+  const { control, setValue, getValues, formState } = form;
+  const [departmentId, businessUnitId, employeeId] = useWatch({ control, name: ["departmentId", "businessUnitId", "employeeId"] });
 
   const departments = useOvrDepartments();
-  const employees = useOvrEmployees(departmentId > 0 ? departmentId : null);
+  const businessUnits = useOvrBusinessUnits(departmentId > 0 ? departmentId : null);
+  const employees = useOvrEmployees(departmentId > 0 ? departmentId : null, businessUnitId ?? null);
   const teamLeads = useOvrTeamLeads();
   const placement = useOvrPlacement(employeeId > 0 ? employeeId : null);
   // The cascade, team-lead and write-up sections are shared with the edit page, whose values carry the same fields;
@@ -44,20 +47,28 @@ export function useOvrEntryForm() {
   const content = form as unknown as UseFormReturn<OvrContentValues>;
   const cascade = useOvrTickCascade(content, NO_KEPT);
 
-  // A department that no longer lists the chosen employee clears the choice.
+  // A team that no longer lists the chosen employee clears the choice.
   useEffect(() => {
     const list = employees.data;
-    if (!list || employees.isPlaceholderData) return;
+    if (!list) return;
     const chosen = getValues("employeeId");
     if (chosen > 0 && !list.some((option) => option.id === chosen)) setValue("employeeId", 0);
-  }, [employees.data, employees.isPlaceholderData, getValues, setValue]);
+  }, [employees.data, getValues, setValue]);
 
-  // BR-OVR-002: with no department chosen, the picked employee's department fills it in.
-  useEffect(() => {
-    const found = placement.data;
-    if (!found?.departmentId || getValues("departmentId") > 0 || found.employeeId !== getValues("employeeId")) return;
-    if (departments.data?.some((d) => d.id === found.departmentId)) setValue("departmentId", found.departmentId);
-  }, [placement.data, departments.data, getValues, setValue]);
+  function changeDepartment(id: number | null) {
+    setValue("departmentId", id ?? 0, { shouldValidate: formState.isSubmitted });
+    setValue("businessUnitId", null);
+    setValue("employeeId", 0);
+  }
+
+  function changeBusinessUnit(id: number | null) {
+    setValue("businessUnitId", id, { shouldValidate: formState.isSubmitted });
+    setValue("employeeId", 0);
+  }
+
+  // ISS-001: a caller who reaches exactly one department (or one roster team) has it selected already.
+  useSingleOptionDefault(departments.data, departmentId, changeDepartment);
+  useSingleOptionDefault(businessUnits.data, businessUnitId, changeBusinessUnit);
 
   const position = placement.data?.employeeId === employeeId ? placement.data.positionTitle : null;
 
@@ -84,8 +95,8 @@ export function useOvrEntryForm() {
   });
 
   return {
-    form, content, cascade, departmentId, departments, employees, teamLeads, position,
-    changeDepartment: (id: number | null) => setValue("departmentId", id ?? 0),
+    form, content, cascade, departmentId, businessUnitId, departments, businessUnits, employees, teamLeads, position,
+    changeDepartment, changeBusinessUnit,
     submit, isSubmitting: create.isPending,
   };
 }

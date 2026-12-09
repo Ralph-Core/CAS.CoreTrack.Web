@@ -5,6 +5,7 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { applyServerErrors } from "@shared/lib/applyServerErrors";
 import { apiErrorMessage } from "@shared/coretrack/lib/recordErrors";
+import { useSingleOptionDefault } from "@shared/coretrack/hooks/useSingleOptionDefault";
 import { emptyIssues, issueFieldNames, remapIssueErrors, toIssueRequests } from "@features/pips/lib/issues";
 import { pipPath } from "@features/pips/lib/pipRules";
 import { pipQueries, usePipBusinessUnits, usePipDepartments, usePipEmployees, usePipManagers } from "@features/pips/queries";
@@ -57,6 +58,10 @@ export function usePipEntryForm(pipForm: PipFormDto) {
     setValue("businessUnitId", id);
     setValue("employeeId", 0);
   }
+
+  // ISS-001: a caller who reaches exactly one department (or one roster team) has it selected already.
+  useSingleOptionDefault(departments.data, departmentId, changeDepartment);
+  useSingleOptionDefault(businessUnits.data, businessUnitId, changeBusinessUnit);
 
   const submit = form.handleSubmit(async (values) => {
     try {

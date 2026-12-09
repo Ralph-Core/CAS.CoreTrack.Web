@@ -1,4 +1,4 @@
-import { Controller } from "react-hook-form";
+import { Controller, useWatch } from "react-hook-form";
 import { useAuth } from "@app/providers/AuthProvider";
 import { FormSection } from "@shared/coretrack/components/FormSection";
 import { ChoiceField } from "@features/scorecards/components/EmployeeInformationSection";
@@ -8,7 +8,7 @@ import type { PipEntry } from "@features/pips/hooks/usePipEntryForm";
 import type { PipDetailDto } from "@features/pips/types";
 
 /**
- * Employee Information (old form: Department, Employee, L1 Manager, L2 Manager). Department and Business Unit only
+ * Employee Information (old form: Department, Employee, L1 Manager, L2 Manager). Department, then Business Unit (the roster team),
  * narrow the employee list; the PIP is saved under the employee's placement department, which the server resolves
  * (BR-PIP-007).
  */
@@ -16,6 +16,7 @@ export function EmployeeFormSection({ entry }: { entry: PipEntry }) {
   const { form, departments, businessUnits, employees } = entry;
   const { errors } = form.formState;
   const hasDepartment = entry.departmentId > 0;
+  const businessUnitId = useWatch({ control: form.control, name: "businessUnitId" }) ?? 0;
   return (
     <FormSection
       title="Employee Information"
@@ -31,8 +32,9 @@ export function EmployeeFormSection({ entry }: { entry: PipEntry }) {
           name="businessUnitId"
           render={({ field }) => (
             <ChoiceField
-              label="Business Unit" value={field.value} options={businessUnits.data} clearLabel="All business units"
-              disabled={!hasDepartment} loading={businessUnits.isLoading} onChange={entry.changeBusinessUnit}
+              label="Business Unit" required value={field.value} options={businessUnits.data}
+              disabled={!hasDepartment} loading={businessUnits.isLoading} error={errors.businessUnitId?.message}
+              onChange={entry.changeBusinessUnit}
             />
           )}
         />
@@ -43,7 +45,7 @@ export function EmployeeFormSection({ entry }: { entry: PipEntry }) {
         render={({ field, fieldState }) => (
           <ChoiceField
             label="Employee" required value={field.value} options={employees.data}
-            disabled={!hasDepartment} loading={employees.isFetching} error={fieldState.error?.message}
+            disabled={!hasDepartment || !(businessUnitId > 0)} loading={employees.isFetching} error={fieldState.error?.message}
             onChange={(id) => field.onChange(id ?? 0)}
           />
         )}

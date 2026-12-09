@@ -14,6 +14,7 @@ export const PIP_RICH_FEATURES = { tables: true, images: true } as const;
 
 export const PIP_MESSAGES = {
   departmentRequired: "Department is required",
+  businessUnitRequired: "Business Unit is required",
   employeeRequired: "Employee is required",
   l1ManagerRequired: "L1 Manager is required",
   l2ManagerRequired: "L2 Manager is required",

@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { ApiError } from "@shared/api/httpClient";
 import { applyServerErrors } from "@shared/lib/applyServerErrors";
 import { apiErrorMessage } from "@shared/coretrack/lib/recordErrors";
+import { useSingleOptionDefault } from "@shared/coretrack/hooks/useSingleOptionDefault";
 import {
   checklistFieldNames, itemsFromForm, remapTickErrors, toTicks, type ChecklistItemValue,
 } from "@features/coaching/lib/checklist";
@@ -80,6 +81,10 @@ export function useCoachingEntryForm() {
     setValue("businessUnitId", id);
     setValue("employeeId", 0);
   }
+
+  // ISS-001: a caller who reaches exactly one department (or one roster team) has it selected already.
+  useSingleOptionDefault(departments.data, departmentId, changeDepartment);
+  useSingleOptionDefault(businessUnits.data, businessUnitId, changeBusinessUnit);
 
   const submit = form.handleSubmit(async (values) => {
     const { ticks, formIndexes } = toTicks(values.items);

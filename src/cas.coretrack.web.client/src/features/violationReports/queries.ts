@@ -87,12 +87,15 @@ export function useOvrBusinessUnits(departmentId: number | null): UseQueryResult
   });
 }
 
-/** The employee picker; no department lists every employee the caller may report on. */
-export function useOvrEmployees(departmentId: number | null): UseQueryResult<DropDownDto[], ApiError> {
+/** The employee picker: the roster members of one team, so both the department and the business unit are needed. */
+export function useOvrEmployees(
+  departmentId: number | null,
+  businessUnitId: number | null,
+): UseQueryResult<DropDownDto[], ApiError> {
   return useQuery({
-    queryKey: [...keys.all, "dropdowns", "employees", departmentId],
-    queryFn: () => ovrApi.getEmployees(departmentId ?? undefined),
-    placeholderData: (previous) => previous,
+    queryKey: [...keys.all, "dropdowns", "employees", departmentId, businessUnitId],
+    queryFn: () => ovrApi.getEmployees(departmentId as number, businessUnitId as number),
+    enabled: departmentId !== null && departmentId > 0 && businessUnitId !== null && businessUnitId > 0,
   });
 }
 

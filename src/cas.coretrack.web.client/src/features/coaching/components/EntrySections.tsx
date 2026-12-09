@@ -11,7 +11,7 @@ import { ChecklistFormSection } from "@features/coaching/components/FormSections
 import type { CoachingEntry } from "@features/coaching/hooks/useCoachingEntryForm";
 
 /**
- * Employee Information (old form: Campaign/Department, Employee Name). The picker narrows the employee list; the
+ * Employee Information (old form: Campaign/Department, Employee Name). Department, then Business Unit (the roster team), narrow the employee list; the
  * log is saved under the employee's placement department, which the server resolves and the form shows once the
  * employee is chosen (BR-CCH-006). There is no date: the coaching date is the day the log is saved (BR-CCH-003).
  */
@@ -31,8 +31,9 @@ export function EmployeeFormSection({ entry }: { entry: CoachingEntry }) {
           onChange={(id) => entry.changeDepartment(id ?? 0)}
         />
         <ChoiceField
-          label="Business Unit" value={businessUnitId} options={businessUnits.data} clearLabel="All business units"
-          disabled={!(entry.departmentId > 0)} loading={businessUnits.isLoading} onChange={entry.changeBusinessUnit}
+          label="Business Unit" required value={businessUnitId} options={businessUnits.data}
+          disabled={!(entry.departmentId > 0)} loading={businessUnits.isLoading} error={form.formState.errors.businessUnitId?.message}
+          onChange={entry.changeBusinessUnit}
         />
       </div>
       <Controller
@@ -41,7 +42,7 @@ export function EmployeeFormSection({ entry }: { entry: CoachingEntry }) {
         render={({ field, fieldState }) => (
           <ChoiceField
             label="Employee Name" required value={field.value} options={employees.data}
-            disabled={!(entry.departmentId > 0)} loading={employees.isFetching} error={fieldState.error?.message}
+            disabled={!(entry.departmentId > 0 && businessUnitId !== null && businessUnitId > 0)} loading={employees.isFetching} error={fieldState.error?.message}
             onChange={(id) => field.onChange(id ?? 0)}
           />
         )}

@@ -9,11 +9,12 @@ import type { OvrEdit } from "@features/violationReports/hooks/useOvrEditForm";
 import type { OvrDetailDto } from "@features/violationReports/types";
 
 /**
- * Employee Information (old form: Employee Name, Position, Department, Team Lead Name). Department narrows the
- * employee list only; Position fills in from HRIS (BR-OVR-002).
+ * Employee Information (old form: Employee Name, Position, Department, Team Lead Name). Department, then Business
+ * Unit (the roster team), narrow the employee list; Position fills in from HRIS (BR-OVR-002).
  */
 export function EmployeeFormSection({ entry }: { entry: OvrEntry }) {
-  const { form, departments, employees } = entry;
+  const { form, departments, businessUnits, employees } = entry;
+  const { errors } = form.formState;
   return (
     <FormSection
       title="Employee Information"
@@ -21,21 +22,28 @@ export function EmployeeFormSection({ entry }: { entry: OvrEntry }) {
     >
       <div className="grid gap-4 md:grid-cols-2">
         <ChoiceField
-          label="Department" value={entry.departmentId} options={departments.data} clearLabel="All departments"
-          loading={departments.isLoading} disabled={entry.isSubmitting} onChange={entry.changeDepartment}
+          label="Department" required value={entry.departmentId} options={departments.data}
+          loading={departments.isLoading} error={errors.departmentId?.message} disabled={entry.isSubmitting}
+          onChange={entry.changeDepartment}
         />
-        <Controller
-          control={form.control}
-          name="employeeId"
-          render={({ field, fieldState }) => (
-            <ChoiceField
-              label="Employee Name" required value={field.value} options={employees.data}
-              loading={employees.isFetching} error={fieldState.error?.message} disabled={entry.isSubmitting}
-              onChange={(id) => field.onChange(id ?? 0)}
-            />
-          )}
+        <ChoiceField
+          label="Business Unit" required value={entry.businessUnitId} options={businessUnits.data}
+          loading={businessUnits.isLoading} error={errors.businessUnitId?.message}
+          disabled={entry.isSubmitting || !(entry.departmentId > 0)} onChange={entry.changeBusinessUnit}
         />
       </div>
+      <Controller
+        control={form.control}
+        name="employeeId"
+        render={({ field, fieldState }) => (
+          <ChoiceField
+            label="Employee Name" required value={field.value} options={employees.data}
+            loading={employees.isFetching} error={fieldState.error?.message}
+            disabled={entry.isSubmitting || !(entry.departmentId > 0 && entry.businessUnitId !== null && entry.businessUnitId > 0)}
+            onChange={(id) => field.onChange(id ?? 0)}
+          />
+        )}
+      />
       <ReadOnlyFacts fields={[{ label: "Position", value: entry.position }]} />
       <TeamLeadFields form={entry.content} teamLeads={entry.teamLeads} disabled={entry.isSubmitting} />
     </FormSection>

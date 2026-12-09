@@ -73,11 +73,11 @@ export function usePipBusinessUnits(departmentId: number | null): UseQueryResult
   });
 }
 
-export function usePipEmployees(departmentId: number | null, businessUnitId: number | null = null): UseQueryResult<DropDownDto[], ApiError> {
+export function usePipEmployees(departmentId: number | null, businessUnitId: number | null): UseQueryResult<DropDownDto[], ApiError> {
   return useQuery({
     queryKey: [...keys.all, "dropdowns", "employees", departmentId, businessUnitId],
-    queryFn: () => pipsApi.getEmployees(departmentId as number, businessUnitId ?? undefined),
-    enabled: departmentId !== null && departmentId > 0,
+    queryFn: () => pipsApi.getEmployees(departmentId as number, businessUnitId as number),
+    enabled: departmentId !== null && departmentId > 0 && businessUnitId !== null && businessUnitId > 0,
   });
 }
 

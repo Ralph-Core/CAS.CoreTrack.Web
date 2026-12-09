@@ -88,12 +88,12 @@ export function useCoachingBusinessUnits(departmentId: number | null): UseQueryR
 
 export function useCoachingEmployees(
   departmentId: number | null,
-  businessUnitId: number | null = null,
+  businessUnitId: number | null,
 ): UseQueryResult<DropDownDto[], ApiError> {
   return useQuery({
     queryKey: [...keys.all, "dropdowns", "employees", departmentId, businessUnitId],
-    queryFn: () => coachingApi.getEmployees(departmentId as number, businessUnitId ?? undefined),
-    enabled: departmentId !== null && departmentId > 0,
+    queryFn: () => coachingApi.getEmployees(departmentId as number, businessUnitId as number),
+    enabled: departmentId !== null && departmentId > 0 && businessUnitId !== null && businessUnitId > 0,
   });
 }
 

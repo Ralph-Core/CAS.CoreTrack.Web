@@ -59,8 +59,8 @@ const contentFields = {
 export const coachingEntrySchema = yup.object({
   /** Narrows the employee list; not sent (the server resolves the saved department from the employee). */
   departmentId: yup.number().required().min(1, COACHING_MESSAGES.departmentRequired),
-  /** Optional filter for the employee list; not sent. */
-  businessUnitId: yup.number().nullable().defined(),
+  /** Required (ISS-001): the Employee list is one roster team's members; not sent. */
+  businessUnitId: yup.number().nullable().defined().test("business-unit", COACHING_MESSAGES.businessUnitRequired, (value) => value !== null && value > 0),
   employeeId: yup.number().required().min(1, COACHING_MESSAGES.employeeRequired),
   ...contentFields,
   files: yup.array(yup.mixed<File>().required()).defined().max(MAX_ATTACHMENTS, COACHING_MESSAGES.tooManyFiles),

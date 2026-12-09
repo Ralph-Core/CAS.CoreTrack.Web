@@ -261,8 +261,10 @@ export const ovrHandlers = [
   http.get(`${base}/dropdowns/departments`, () => ok(DEPARTMENTS)),
   http.get(`${base}/dropdowns/business-units`, ({ request }) => ok(TEAMS[Number(new URL(request.url).searchParams.get("departmentId"))] ?? [])),
   http.get(`${base}/dropdowns/employees`, ({ request }) => {
-    const department = new URL(request.url).searchParams.get("departmentId");
-    return ok<DropDownDto[]>(PEOPLE.filter((p) => p.id !== viewer() && (!department || p.departmentId === Number(department))).map((p) => ({ id: p.id, name: nameOf(p) })));
+    const params = new URL(request.url).searchParams;
+    const department = Number(params.get("departmentId"));
+    const team = Number(params.get("businessUnitId"));
+    return ok<DropDownDto[]>(PEOPLE.filter((p) => p.id !== viewer() && p.departmentId === department && p.teamId === team).map((p) => ({ id: p.id, name: nameOf(p) })));
   }),
   http.get(`${base}/dropdowns/team-leads`, () => ok(TEAM_LEADS)),
   http.get(`${base}/employees/:employeeId/placement`, ({ params }) => {

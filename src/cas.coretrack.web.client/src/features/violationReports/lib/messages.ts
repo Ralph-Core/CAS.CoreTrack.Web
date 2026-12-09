@@ -21,6 +21,8 @@ export const OVR_RULES = {
 
 /** `OvrMessages`. */
 export const OVR_MESSAGES = {
+  departmentRequired: "Department is required",
+  businessUnitRequired: "Business Unit is required",
   employeeRequired: "Employee is required",
   teamLeadRequired: "Team Lead is required",
   tooManyTeamLeads: "Select up to 2 team leads.",
