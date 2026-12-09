@@ -74,7 +74,7 @@ export function useEvaluationEntryForm() {
   }
 
   function changeBusinessUnit(id: number | null) {
-    setValue("businessUnitId", id);
+    setValue("businessUnitId", id, revalidate);
     setValue("employeeId", 0);
   }
 

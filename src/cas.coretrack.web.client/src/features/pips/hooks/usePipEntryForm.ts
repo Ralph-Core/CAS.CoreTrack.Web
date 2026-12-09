@@ -55,7 +55,7 @@ export function usePipEntryForm(pipForm: PipFormDto) {
   }
 
   function changeBusinessUnit(id: number | null) {
-    setValue("businessUnitId", id);
+    setValue("businessUnitId", id, { shouldValidate: formState.isSubmitted });
     setValue("employeeId", 0);
   }
 

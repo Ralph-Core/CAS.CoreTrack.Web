@@ -78,7 +78,7 @@ export function useCoachingEntryForm() {
   }
 
   function changeBusinessUnit(id: number | null) {
-    setValue("businessUnitId", id);
+    setValue("businessUnitId", id, { shouldValidate: formState.isSubmitted });
     setValue("employeeId", 0);
   }
 
