@@ -654,7 +654,7 @@ public sealed class CoachingServiceTests : IDisposable
 		Assert.Equal(RecordStatus.Pending, created.Status);
 		Assert.False(created.IsSignedByEmployee);
 		Assert.Equal((TlA, TlA, Now, Now), (created.CreatedBy, created.SupervisorId, created.CreatedAt, created.CoachingDate));
-		Assert.Equal(("First10 Last10", "First2 Last2", "Position10", "Team100"),
+		Assert.Equal(("First10 Last10", "First2 Last2", "Position10", "RosterAlpha"),
 			(created.EmployeeName, created.SupervisorName, created.EmployeePosition, created.BusinessUnit));
 		var signature = Assert.Single(created.Signatures);
 		Assert.Equal((CoachingSigning.Supervisor, TlA, Now, Png), (signature.Role, signature.SignedByEmployeeId, signature.SignedAt, signature.Signature));
@@ -1018,5 +1018,17 @@ public sealed class CoachingServiceTests : IDisposable
 		var source = request.ServiceProvider.GetServices<TSource>()
 			.Single(s => s is CoachingAwaitingSource or CoachingRecentSource);
 		return await call(source);
+	}
+
+	[Fact]
+	public async Task Coaching_dashboard_business_unit_filter_uses_the_roster_team()
+	{
+		// ISS-001 / ADR 0011 section 6: Business Unit = the Team Roster team (500 holds Agent10), not the HRIS team (100).
+		var a = await CreateIdAsync(TlA, Agent10);
+		await CreateIdAsync(TlB, Agent20);
+
+		var byRoster = (await As(Admin, s => s.GetTableAsync(new CoachingTableRequest { Length = 50, BusinessUnitId = RosterAlpha }))).Data!;
+		Assert.Equal([a], byRoster.Data.Select(r => r.Id));
+		Assert.Empty((await As(Admin, s => s.GetTableAsync(new CoachingTableRequest { Length = 50, BusinessUnitId = AlphaTeam }))).Data!.Data);
 	}
 }

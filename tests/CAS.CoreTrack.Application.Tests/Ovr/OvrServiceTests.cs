@@ -481,4 +481,16 @@ public sealed class OvrServiceTests : OvrTestBase
 		Assert.Equal(1, Count("SanctionRecords", $"ReportId = {id}"));
 		Assert.Equal(TlA.ToString(), Column(id, "UpdatedBy"));
 	}
+
+	[Fact]
+	public async Task Ovr_dashboard_business_unit_filter_uses_the_roster_team()
+	{
+		// ISS-001 / ADR 0011 section 6: Business Unit = the Team Roster team (500 holds Agent10), not the HRIS team (100).
+		var a = await CreateIdAsync(TlA, Agent10);
+		await CreateIdAsync(TlB, Agent20);
+
+		var byRoster = (await As(Admin, s => s.GetTableAsync(new OvrTableRequest { Length = 50, BusinessUnitId = RosterAlpha }))).Data!;
+		Assert.Equal([a], byRoster.Data.Select(r => r.Id));
+		Assert.Empty((await As(Admin, s => s.GetTableAsync(new OvrTableRequest { Length = 50, BusinessUnitId = AlphaTeam }))).Data!.Data);
+	}
 }

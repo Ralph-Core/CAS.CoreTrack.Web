@@ -93,7 +93,11 @@ public sealed class ScorecardService(
 		if (departmentId is { } department)
 			scorecards = scorecards.Where(s => employees.Any(e => e.EmployeeId == s.EmployeeId && e.DepartmentId == department));
 		if (teamId is { } team)
-			scorecards = scorecards.Where(s => employees.Any(e => e.EmployeeId == s.EmployeeId && e.TeamId == team));
+		{
+			// ISS-001 / ADR 0011 section 6: the Business Unit is the Team Roster team (the department above stays HRIS).
+			var rosterMembers = Shared.Roster.RosterTeamNames.MemberIds(unitOfWork, team);
+			scorecards = scorecards.Where(s => rosterMembers.Contains(s.EmployeeId));
+		}
 
 		// ADR 0006: scope before paging, so the counts never include hidden rows.
 		return await scope.ApplyAsync(scorecards, Policy, s => s.EmployeeId, ct);

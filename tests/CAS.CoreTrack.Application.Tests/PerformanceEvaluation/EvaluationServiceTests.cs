@@ -940,7 +940,7 @@ public sealed class EvaluationServiceTests : IDisposable
 
 		var department = (await As(Admin, s => s.GetTableAsync(new EvaluationTableRequest { Length = 50, DepartmentId = Sfr3Department }))).Data!;
 		Assert.Equal([a], department.Data.Select(r => r.Id));
-		var team = (await As(Admin, s => s.GetTableAsync(new EvaluationTableRequest { Length = 50, BusinessUnitId = BravoTeam }))).Data!;
+		var team = (await As(Admin, s => s.GetTableAsync(new EvaluationTableRequest { Length = 50, BusinessUnitId = RosterBravo }))).Data!;
 		Assert.Equal([c], team.Data.Select(r => r.Id));
 	}
 
@@ -1030,5 +1030,17 @@ public sealed class EvaluationServiceTests : IDisposable
 			if (Fail is not null) throw Fail;
 			return Task.CompletedTask;
 		}
+	}
+
+	[Fact]
+	public async Task PerformanceEvaluation_dashboard_business_unit_filter_uses_the_roster_team()
+	{
+		// ISS-001 / ADR 0011 section 6: Business Unit = the Team Roster team (500 holds Agent10), not the HRIS team (100).
+		var a = await CreateAsync(TlA, Agent10);
+		await CreateAsync(TlB, Agent20);
+
+		var byRoster = (await As(Admin, s => s.GetTableAsync(new EvaluationTableRequest { Length = 50, BusinessUnitId = RosterAlpha }))).Data!;
+		Assert.Equal([a], byRoster.Data.Select(r => r.Id));
+		Assert.Empty((await As(Admin, s => s.GetTableAsync(new EvaluationTableRequest { Length = 50, BusinessUnitId = AlphaTeam }))).Data!.Data);
 	}
 }

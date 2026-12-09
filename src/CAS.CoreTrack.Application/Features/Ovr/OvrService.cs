@@ -79,7 +79,11 @@ public sealed class OvrService(
 		if (departmentId is { } department)
 			reports = reports.Where(r => employees.Any(e => e.EmployeeId == r.EmployeeId && e.DepartmentId == department));
 		if (teamId is { } team)
-			reports = reports.Where(r => employees.Any(e => e.EmployeeId == r.EmployeeId && e.TeamId == team));
+		{
+			// ISS-001 / ADR 0011 section 6: the Business Unit is the Team Roster team (the department above stays HRIS).
+			var rosterMembers = Shared.Roster.RosterTeamNames.MemberIds(unitOfWork, team);
+			reports = reports.Where(r => rosterMembers.Contains(r.EmployeeId));
+		}
 
 		// ADR 0006: scope before paging, so the counts never include hidden rows.
 		return await scope.ApplyAsync(reports, Policy, r => r.EmployeeId, ct);

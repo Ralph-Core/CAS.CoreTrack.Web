@@ -91,7 +91,11 @@ public sealed class PerformanceEvaluationService(
 		if (departmentId is { } department)
 			evaluations = evaluations.Where(e => employees.Any(x => x.EmployeeId == e.EmployeeId && x.DepartmentId == department));
 		if (teamId is { } team)
-			evaluations = evaluations.Where(e => employees.Any(x => x.EmployeeId == e.EmployeeId && x.TeamId == team));
+		{
+			// ISS-001 / ADR 0011 section 6: the Business Unit is the Team Roster team (the department above stays HRIS).
+			var rosterMembers = Shared.Roster.RosterTeamNames.MemberIds(unitOfWork, team);
+			evaluations = evaluations.Where(e => rosterMembers.Contains(e.EmployeeId));
+		}
 
 		// ADR 0006: scope before paging, so the counts never include hidden rows.
 		return await scope.ApplyAsync(evaluations, Policy, e => e.EmployeeId, e => e.DepartmentId, ct);

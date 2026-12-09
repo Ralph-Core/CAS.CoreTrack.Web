@@ -36,8 +36,13 @@ public sealed class OvrHomeSourcesTests : OvrTestBase
 		return id;
 	}
 
-	private void SetTeam(int employeeId, string team) =>
-		Db.Exec($"UPDATE app.OperationEmployeeView SET TeamName = '{team}' WHERE EmployeeId = {employeeId}");
+	/// <summary>The tile's Business Unit is the Team Roster team (ISS-001): move the employee onto a team of that name.</summary>
+	private void SetTeam(int employeeId, string team)
+	{
+		Db.Exec($"UPDATE app.EmployeeRosters SET IsActive = 0 WHERE EmployeeId = {employeeId}");
+		Db.RosterTeam(9000 + employeeId, team, null);
+		Db.Roster(employeeId, 9000 + employeeId, null);
+	}
 
 	[Fact]
 	public async Task BR_ACC_007_home_awaiting_counts_my_pending_reports_without_my_signature()

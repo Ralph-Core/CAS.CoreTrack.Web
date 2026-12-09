@@ -1007,7 +1007,7 @@ public sealed class ScorecardServiceTests : IDisposable
 		var department = await As(Admin, s => s.GetTableAsync(new ScorecardTableRequest { Length = 50, DepartmentId = Sfr3Department }));
 		Assert.Equal([a], department.Data!.Data.Select(r => r.Id));
 
-		var team = await As(Admin, s => s.GetTableAsync(new ScorecardTableRequest { Length = 50, BusinessUnitId = BravoTeam }));
+		var team = await As(Admin, s => s.GetTableAsync(new ScorecardTableRequest { Length = 50, BusinessUnitId = RosterBravo }));
 		Assert.Equal([c], team.Data!.Data.Select(r => r.Id));
 	}
 
@@ -1073,5 +1073,52 @@ public sealed class ScorecardServiceTests : IDisposable
 
 		Assert.Equal([Sfr3Department, OtherDepartment], departments.Select(d => d.Id)); // by name: "Department19" < "Department7"
 		Assert.Equal([Agent20], employees.Select(e => e.Id)); // everyone rostered on RosterBravo (the harness rosters only the team members)
+	}
+
+	[Fact]
+	public async Task Scorecard_dashboard_business_unit_filter_uses_the_roster_team()
+	{
+		// ISS-001 / ADR 0011 section 6: Business Unit = the Team Roster team (500 holds Agent10), not the HRIS team (100).
+		var a = await CreateAsync(TlA, Agent10);
+		await CreateAsync(TlB, Agent20);
+
+		var byRoster = (await As(Admin, s => s.GetTableAsync(new ScorecardTableRequest { Length = 50, BusinessUnitId = RosterAlpha }))).Data!;
+		Assert.Equal([a], byRoster.Data.Select(r => r.Id));
+		Assert.Empty((await As(Admin, s => s.GetTableAsync(new ScorecardTableRequest { Length = 50, BusinessUnitId = AlphaTeam }))).Data!.Data);
+	}
+
+	[Fact]
+	public async Task Scorecard_detail_business_unit_is_the_roster_team_name()
+	{
+		var id = await CreateAsync(TlA, Agent10);
+
+		var detail = await DetailAsync(Admin, id);
+
+		Assert.Equal("RosterAlpha", detail.BusinessUnit); // not the HRIS team name "Team100"
+	}
+
+	[Fact]
+	public async Task Business_unit_is_the_latest_active_roster_row()
+	{
+		// The production unique index allows one active row per employee; this is the guard when data says otherwise.
+		var id = await CreateAsync(TlA, Agent10);
+
+		_db.Roster(Agent10, RosterBravo, TlB); // a second active row, same CreatedAt, higher EmployeeRosterId
+		Assert.Equal("RosterBravo", (await DetailAsync(Admin, id)).BusinessUnit);
+
+		_db.Exec("UPDATE app.EmployeeRosters SET UpdatedAt = '2026-06-01 00:00:00' WHERE TeamId = 500 AND EmployeeId = 10"); // newer UpdatedAt ?? CreatedAt wins first
+		Assert.Equal("RosterAlpha", (await DetailAsync(Admin, id)).BusinessUnit);
+
+		_db.Exec("UPDATE app.RosterTeams SET IsActive = 0 WHERE TeamId = 500"); // an inactive team does not count
+		Assert.Equal("RosterBravo", (await DetailAsync(Admin, id)).BusinessUnit);
+	}
+
+	[Fact]
+	public async Task Business_unit_is_null_when_the_subject_has_no_active_roster_row()
+	{
+		var id = await CreateAsync(TlA, Agent10);
+		_db.Exec("UPDATE app.EmployeeRosters SET IsActive = 0 WHERE EmployeeId = 10");
+
+		Assert.Null((await DetailAsync(Admin, id)).BusinessUnit); // ADR 0011 section 6: no fallback to the HRIS team
 	}
 }

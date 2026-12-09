@@ -72,7 +72,7 @@ public sealed class OvrRecentSource(IRecordScope scope, IQueryExecutor executor,
 /// Home's "Violations, 30 days" tile (BR-ACC-009): the OVRs in the caller's scope created within the window. The date
 /// is <c>CreatedAt</c> (the table has no report-date column; the list's ReportDate is CreatedAt too). The window opens
 /// at Manila midnight 30 days before today (<see cref="IDateTimeProvider.Now"/>), inclusive. Hint = the employees'
-/// CURRENT HRIS team ("Business Unit", <c>VwOperationEmployee.TeamName</c>, as the dashboard's filter) of those OVRs,
+/// Team Roster team ("Business Unit", ADR 0011 section 6, as the dashboard's filter) of those OVRs,
 /// most frequent first (ties by name), at most two, joined " · "; null when the value is 0 or no team is known.
 /// </summary>
 public sealed class OvrViolationsTileSource(IRecordScope scope, IQueryExecutor executor, IUnitOfWork unitOfWork, IDateTimeProvider clock)
@@ -95,10 +95,10 @@ public sealed class OvrViolationsTileSource(IRecordScope scope, IQueryExecutor e
 		var value = await executor.CountAsync(inWindow, ct);
 		if (value == 0) return new HomeTileValue(0, null);
 
-		var employees = unitOfWork.Repository<VwOperationEmployee>().Query();
-		var units = await executor.ToListAsync(
-			inWindow.Select(r => employees.Where(e => e.EmployeeId == r.EmployeeId)
-				.OrderByDescending(e => e.IsActive).Select(e => e.TeamName).FirstOrDefault()), ct);
+		// One query for the roster team names of the window's employees, then each report counts under its subject's team.
+		var subjects = await executor.ToListAsync(inWindow.Select(r => r.EmployeeId), ct);
+		var names = await Shared.Roster.RosterTeamNames.CurrentTeamNamesAsync(unitOfWork, executor, subjects, ct);
+		var units = subjects.Select(id => names.GetValueOrDefault(id));
 
 		var top = units.Where(u => !string.IsNullOrWhiteSpace(u)).GroupBy(u => u!)
 			.OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal)

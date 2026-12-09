@@ -44,7 +44,7 @@ internal sealed record ScorecardPlacement
 }
 
 /// <summary>An HRIS employee as the scorecard shows and emails them (app.OperationEmployeeView, as the old portal).</summary>
-internal sealed record ScorecardPerson(int EmployeeId, string FirstName, string LastName, string? CompanyEmail, string? TeamName)
+internal sealed record ScorecardPerson(int EmployeeId, string FirstName, string LastName, string? CompanyEmail)
 {
 	public string FullName => $"{FirstName} {LastName}";
 }
@@ -138,11 +138,11 @@ internal sealed class ScorecardReader(IUnitOfWork unitOfWork, IQueryExecutor exe
 		var wanted = ids.Distinct().ToList();
 		var rows = await executor.ToListAsync(
 			Employees().Where(e => wanted.Contains(e.EmployeeId))
-				.Select(e => new { e.EmployeeId, e.FirstName, e.LastName, e.CompanyEmail, e.TeamName, e.IsActive }), ct);
+				.Select(e => new { e.EmployeeId, e.FirstName, e.LastName, e.CompanyEmail, e.IsActive }), ct);
 
 		return rows.GroupBy(r => r.EmployeeId)
 			.Select(g => g.OrderByDescending(r => r.IsActive).First())
-			.ToDictionary(r => r.EmployeeId, r => new ScorecardPerson(r.EmployeeId, r.FirstName, r.LastName, r.CompanyEmail, r.TeamName));
+			.ToDictionary(r => r.EmployeeId, r => new ScorecardPerson(r.EmployeeId, r.FirstName, r.LastName, r.CompanyEmail));
 	}
 
 	/// <summary>The full detail of a header the caller has already scope-checked.</summary>
@@ -156,6 +156,8 @@ internal sealed class ScorecardReader(IUnitOfWork unitOfWork, IQueryExecutor exe
 		var people = await PeopleAsync(
 			[header.SubjectEmployeeId, header.EvaluatorId, .. signatures.Select(g => g.SignedByEmployeeId)], ct);
 		var employee = people.GetValueOrDefault(header.SubjectEmployeeId);
+		var businessUnit = (await Shared.Roster.RosterTeamNames.CurrentTeamNamesAsync(unitOfWork, executor, [header.SubjectEmployeeId], ct))
+			.GetValueOrDefault(header.SubjectEmployeeId); // ISS-001: the roster team, not the HRIS one
 
 		return new ScorecardDetailDto
 		{
@@ -167,7 +169,7 @@ internal sealed class ScorecardReader(IUnitOfWork unitOfWork, IQueryExecutor exe
 			EmployeePosition = header.EmployeePosition,
 			DepartmentId = header.DepartmentId,
 			DepartmentName = header.DepartmentName,
-			BusinessUnit = employee?.TeamName,
+			BusinessUnit = businessUnit,
 			EvaluatorId = header.EvaluatorId,
 			EvaluatorName = people.GetValueOrDefault(header.EvaluatorId)?.FullName,
 			EvaluationDate = header.EvaluationDate,

@@ -188,6 +188,8 @@ internal sealed class CoachingReader(IUnitOfWork unitOfWork, IQueryExecutor exec
 		if (header.CreatedBy is { } writer) ids = [.. ids, writer];
 		var people = await _people.PeopleAsync(ids, ct);
 		var employee = people.GetValueOrDefault(header.SubjectEmployeeId);
+		var businessUnit = (await Shared.Roster.RosterTeamNames.CurrentTeamNamesAsync(unitOfWork, executor, [header.SubjectEmployeeId], ct))
+			.GetValueOrDefault(header.SubjectEmployeeId); // ISS-001: the roster team, not the HRIS one
 		var position = await executor.FirstOrDefaultAsync(
 			Employees().Where(e => e.EmployeeId == header.SubjectEmployeeId)
 				.OrderByDescending(e => e.IsActive).Select(e => e.Position), ct);
@@ -200,7 +202,7 @@ internal sealed class CoachingReader(IUnitOfWork unitOfWork, IQueryExecutor exec
 			EmployeeLastName = employee?.LastName,
 			EmployeeName = employee?.FullName,
 			EmployeePosition = position,
-			BusinessUnit = employee?.TeamName,
+			BusinessUnit = businessUnit,
 			DepartmentId = header.DepartmentId,
 			DepartmentName = header.DepartmentName,
 			SupervisorId = header.CreatedBy,

@@ -209,6 +209,8 @@ internal sealed class PipReader(IUnitOfWork unitOfWork, IQueryExecutor executor)
 		var people = await PeopleAsync(ids, ct);
 		string? Name(int? employeeId) => employeeId is { } e ? people.GetValueOrDefault(e)?.FullName : null;
 		var employee = people.GetValueOrDefault(header.SubjectEmployeeId);
+		var businessUnit = (await Shared.Roster.RosterTeamNames.CurrentTeamNamesAsync(unitOfWork, executor, [header.SubjectEmployeeId], ct))
+			.GetValueOrDefault(header.SubjectEmployeeId); // ISS-001: the roster team, not the HRIS one
 
 		return new PipDetailDto
 		{
@@ -218,7 +220,7 @@ internal sealed class PipReader(IUnitOfWork unitOfWork, IQueryExecutor executor)
 			EmployeeLastName = employee?.LastName,
 			EmployeeName = employee?.FullName,
 			PositionTitle = header.PositionTitle,
-			BusinessUnit = employee?.TeamName,
+			BusinessUnit = businessUnit,
 			DepartmentId = header.DepartmentId,
 			DepartmentName = header.DepartmentName,
 			L1ManagerId = header.L1ManagerId,

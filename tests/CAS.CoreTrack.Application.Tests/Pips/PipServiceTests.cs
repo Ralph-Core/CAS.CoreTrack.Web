@@ -130,7 +130,7 @@ public sealed class PipServiceTests : PipTestBase
 		Assert.Equal(RecordStatus.Pending, created.Status);
 		Assert.False(created.IsSignedByEmployee);
 		Assert.Equal((TlA, TlA, Now, Now), (created.CreatedBy, created.SupervisorId, created.CreatedAt, created.Version));
-		Assert.Equal(("First10 Last10", "First2 Last2", "Team100"), (created.EmployeeName, created.SupervisorName, created.BusinessUnit));
+		Assert.Equal(("First10 Last10", "First2 Last2", "RosterAlpha"), (created.EmployeeName, created.SupervisorName, created.BusinessUnit));
 		var signature = Assert.Single(created.Signatures);
 		Assert.Equal((PipSigning.Supervisor, (int?)TlA, Now, Png), (signature.Role, signature.SignedByEmployeeId, signature.SignedAt, signature.Signature));
 		Assert.Equal("Supervisor", Db.Text($"SELECT Role FROM pip.Signatures WHERE SessionId = {created.Id}"));
@@ -503,7 +503,7 @@ public sealed class PipServiceTests : PipTestBase
 
 		var other = (await As(Admin, s => s.GetTableAsync(new PipTableRequest { Length = 10, DepartmentId = OtherDepartment }))).Data!;
 		Assert.Equal([Agent20], other.Data.Select(r => r.EmployeeId));
-		var team = (await As(Admin, s => s.GetTableAsync(new PipTableRequest { Length = 10, BusinessUnitId = AlphaTeam }))).Data!;
+		var team = (await As(Admin, s => s.GetTableAsync(new PipTableRequest { Length = 10, BusinessUnitId = RosterAlpha }))).Data!;
 		Assert.Equal(2, team.RecordsTotal);
 		var searched = (await As(Admin, s => s.GetTableAsync(new PipTableRequest { Length = 10, Search = "Last11" }))).Data!;
 		Assert.Equal([Agent11], searched.Data.Select(r => r.EmployeeId));
@@ -612,5 +612,17 @@ public sealed class PipServiceTests : PipTestBase
 		Assert.Equal([first, second], document.Pip.CheckIns.Select(c => c.CheckInId));
 		Assert.Equal(["Quality", "Productivity", "Attendance", "Behaviour", "Communication", "Process Compliance"],
 			document.Pip.CheckIns[0].Notes.Select(n => n.ObjectiveName));
+	}
+
+	[Fact]
+	public async Task Pip_dashboard_business_unit_filter_uses_the_roster_team()
+	{
+		// ISS-001 / ADR 0011 section 6: Business Unit = the Team Roster team (500 holds Agent10), not the HRIS team (100).
+		var a = await CreateIdAsync(TlA, Agent10);
+		await CreateIdAsync(TlB, Agent20);
+
+		var byRoster = (await As(Admin, s => s.GetTableAsync(new PipTableRequest { Length = 50, BusinessUnitId = RosterAlpha }))).Data!;
+		Assert.Equal([Agent10], byRoster.Data.Select(r => r.EmployeeId));
+		Assert.Empty((await As(Admin, s => s.GetTableAsync(new PipTableRequest { Length = 50, BusinessUnitId = AlphaTeam }))).Data!.Data);
 	}
 }

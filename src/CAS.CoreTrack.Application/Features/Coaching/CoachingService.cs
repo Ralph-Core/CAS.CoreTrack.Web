@@ -86,7 +86,11 @@ public sealed class CoachingService(
 		if (departmentId is { } department)
 			sessions = sessions.Where(s => employees.Any(e => e.EmployeeId == s.EmployeeId && e.DepartmentId == department));
 		if (teamId is { } team)
-			sessions = sessions.Where(s => employees.Any(e => e.EmployeeId == s.EmployeeId && e.TeamId == team));
+		{
+			// ISS-001 / ADR 0011 section 6: the Business Unit is the Team Roster team (the department above stays HRIS).
+			var rosterMembers = Shared.Roster.RosterTeamNames.MemberIds(unitOfWork, team);
+			sessions = sessions.Where(s => rosterMembers.Contains(s.EmployeeId));
+		}
 
 		// ADR 0006: scope before paging, so the counts never include hidden rows.
 		return await scope.ApplyAsync(sessions, Policy, s => s.EmployeeId, ct);

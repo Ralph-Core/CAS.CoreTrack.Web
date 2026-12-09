@@ -141,6 +141,8 @@ internal sealed class EvaluationReader(IUnitOfWork unitOfWork, IQueryExecutor ex
 		var people = await PeopleAsync(
 			[header.SubjectEmployeeId, header.EvaluatorId, .. signatures.Select(g => g.SignedByEmployeeId)], ct);
 		var employee = people.GetValueOrDefault(header.SubjectEmployeeId);
+		var businessUnit = (await Shared.Roster.RosterTeamNames.CurrentTeamNamesAsync(unitOfWork, executor, [header.SubjectEmployeeId], ct))
+			.GetValueOrDefault(header.SubjectEmployeeId); // ISS-001: the roster team, not the HRIS one
 
 		return new EvaluationDetailDto
 		{
@@ -154,7 +156,7 @@ internal sealed class EvaluationReader(IUnitOfWork unitOfWork, IQueryExecutor ex
 			EmployeePosition = header.EmployeePosition,
 			DepartmentId = header.DepartmentId,
 			DepartmentName = header.DepartmentName,
-			BusinessUnit = employee?.TeamName,
+			BusinessUnit = businessUnit,
 			EvaluatorId = header.EvaluatorId,
 			EvaluatorName = people.GetValueOrDefault(header.EvaluatorId)?.FullName,
 			EvaluationDate = header.EvaluationDate,
