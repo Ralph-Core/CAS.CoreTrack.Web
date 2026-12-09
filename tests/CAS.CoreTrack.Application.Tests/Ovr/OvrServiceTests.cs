@@ -2,6 +2,8 @@ using CAS.CoreTrack.Application.Common.Access;
 using CAS.CoreTrack.Application.Common.Exceptions;
 using CAS.CoreTrack.Application.Common.Records;
 using CAS.CoreTrack.Application.Features.Ovr;
+using CAS.CoreTrack.Application.Features.Shared.Roster;
+using Microsoft.Extensions.DependencyInjection;
 using static CAS.CoreTrack.Application.Tests.Ovr.OvrCascadeTests;
 using static CAS.CoreTrack.Application.Tests.Scorecard.ScorecardDb;
 
@@ -187,13 +189,29 @@ public sealed class OvrServiceTests : OvrTestBase
 	}
 
 	[Fact]
-	public async Task BR_OVR_002_the_employee_picker_department_is_optional_and_scoped()
+	public async Task BR_OVR_002_the_employee_picker_reads_the_roster_and_is_scoped()
 	{
-		// No department: every employee the caller reaches (TlA's team), never the caller.
-		Assert.Equal([Agent10, Agent11], (await As(TlA, s => s.GetEmployeesAsync(null, null))).Data!.Select(e => e.Id));
-		// A department narrows the list; Admin reaches everyone but itself.
-		Assert.Equal([TlB, Hr, Agent20], (await As(Admin, s => s.GetEmployeesAsync(OtherDepartment, null))).Data!.Select(e => e.Id).Order());
-		Assert.DoesNotContain(Admin, (await As(Admin, s => s.GetEmployeesAsync(null, null))).Data!.Select(e => e.Id));
+		// ADR 0011: department and business unit are both required; the list is the roster team's members in scope.
+		Assert.Equal([Agent10, Agent11], (await Pickers(TlA, p => p.GetEmployeesAsync(ScopePolicies.EmployeeRecord, Sfr3Department, RosterAlpha))).Data!.Select(e => e.Id));
+		var admin = (await Pickers(Admin, p => p.GetEmployeesAsync(ScopePolicies.EmployeeRecord, OtherDepartment, RosterBravo))).Data!.Select(e => e.Id).ToList();
+		Assert.Contains(Agent20, admin);
+		Assert.DoesNotContain(Admin, admin); // BR-ACC-004: never the caller
+	}
+
+	[Fact]
+	public void BR_OVR_002_the_picker_policy_is_the_employee_record_policy()
+	{
+		// ViolationReportsController passes ScopePolicies.EmployeeRecord because OvrReader is internal.
+		var policy = typeof(IOvrService).Assembly.GetType("CAS.CoreTrack.Application.Features.Ovr.OvrReader", throwOnError: true)!
+			.GetField("Policy", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)!.GetValue(null);
+
+		Assert.Same(ScopePolicies.EmployeeRecord, policy);
+	}
+
+	private async Task<T> Pickers<T>(int employeeId, Func<IRosterPickerService, Task<T>> call)
+	{
+		await using var request = Db.Request(employeeId);
+		return await call(request.ServiceProvider.GetRequiredService<IRosterPickerService>());
 	}
 
 	[Fact]

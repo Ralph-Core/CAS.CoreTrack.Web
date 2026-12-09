@@ -28,7 +28,6 @@ public interface IOvrService
 	Task<ApiResponse<OvrEmployeePlacementDto>> GetEmployeePlacementAsync(int employeeId, CancellationToken ct = default);
 
 	/// <summary>The employee picker: operations employees in scope, optionally one department / team, never the caller.</summary>
-	Task<ApiResponse<List<DropDownDto>>> GetEmployeesAsync(int? departmentId, int? businessUnitId, CancellationToken ct = default);
 
 	/// <summary>BR-OVR-002: the Team Lead picker (active operations Team Leads and Managers), by name.</summary>
 	Task<ApiResponse<List<DropDownDto>>> GetTeamLeadsAsync(CancellationToken ct = default);

@@ -17,6 +17,7 @@ public sealed class RosterPickerEndpointTests
 		typeof(CoachingController),
 		typeof(PipsController),
 		typeof(PerformanceEvaluationsController),
+		typeof(ViolationReportsController),
 	};
 
 	[Theory]
@@ -27,6 +28,19 @@ public sealed class RosterPickerEndpointTests
 		Assert.NotNull(action);
 
 		var parameter = Assert.Single(action.GetParameters(), p => p.Name == "businessUnitId");
+
+		Assert.Equal(typeof(int), parameter.ParameterType);
+		Assert.NotNull(parameter.GetCustomAttribute<BindRequiredAttribute>());
+	}
+
+	[Fact]
+	public void The_ovr_employees_picker_requires_a_department_too()
+	{
+		// BR-OVR-002 as amended by ADR 0011: OVR's department used to be an optional int?; pin it so it cannot regress.
+		var action = typeof(ViolationReportsController).GetMethod("GetEmployees", BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly);
+		Assert.NotNull(action);
+
+		var parameter = Assert.Single(action.GetParameters(), p => p.Name == "departmentId");
 
 		Assert.Equal(typeof(int), parameter.ParameterType);
 		Assert.NotNull(parameter.GetCustomAttribute<BindRequiredAttribute>());

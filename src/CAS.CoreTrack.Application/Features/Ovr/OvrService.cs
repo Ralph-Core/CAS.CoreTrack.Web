@@ -127,24 +127,6 @@ public sealed class OvrService(
 		});
 	}
 
-	public async Task<ApiResponse<List<DropDownDto>>> GetEmployeesAsync(int? departmentId, int? businessUnitId, CancellationToken ct = default)
-	{
-		// BR-OVR-002: the Department dropdown only narrows the list, so it is optional (the old getAllEmployees).
-		var employees = await scope.ApplyAsync(
-			_reader.Employees().Where(e => e.IsActive && (e.DepartmentId == OperationsEmployees.ExtraDepartmentId
-				|| e.CoreServiceId == OperationsEmployees.CoreServiceId)),
-			Policy, e => e.EmployeeId, ct);
-		if (departmentId is { } department)
-			employees = employees.Where(e => e.DepartmentId == department);
-		if (businessUnitId is { } team)
-			employees = employees.Where(e => e.TeamId == team);
-		// BR-ACC-004: never offer the caller as the subject.
-		if (await directory.CurrentEmployeeIdAsync(ct) is { } me)
-			employees = employees.Where(e => e.EmployeeId != me);
-
-		return ApiResponses.Ok(await DropDownAsync(employees, ct));
-	}
-
 	public async Task<ApiResponse<List<DropDownDto>>> GetTeamLeadsAsync(CancellationToken ct = default) =>
 		// BR-OVR-002: team leads are not record subjects, so no record scope (as PIP's manager picker).
 		ApiResponses.Ok(await DropDownAsync(_reader.TeamLeadCandidates(), ct));

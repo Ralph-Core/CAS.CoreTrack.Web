@@ -1,9 +1,11 @@
 using CAS.CoreTrack.Application.Common.Models;
 using CAS.CoreTrack.Application.Features.Ovr;
-using CAS.CoreTrack.Application.Features.Scorecards;
+using CAS.CoreTrack.Application.Common.Access;
+using CAS.CoreTrack.Application.Features.Shared.Roster;
 using CAS.CoreTrack.Web.Server.Authorization;
 using CAS.CoreTrack.Web.Server.Filters;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 
 namespace CAS.CoreTrack.Web.Server.Controllers;
 
@@ -16,7 +18,7 @@ namespace CAS.CoreTrack.Web.Server.Controllers;
 public class ViolationReportsController(
 	IOvrService service,
 	IOvrDocumentService documents,
-	IScorecardDropdownService dropdowns) : ApiControllerBase
+	IRosterPickerService pickers) : ApiControllerBase
 {
 	/// <summary>
 	/// BR-OVR-003: four rich write-ups. Each allows 6 images of 1 MB (BR-SCR-007 limits) and a raw value of at most
@@ -120,26 +122,30 @@ public class ViolationReportsController(
 	public async Task<ActionResult<ApiResponse<OvrEmployeePlacementDto>>> GetEmployeePlacement(int employeeId, CancellationToken ct) =>
 		Ok(await service.GetEmployeePlacementAsync(employeeId, ct));
 
-	// The department and business-unit pickers: OVR's scope policy is ScopePolicies.EmployeeRecord, the Scorecard's, so
-	// the Scorecard's scoped pickers are reused under ovr.view (one picker implementation per policy), as PIP does.
+	// The department, business-unit and employee pickers read the Team Roster (ADR 0011) through the shared
+	// IRosterPickerService, scoped by OVR's policy: ScopePolicies.EmployeeRecord (OvrReader.Policy, which is internal;
+	// OvrServiceTests pins that they are the same).
 
 	[HttpGet("dropdowns/departments")]
 	[HasPermission(OvrPermissions.View)]
 	public async Task<ActionResult<ApiResponse<List<DropDownDto>>>> GetDepartments(CancellationToken ct) =>
-		Ok(await dropdowns.GetDepartmentsAsync(ct));
+		Ok(await pickers.GetDepartmentsAsync(ScopePolicies.EmployeeRecord, ct));
 
 	[HttpGet("dropdowns/business-units")]
 	[HasPermission(OvrPermissions.View)]
 	public async Task<ActionResult<ApiResponse<List<DropDownDto>>>> GetBusinessUnits(
 		[FromQuery] int departmentId, CancellationToken ct) =>
-		Ok(await dropdowns.GetBusinessUnitsAsync(departmentId, ct));
+		Ok(await pickers.GetBusinessUnitsAsync(ScopePolicies.EmployeeRecord, departmentId, ct));
 
-	/// <summary>BR-OVR-002: the Department only narrows the list, so it is optional here (unlike PIP's picker).</summary>
+	/// <summary>
+	/// BR-OVR-002 as amended by ADR 0011: the employees of one roster team, so the Department and the Business Unit are
+	/// both required (a missing one is a 400, not an empty list).
+	/// </summary>
 	[HttpGet("dropdowns/employees")]
 	[HasPermission(OvrPermissions.View)]
 	public async Task<ActionResult<ApiResponse<List<DropDownDto>>>> GetEmployees(
-		[FromQuery] int? departmentId, [FromQuery] int? businessUnitId, CancellationToken ct) =>
-		Ok(await service.GetEmployeesAsync(departmentId, businessUnitId, ct));
+		[FromQuery, BindRequired] int departmentId, [FromQuery, BindRequired] int businessUnitId, CancellationToken ct) =>
+		Ok(await pickers.GetEmployeesAsync(ScopePolicies.EmployeeRecord, departmentId, businessUnitId, ct));
 
 	/// <summary>BR-OVR-002: the Team Lead picker (entry and edit forms only).</summary>
 	[HttpGet("dropdowns/team-leads")]
