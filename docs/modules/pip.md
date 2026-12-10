@@ -102,8 +102,9 @@ Supervisor, on data entry (the PIP is Pending when saved):
 
 | Field | Required? | Notes |
 |-------|-----------|-------|
-| Department | No (filters the employee list; saved by the server) | BR-PIP-007 |
-| Employee | Yes | Not oneself (BR-ACC-004) |
+| Department | No (saved by the server, BR-PIP-007); the picker's Department narrows the Business Unit list | BR-ACC-010 |
+| Business Unit | Yes | "Business Unit is required" (no period). A roster team; narrows the Employee list, not saved (BR-ACC-010) |
+| Employee | Yes | Not oneself (BR-ACC-004); on the Team Roster (BR-ACC-010) |
 | L1 Manager, L2 Manager | Yes | Must be valid employees |
 | Period Start, Period End | Yes | End not before Start |
 | Review Length (weeks) | Not a field to fill | Computed, read-only (BR-PIP-001) |
@@ -256,7 +257,7 @@ by field. The PDF is a file, everything else is the `ApiResponse` envelope with 
 
 | Method | Route | Permission | Purpose and codes |
 |--------|-------|------------|-------------------|
-| POST | `table` | `pip.view` | Paged list in scope; filters `departmentId`, `businessUnitId`. Rows carry `hasEmployeeSignature` (the PIP or a live check-in is employee-signed). 200 |
+| POST | `table` | `pip.view` | Paged list in scope; filters `departmentId` (current HRIS department), `businessUnitId` (current active roster team, BR-ACC-010). Rows carry `hasEmployeeSignature` (the PIP or a live check-in is employee-signed). 200 |
 | GET | `dashboard-summary?departmentId=&businessUnitId=` | `pip.view` | Tiles: records, pending, completed, over the same rows as the table. 200 |
 | GET | `mine` | `pip.view` | PIPs about the caller, newest first. 200 |
 | GET | `{id}` | `pip.view` | Detail with issues, signatures, check-ins (notes, signatures, flags), the caller's `canEdit` / `canDelete` / `canAddCheckIn` / `canAcknowledge` and `version`. 200, 404 |
@@ -270,11 +271,12 @@ by field. The PDF is a file, everything else is the `ApiResponse` envelope with 
 | POST | `{id}/check-ins/{checkInId}/acknowledge` | `pip.acknowledge` | Signature and `version` (up to 1,000,000 bytes). 200, 400, 404, 409 |
 | DELETE | `{id}/check-ins/{checkInId}` | `pip.delete` | Soft delete; status recomputed. 200, 404, 409 (creator on a signed check-in, not own) |
 | GET | `{id}/pdf` | `pip.view` | The PIP then its live check-ins as `PIP-{id}.pdf`; nosniff. 200, 404 |
-| GET | `dropdowns/departments` | `pip.view` | Scoped picker (the Scorecard's). 200 |
-| GET | `dropdowns/business-units?departmentId=` | `pip.view` | Scoped picker. 200 |
-| GET | `dropdowns/employees?departmentId=&businessUnitId=` | `pip.view` | Scoped picker, never the caller. 200 |
+| GET | `dropdowns/departments` | `pip.view` | Roster picker (`IRosterPickerService`, BR-ACC-010). 200 |
+| GET | `dropdowns/business-units?departmentId=` | `pip.view` | Roster picker. 200 |
+| GET | `dropdowns/employees?departmentId=&businessUnitId=` | `pip.view` | Roster picker, never the caller; `businessUnitId` required (`[BindRequired]`). 200, 400 |
 | GET | `dropdowns/managers` | `pip.create` | The L1 / L2 picker: active operations employees whose position contains "Team Lead" or "Manager"; not scoped. 200 |
 
+Creating a PIP about an employee with no active roster row answers 409 "This employee is not on the Team Roster. Add them to a team before creating a record about them." (BR-ACC-010); adding a check-in to an existing PIP does not check the roster.
 Check-in add answers 409 when: no review objective is active ("No review objectives are configured.
 Ask an administrator to set them up."), the PIP already has 26 live check-ins ("This PIP already has
 the maximum of 26 weekly check-ins."), the caller is the PIP's subject, or the caller is neither
@@ -301,8 +303,8 @@ detail and PDF are `no-store`.
   for issues, issue details and check-in notes.
 - PDF: `QuestPdfRenderer` renders the `pip` document (`PipDocument`); `RichTextPdf` is shared, and
   PIP passes it one per-document image budget of 96,000,000 pixels.
-- Scorecard: the department-placement helper and the scoped pickers (`IScorecardDropdownService`),
-  reused under `pip.view`.
+- Scorecard: the department-placement helper. The pickers are the shared roster pickers
+  (`IRosterPickerService`, ADR 0011), scoped by `EmployeeRecord`, under `pip.view`.
 - Portal Home: `PipAwaitingSource` and `PipRecentSource` (BR-ACC-007, BR-ACC-008), the `pip` key in
   `DashboardModules`, the Open PIPs tile (`PipOpenTileSource`, key `open-pips`, hidden at 0) and My
   Records at `/pips/my-records` (`docs/modules/dashboard.md`).

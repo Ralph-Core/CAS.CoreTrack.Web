@@ -1,6 +1,6 @@
 # 0011. Team and employee pickers come from the Team Roster
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-10)
 - **Date:** 2026-12-09
 - **Deciders:** Ralph Magat
 
@@ -69,3 +69,10 @@ Plan: `docs/superpowers/plans/2026-12-09-iss-001-roster-pickers.md`.
 - A roster team with no `DepartmentId` is offered under no department. Phase 0 counts these too.
 - OVR's employee picker no longer works with the department alone. This amends BR-OVR-002.
 - The open question about creator reach ((c) in `docs/BUSINESS-RULES.md`) is not affected.
+
+## Implemented
+
+Commits `7618c8b..d835dd1` on branch `fix/iss-001-roster-pickers` (Phase 0 coverage counts, the roster
+picker service, the roster-membership gate BR-ACC-010, the five modules' pickers and filters, the OVR
+amendment of BR-OVR-002, and the client cascades). The live check on dev (.4) passed: see the ISS-001 section
+of `docs/RUNTIME-ACCEPTANCE.md`. Decision 8 (Policies) is still open work for a later phase.

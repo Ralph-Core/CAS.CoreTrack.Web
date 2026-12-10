@@ -16,7 +16,7 @@ record, ADR 0001) and mapped in `Domain/Entities/CurrentApplication/Tables/App/`
 - `app.UserAccess` (which user holds which access type; a user may hold several)
 - `app.SystemMenus` (one row per menu; section rows use a `#` path), `app.UserAccessTypeMenus` (access type x menu)
 - `app.EmployeeSavedSignatures` (max 3 active per employee; stamped by `SavedSignatureService`)
-- `app.RosterTeams`, `app.EmployeeRosters` (team and team lead; the source for team scope)
+- `app.RosterTeams`, `app.EmployeeRosters` (team and team lead; the source for team scope and, since ISS-001, for the Department / Business Unit / Employee pickers and the Business Unit shown on records, BR-ACC-010)
 
 Read-only views as deployed (`references/database/Current/app_views.sql`, ADR 0008), all in `app`:
 
@@ -27,15 +27,30 @@ Read-only views as deployed (`references/database/Current/app_views.sql`, ADR 00
 | `ShiftAttendanceLogsView` | `VwEvrShiftAttendanceLog` | snake_case | Trainee Attendance detection |
 | `StaffingLogsView` | `VwStaffing` | PascalCase | Scorecard / Performance Evaluation attendance snapshots |
 | `OperationEmployeeView` | `VwOperationEmployee` | PascalCase | Scorecard / Performance Evaluation |
-| `DepartmentsView` | `VwDepartment` | `id`, `Name`, `alias` + PascalCase ids | the roster pickers (ISS-001): department names |
+| `DepartmentsView` | `VwDepartment` | `id`, `Name`, `alias` + PascalCase ids | the roster pickers (ISS-001): names for the `RosterTeams.DepartmentId` values |
 | `DepartmentTeamsView` | not mapped | | the first module that needs it |
 
 The C# names still carry the old view names (`VwEvr…`, `VwStaffing`); only the mapped object
 changed.
 
 Code that applies them: `CurrentUser` (effective access types and permissions, ADR 0005),
-`PreviewContext` (ADR 0007), `EmployeeDirectory` (who is on whose team or in whose department),
+`PreviewContext` (ADR 0007), `EmployeeDirectory` (who is on whose team or in whose department; `IsRosteredAsync` = has an active roster row),
 `RecordScope` + `ScopePolicies.EmployeeRecord` (ADR 0006), `RecordLifecycle` (signatures), `RecordFileReader`.
+
+Roster pickers (ADR 0011, BR-ACC-010), in `Application/Features/Shared/Roster/`:
+
+- `IRosterPickerService` (`GetDepartmentsAsync(policy)`, `GetBusinessUnitsAsync(policy, departmentId)`,
+  `GetEmployeesAsync(policy, departmentId, businessUnitId)`): the three pickers, limited to the employees
+  the policy's record scope reaches, never the caller, HRIS-active employees only. The Scorecard,
+  Performance Evaluation, Coaching, PIP and OVR controllers call it from their `dropdowns/*` routes.
+- `RosterTeamNames`: the subject's current active roster team name (the Business Unit on detail, PDF and the
+  Home Violations hint; no roster row = null, no HRIS fallback) and `MemberIds(team)`, the subquery behind the
+  dashboard Business Unit filter.
+- `ScopePolicy.RequiresRosteredSubject` (set on `ScopePolicies.EmployeeRecord`): `RecordScope.EnsureCanCreateAboutAsync`
+  ends with `IEmployeeDirectory.IsRosteredAsync` and answers 409 "This employee is not on the Team Roster. Add them to a team before creating a record about them." It is the last gate, after the 404 and
+  create-type checks.
+- Policies is not on the roster yet: it keeps `IScorecardDropdownService` and HRIS teams until Phase 5 of
+  ISS-001 (ADR 0011 section 8).
 
 ## Permissions and menus
 
@@ -58,7 +73,7 @@ Code that applies them: `CurrentUser` (effective access types and permissions, A
 
 ## Business rules
 
-- Access and scope: BR-ACC-001, BR-ACC-002, BR-ACC-003, BR-ACC-004, BR-ACC-005, BR-ACC-006 (open, decision #3)
+- Access and scope: BR-ACC-001, BR-ACC-002, BR-ACC-003, BR-ACC-004, BR-ACC-005, BR-ACC-006 (open, decision #3), BR-ACC-010 (roster pickers and the roster-membership gate)
 - Signature lifecycle: BR-SIG-001, BR-SIG-002, BR-SIG-003, BR-SIG-004, BR-SIG-005, BR-SIG-006, BR-SIG-007, BR-SIG-008, BR-SIG-009
 
 ## Roles and permissions
@@ -93,7 +108,7 @@ The record rules apply to every module's endpoints. The foundation itself expose
 ## Dependencies on other modules
 
 - Every employee-record module (Scorecard, PEV, Coaching, PIP, OVR) applies these rules.
-- Team Roster and HRIS employee data for team and department scope (ADR 0006).
+- Team Roster and HRIS employee data for team and department scope (ADR 0006); the Team Roster for the pickers (ADR 0011).
 - System Settings for BR-SIG-009 (checklist items, signers, templates, metric sources).
 - `[cas.coretrack]` reads logins and HRIS through its `app` views, so `[cas.super_application]`,
   `[core.hris]` and `[system_hris]` must be on the same SQL Server instance (they are on .3 and .4).
@@ -164,6 +179,18 @@ The record rules apply to every module's endpoints. The foundation itself expose
   ADR 0006, Amendments.
 - **Client write permissions come from the effective types.** During an Admin preview the sidebar,
   `accessTypes` and permissions are the previewed role's; the real Admin only sees the preview bar.
+- **Roster team ids and HRIS team ids are different numbers; never join or compare them.** Roster team 11
+  is "Recovery - Prevention Saves", HRIS team 11 is "Data Generalist (Utilities)". A Business Unit id from
+  `dropdowns/business-units` or the dashboard filter is a `RosterTeams.TeamId`. Only Policies still holds
+  HRIS team ids (`pol.DocumentPermissions.TeamId`, until Phase 5 of ISS-001). A join between the two
+  spaces builds, runs and returns wrong rows.
+- **An employee with no active roster row cannot have a record created about them (409, BR-ACC-010)**, for
+  every role, Admin included, until they are rostered, and they appear in no Employee picker. The same 409
+  comes from the before-create endpoints (Coaching `form?employeeId=`, Performance Evaluation
+  `template?employeeId=`, both summary reports, OVR `employees/{id}/placement`), after the 404 and access
+  checks. PIP check-ins do not call it.
+- **`dropdowns/employees` answers 400 without `businessUnitId`** (`[BindRequired]`), and OVR's also without
+  `departmentId`. The client calls it only once the Business Unit is chosen.
 - **ISS-001 roster coverage (Phase 0 of `docs/superpowers/plans/2026-12-09-iss-001-roster-pickers.md`).**
   Once the pickers read the Team Roster (ADR 0011), an employee with no active roster row cannot be
   picked or written about. `references/database/Manual/iss001_check_01_RosterCoverage.sql` counts the

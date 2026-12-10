@@ -176,7 +176,7 @@ record 409, a missing permission 403. Record, list and PDF responses are `[NoSto
 
 | Method | Route | Permission | Notes |
 |--------|-------|------------|-------|
-| POST | `/table` | `.view` | DataTable body plus `departmentId?`, `businessUnitId?` (the employee's CURRENT HRIS values). `[ReadDuringPreview]` |
+| POST | `/table` | `.view` | DataTable body plus `departmentId?` (the employee's CURRENT HRIS department) and `businessUnitId?` (the employee's CURRENT active roster team, BR-ACC-010). `[ReadDuringPreview]` |
 | GET | `/dashboard-summary` | `.view` | `{ records, completed, pending, sfr3Employees }` over the rows the table lists |
 | GET | `/mine` | `.view` | Evaluations about the caller, every status, newest first |
 | GET | `/{id}` | `.view` | `EvaluationDetailDto`, including `version` (BR-SIG-001) |
@@ -188,7 +188,9 @@ record 409, a missing permission 403. Record, list and PDF responses are `[NoSto
 | POST | `/{id}/acknowledge` | `.acknowledge` | `{ signature, version }`; Completed; then best-effort completed handlers and the signed email |
 | GET | `/{id}/pdf` | `.view` | Attachment "{Last} {First} - Performance Evaluation.pdf", `nosniff`; HR may download an evaluation it can see |
 | POST | `/{id}/email` | `.email` | Pending: to-sign email to the employee, Cc the sender. Signed: re-sends the signed email |
-| GET | `/dropdowns/departments`, `/dropdowns/business-units?departmentId=`, `/dropdowns/employees?departmentId=&businessUnitId=` | `.view` | Departments and business units are scoped under the Performance Evaluation policy (HR sees the SFR3 ones); employees under `EmployeeRecord` (no HR reach, never includes the caller) |
+| GET | `/dropdowns/departments`, `/dropdowns/business-units?departmentId=`, `/dropdowns/employees?departmentId=&businessUnitId=` | `.view` | Roster pickers (BR-ACC-010). Departments and business units are scoped under the Performance Evaluation policy, so HR's department filter lists only the roster-team departments that are SFR3-mapped; employees under `EmployeeRecord` (no HR reach, never includes the caller) and need `businessUnitId` (`[BindRequired]`, 400 without it). Business Unit is required on the entry form ("Business Unit is required.") |
+
+An employee with no active roster row gets 409 "This employee is not on the Team Roster. Add them to a team before creating a record about them." from `POST /`, `GET /template?employeeId=` and `GET /summary-report` (BR-ACC-010). The Business Unit on the detail and PDF is the subject's current roster team.
 
 (`.view` etc. abbreviate `performanceevaluation.view` etc.)
 

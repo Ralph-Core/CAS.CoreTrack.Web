@@ -173,9 +173,11 @@ caller's scope answers 404, a refused action on a visible record 409, a missing 
 | POST | `/{id}/acknowledge` | `scorecard.acknowledge` | Employee comments, signature and the `version` read from the detail (400 if missing; 409 "This record changed after you opened it. Reload and review it before signing." if the scorecard was edited since, nothing saved, security M4); Completed; then a best-effort signed email. |
 | GET | `/{id}/pdf` | `scorecard.view` | Signed-or-current PDF built from the stored snapshot, `Content-Disposition: attachment`, `nosniff`. No-store. |
 | POST | `/{id}/email` | `scorecard.email` | Pending: to-sign email to the employee. Signed by the employee: re-send of the signed email. |
-| GET | `/dropdowns/departments` | `scorecard.view` | Department list for the entry form. |
-| GET | `/dropdowns/business-units` | `scorecard.view` | Business units of `departmentId`. |
-| GET | `/dropdowns/employees` | `scorecard.view` | Employees of `departmentId` (and optional `businessUnitId`), narrowed to the caller's scope minus themselves. |
+| GET | `/dropdowns/departments` | `scorecard.view` | Departments of the roster teams the caller reaches (BR-ACC-010). |
+| GET | `/dropdowns/business-units` | `scorecard.view` | Active roster teams of `departmentId` that hold someone the caller reaches. |
+| GET | `/dropdowns/employees` | `scorecard.view` | Roster members of `businessUnitId` (required, `[BindRequired]`: 400 without it) in the caller's scope, minus themselves, HRIS-active only. |
+
+Business Unit is required on the entry form ("Business Unit is required."). `POST /` and `GET /summary-report` about an employee with no active roster row answer 409 "This employee is not on the Team Roster. Add them to a team before creating a record about them." (BR-ACC-010). The dashboard Business Unit filter (`businessUnitId` on `POST /table` and `dashboard-summary`) is the subject's current active roster team; the Department filter stays the current HRIS department.
 
 ### Email recipients in the old portal (Plan 02 Task 4 input)
 
@@ -326,8 +328,9 @@ All are Ralph's steps (the SQL under `references/database/` is his, ADR 0008 sec
   BR-SCR-007 above). The evaluation period is at most 366 days (it bounds the Summary Report queries).
 - PDF and record GETs are no-store (`[NoStore]`), including `/summary-report`; keep it on new GETs that
   return personal data. Controllers never write on GET (preview read-only, SECURITY-NOTES).
-- Names and Business Unit on the detail and PDF are read live from HRIS, not frozen, because
-  `scr.Scorecards` has no name columns (open question (t)).
+- Names on the detail and PDF are read live from HRIS, not frozen, because `scr.Scorecards` has no name
+  columns (open question (t)). The Business Unit is the subject's CURRENT active roster team
+  (`RosterTeamNames`, BR-ACC-010), blank when they are on none; never the HRIS team, whose ids differ.
 - The SFR3 cards are hidden per page (acknowledgement page only), not per viewer: the employee can
   still see them on the detail page and the PDF while Pending (open question (s)).
 - The default department 19 applies per source: an unmapped metrics source defaults to 19 even if the

@@ -81,7 +81,7 @@ Decided 2026-11-24 (Ralph; open questions (j) and (k) in `docs/BUSINESS-RULES.md
 - Tiles (keys `awaiting`, `open-pips`, `violations-30-days`, `policy-acknowledgement`):
   - Awaiting your signature: the caller's own records, Pending, unsigned (BR-ACC-007); hint "Across N modules".
   - Open PIPs: PIPs in the caller's scope not Completed; hint "{n} waiting on employee signature".
-  - Violations, 30 days: OVRs in the caller's scope created (`CreatedAt`) from Manila midnight 30 days ago; hint = the subjects' current HRIS team names (business units, `TeamName`), up to two, most frequent first, joined " · ".
+  - Violations, 30 days: OVRs in the caller's scope created (`CreatedAt`) from Manila midnight 30 days ago; hint = the subjects' current roster team names (business units, BR-ACC-010), up to two, most frequent first, joined " · ".
   - Policy acknowledgement: provisional, open question (m); shows a percentage.
 - Row links go to My records pages: Scorecard `/scorecards/my-records`, Performance Evaluation `/performance-evaluations/my-records`, Coaching `/coaching/my-records`, PIP `/pips/my-records`, Violation `/violation-reports/my-records`, Attendance EVR `/trainee-attendance/my-evrs`, Policy Documents `/policies/my-records`.
 - The greeting's "documents waiting" (AwaitingTotal) is the sum over registered modules. Provisional, open question (i).

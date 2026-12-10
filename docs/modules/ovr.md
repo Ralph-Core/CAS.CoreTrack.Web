@@ -25,8 +25,8 @@ Carried over (verified in the old code):
 - The cascade: levels by ticked violation, items by level and violation, sanctions by violation
   and level, each falling back to "all" when unmapped; every group multi-select (BR-OVR-001;
   `hooks/useOvrForm.js:71-257`, `pages/DataEntry.jsx:224-300`).
-- Employee with position auto-fill, optional Department that narrows the list, up to 2 team leads
-  (BR-OVR-002; `useOvrForm.js:259-310`, `DataEntry.jsx:182-219`).
+- Employee with position auto-fill, up to 2 team leads (BR-OVR-002, the Department and Business Unit
+  cascade amended by ADR 0011; the old optional Department is gone; `useOvrForm.js:259-310`, `DataEntry.jsx:182-219`).
 - "Please specify" text on an "Others" item, saved as `Specifics` and printed in brackets
   (BR-OVR-002; `DataEntry.jsx:226-290`, `services/ovr.js:119-133`,
   `OvrViolationReportService.cs:549-575`).
@@ -146,8 +146,16 @@ See `docs/BUSINESS-RULES.md`.
 - BR-OVR-002: Given an item without `RequiresExplanation` ticked, then no Specifics field is shown.
 - BR-OVR-002: Given 3 team leads, then it is refused; given none, then 400; given 2, then
   `TeamLead1Id` and `TeamLead2Id` are saved.
-- BR-OVR-002: Given an employee picked and no department chosen, then position and department are
-  filled in.
+- BR-OVR-002 (amended, ADR 0011): Given an employee picked, then only the position is filled in; the
+  Department and Business Unit stay as chosen.
+- BR-OVR-002 (amended, ADR 0011): Given `dropdowns/employees` called without `departmentId` or without
+  `businessUnitId`, then 400; given both, then the roster members of that team in the caller's scope, never
+  the caller.
+- BR-OVR-002 (amended, ADR 0011): Given the form submitted with no Department or no Business Unit, then
+  the client shows "Department is required" / "Business Unit is required"; the Business Unit is not part of
+  `CreateOvrRequest` and is not stored.
+- BR-ACC-010: Given an employee with no active roster row, then `POST` and `GET employees/{id}/placement`
+  answer 409 "This employee is not on the Team Roster. Add them to a team before creating a record about them.".
 - BR-ACC-004: Given a supervisor creates an OVR with themselves as the employee, then it is
   refused.
 - BR-OVR-003: Given a create with `DiscussionSummary`, `ViolationSummary`,
@@ -219,9 +227,9 @@ after this table.
 | POST | `{id}/acknowledge` | `ovr.acknowledge` | Subject's comments + signature + version (BR-OVR-004) |
 | POST | `{id}/supervisor-sign` | `ovr.edit` | Supervisor signature while Pending (R10, R12) |
 | GET | `{id}/pdf` | `ovr.view` | `OVR-{id}.pdf` from the saved names (BR-OVR-005) |
-| GET | `employees/{employeeId}/placement` | `ovr.create` | Position and department from HRIS (BR-OVR-002) |
-| GET | `dropdowns/departments`, `dropdowns/business-units` | `ovr.view` | Scorecard's scoped pickers |
-| GET | `dropdowns/employees?departmentId=&businessUnitId=` | `ovr.view` | Scoped employees, department optional, never the caller |
+| GET | `employees/{employeeId}/placement` | `ovr.create` | Position (the form uses it) and department from HRIS (BR-OVR-002); 409 for an employee on no roster team (BR-ACC-010) |
+| GET | `dropdowns/departments`, `dropdowns/business-units?departmentId=` | `ovr.view` | Roster pickers (`IRosterPickerService`, BR-ACC-010) |
+| GET | `dropdowns/employees?departmentId=&businessUnitId=` | `ovr.view` | Roster members of the team, never the caller; BOTH ids required (`[BindRequired]`, 400 otherwise; BR-OVR-002 amended) |
 | GET | `dropdowns/team-leads` | `ovr.create` | Active operations Team Leads and Managers |
 
 ### Setup endpoints (BR-OVR-006)
@@ -251,7 +259,7 @@ null only on a level's "Others" item (`requiresExplanation`). Missing or retired
 
 - Access (BR-ACC-001 to BR-ACC-005): record reach and the senior-staff overlay.
 - Signature lifecycle (BR-SIG-002 to BR-SIG-007), overridden for completion by BR-OVR-004.
-- Employee and department data (HRIS) for the employee, position and team leads.
+- Employee and department data (HRIS) for the position and team leads; the Team Roster for the Department, Business Unit and Employee pickers (ADR 0011).
 
 ## Home (Portal dashboard)
 
@@ -264,7 +272,7 @@ Three sources in `Application/Features/Ovr/OvrHomeSources.cs`, found by the asse
 - **Violations, 30 days tile** (`OvrViolationsTileSource`, BR-ACC-009): value = available OVRs in the caller's scope
   with `CreatedAt >= Manila midnight 30 days before today` (`IDateTimeProvider.Now.Date.AddDays(-30)`, inclusive; the
   table has no separate report-date column, and the list's ReportDate is `CreatedAt`). Hint = the subjects' CURRENT HRIS
-  team ("Business Unit": `VwOperationEmployee.TeamName`, the same source as the dashboard's business-unit filter; not the
+  team ("Business Unit": the subject's current active roster team, `RosterTeamNames`, BR-ACC-010; not the
   saved `DepartmentName`, which is a department), counted over the same scoped rows, most frequent first, ties by name
   (ordinal), at most two, joined " · "; no hint when the value is 0 or no team is known.
 
@@ -297,7 +305,7 @@ Three sources in `Application/Features/Ovr/OvrHomeSources.cs`, found by the asse
   the grants checked: 30 OVR menu grants and 36 `ovr*` permission grants. Any other database needs
   the script run before its sidebar shows the OVR group; until then it has only the old single
   `/violation-reports` row.
-- The Violations tile's "business unit" is the subject's CURRENT HRIS team (`TeamName`), not the
+- The Violations tile's "business unit" is the subject's CURRENT roster team (`RosterTeamNames`), not the
   saved `DepartmentName`; its date is `CreatedAt` (no report-date column).
 - The Team Lead picker matches HRIS `Position` containing "Team Lead" or "Manager"
   (`OvrReader.cs`). If live titles differ, the picker comes up short; check them on dev.

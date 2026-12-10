@@ -92,7 +92,8 @@ Supervisor, on data entry (the log is Pending when saved):
 | Field | Required? | Notes |
 |-------|-----------|-------|
 | Campaign/Department | No (shown, saved by the server) | BR-CCH-006; not chosen freely |
-| Employee Name | Yes | "Employee Name is required." Not oneself (BR-ACC-004) |
+| Business Unit | Yes | "Business Unit is required." A roster team (BR-ACC-010); narrows the Employee list, not saved |
+| Employee Name | Yes | "Employee Name is required." Not oneself (BR-ACC-004); on the Team Roster (BR-ACC-010) |
 | Checklist ticks | No minimum | BR-CCH-001 |
 | "Others" text | Yes, only when that "Others" item is ticked | BR-CCH-002; old messages "Please specify General Coaching." (Follow Through), "Please specify." (the other three) |
 | Describe performance concerns or issues (be specific and include dates and examples) | Yes | "Performance Concerns or Issues are required." Rich text |
@@ -219,11 +220,11 @@ field. The two downloads are files, everything else is the `ApiResponse` envelop
 
 | Method | Route | Permission | Purpose and codes |
 |--------|-------|------------|-------------------|
-| POST | `table` | `coaching.view` | Paged list in scope; filters `departmentId`, `businessUnitId`. 200 |
+| POST | `table` | `coaching.view` | Paged list in scope; filters `departmentId` (current HRIS department), `businessUnitId` (current active roster team, BR-ACC-010). 200 |
 | GET | `dashboard-summary?departmentId=&businessUnitId=` | `coaching.view` | Tiles: records, pending, completed, over the same rows as the table. 200 |
 | GET | `mine` | `coaching.view` | Logs about the caller, newest first. 200 |
 | GET | `{id}` | `coaching.view` | Detail with checklist, attachments, signatures and `version`. 200, 404 |
-| GET | `form?departmentId=&employeeId=` | `coaching.view` | Checklists a new log offers. With `employeeId` the placement department wins and `coaching.create` plus create scope are needed (403, 404). 200 |
+| GET | `form?departmentId=&employeeId=` | `coaching.view` | Checklists a new log offers. With `employeeId` the placement department wins and `coaching.create` plus create scope are needed (403, 404), and 409 when the employee is on no roster team (BR-ACC-010). 200 |
 | POST | `` (root) | `coaching.create` | Create; multipart (`Ticks[i].*`, the two rich fields, signature, `files`). 200, 400, 404 |
 | PUT | `{id}` | `coaching.edit` | Edit while Pending; multipart plus `RemovedAttachmentIds`. 200, 400, 404, 409 |
 | DELETE | `{id}` | `coaching.delete` | Soft delete. 200, 404, 409 (creator, Completed) |
@@ -231,9 +232,11 @@ field. The two downloads are files, everything else is the `ApiResponse` envelop
 | GET | `{id}/attachments/{attachmentId}` | `coaching.view` | One supporting PDF; scope on the log first; `attachment` disposition, nosniff. 200, 404 |
 | GET | `{id}/pdf?templateId=` | `coaching.view` | The log as PDF; `templateId` omitted = first active template or the default layout; an inactive id is 409. 200, 404, 409 |
 | GET | `templates` | `coaching.view` | Active templates for the download dialog; may be `[]`. 200 |
-| GET | `dropdowns/departments` | `coaching.view` | Scoped picker (the Scorecard's). 200 |
-| GET | `dropdowns/business-units?departmentId=` | `coaching.view` | Scoped picker. 200 |
-| GET | `dropdowns/employees?departmentId=&businessUnitId=` | `coaching.view` | Scoped picker, never the caller. 200 |
+| GET | `dropdowns/departments` | `coaching.view` | Roster picker (`IRosterPickerService`, BR-ACC-010). 200 |
+| GET | `dropdowns/business-units?departmentId=` | `coaching.view` | Roster picker. 200 |
+| GET | `dropdowns/employees?departmentId=&businessUnitId=` | `coaching.view` | Roster picker, never the caller; `businessUnitId` required (`[BindRequired]`). 200, 400 |
+
+`POST ` (root) about an employee with no active roster row answers 409 "This employee is not on the Team Roster. Add them to a team before creating a record about them." (BR-ACC-010).
 
 Upload limits: create and edit accept up to 70,000,000 bytes (`UploadRequestLimit`), acknowledge
 16,000,000.
@@ -249,8 +252,8 @@ Upload limits: create and edit accept up to 70,000,000 bytes (`UploadRequestLimi
   for the two rich fields and the acknowledgement's two.
 - PDF: `QuestPdfRenderer` renders the `coaching` document; `RichTextPdf` is shared with Scorecard and
   Performance Evaluation.
-- Scorecard: the department-placement helper and the scoped pickers (`IScorecardDropdownService`),
-  reused under `coaching.view`.
+- Scorecard: the department-placement helper. The pickers are the shared roster pickers
+  (`IRosterPickerService`, ADR 0011), scoped by `EmployeeRecord`, under `coaching.view`.
 - Portal Home: `CoachingAwaitingSource` and `CoachingRecentSource` (BR-ACC-007, BR-ACC-008); the
   `coaching` key in `DashboardModules`; My Records at `/coaching/my-records`
   (`docs/modules/dashboard.md`).
