@@ -416,3 +416,16 @@ docs/AGENT-WORKFLOW.md
 
 # Production configuration holds real credentials; only the .example is committed.
 src/*/appsettings.Production.json
+
+# Local file store for development (Files:Root in appsettings.Development.json).
+# Holds real uploads (coaching attachments, policies, File Manager); never commit them.
+/.local-files/
+
+# Reference material (business-rules deck, template copies, test workbooks, timeline) is kept
+# on Ralph's machine only. references/database/ stays tracked: it is the schema of record
+# (ADR 0001/0008) and is committed with the code that depends on it.
+/references/*
+!/references/database/
+
+# Database diagram files save the connection string, including the SQL login name.
+*.dbd
