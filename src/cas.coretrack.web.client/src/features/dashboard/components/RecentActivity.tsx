@@ -27,9 +27,12 @@ export function RecentActivity({ items, className }: RecentActivityProps) {
   return (
     <section
       aria-labelledby="home-recent"
-      className={cn("@container min-w-0 overflow-hidden rounded-xl bg-card text-card-foreground ring-1 ring-foreground/10", className)}
+      className={cn(
+        "@container flex min-w-0 flex-col overflow-hidden rounded-xl bg-card text-card-foreground ring-1 ring-foreground/10",
+        className,
+      )}
     >
-      <header className="border-b border-foreground/10 px-5 py-4">
+      <header className="shrink-0 border-b border-foreground/10 px-5 py-4">
         <h2 id="home-recent" className="text-base font-semibold">Recent activity</h2>
       </header>
       {items.length === 0 ? (
@@ -37,7 +40,13 @@ export function RecentActivity({ items, className }: RecentActivityProps) {
           No recent activity yet. Updates on your records will show up here.
         </p>
       ) : (
-        <ul className="divide-y divide-foreground/10 px-5">
+        // When the parent caps the card's height, the list scrolls under the fixed header.
+        // tabIndex lets keyboard users scroll it: the rows hold no focusable controls.
+        <ul
+          tabIndex={0}
+          aria-labelledby="home-recent"
+          className="min-h-0 flex-1 divide-y divide-foreground/10 overflow-y-auto overscroll-contain px-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        >
           {items.map((r) => {
             const Icon = isSignAction(r) ? IconSignature : (MODULE_ICONS[r.module] ?? DEFAULT_MODULE_ICON);
             return (

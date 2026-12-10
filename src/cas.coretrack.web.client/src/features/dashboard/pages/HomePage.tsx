@@ -12,6 +12,9 @@ import { RecentActivity } from "@features/dashboard/components/RecentActivity";
 import { awaitingHeadline, greeting, isAgentView, menuPaths } from "@features/dashboard/lib/homeView";
 import { useHome } from "@features/dashboard/queries";
 
+/** public/corebie/corebie.png; BASE_URL because the app is served under /cas/coretrack/, not the domain root. */
+const COREBIE_SRC = `${import.meta.env.BASE_URL}corebie/corebie.png`;
+
 export default function HomePage() {
   const { accessTypes } = useAuth();
   const { has } = usePermission();
@@ -45,7 +48,11 @@ export default function HomePage() {
 
   return (
     <div className="min-w-0 space-y-6">
-      <HomeHero title={greeting(data.firstName)} headline={awaitingHeadline(data.awaitingTotal, data.modules)} />
+      <HomeHero
+        title={greeting(data.firstName)}
+        headline={awaitingHeadline(data.awaitingTotal, data.modules)}
+        mascotSrc={COREBIE_SRC}
+      />
       <AnnouncementSlot />
       {/* BR-ACC-009: agents see no tiles and no Recent activity (the server sends neither). */}
       {agent ? (
@@ -55,7 +62,11 @@ export default function HomePage() {
           <HomeTiles tiles={data.tiles} />
           <div className="grid items-start gap-6 lg:grid-cols-5">
             {modules}
-            <RecentActivity items={data.recent} className="lg:col-span-2" />
+            {/* From lg the Modules card alone sets the row height: the activity card is taken out of
+                flow (absolute) inside a stretched wrapper, so it fills exactly that height and scrolls. */}
+            <div className="relative lg:col-span-2 lg:self-stretch">
+              <RecentActivity items={data.recent} className="lg:absolute lg:inset-0" />
+            </div>
           </div>
         </>
       )}
