@@ -59,7 +59,7 @@ Read-only (`SELECT` only, no temp tables left behind), re-runnable, `USE [cas.co
 - [x] **Step 4:** Record the counts in `docs/modules/access.md` "ISS-001 roster coverage" (counts only, no names).
 - [x] **Step 5: Gate, on the .4 counts.**
   - C2, C4, C5 or C7 above 0: Ralph confirms the plan's handling (Review Focus 4 and 5; C2 and C7 rows are simply not offered) before Phase 1. **.4: all 0, so Phase 1 is clear.**
-  - C1, C3 or C6 above 0: the lists go to whoever maintains the roster, and must be at 0 (or accepted by Ralph) before Phase 4 ships. **.4: C1 = 20, still open.**
+  - C1, C3 or C6 above 0: the lists go to whoever maintains the roster, and must be at 0 (or accepted by Ralph) before Phase 4 ships. **.4: C1 = 20 — accepted by Ralph on 2026-12-10 for the merge to main; they are to be rostered before go-live, and the .3 re-count at go-live (ISS-009) is the check.**
 - [x] **Step 6:** Commit.
 
 ---
