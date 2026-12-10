@@ -3,6 +3,9 @@ import ReactDOM from "react-dom/client";
 import App from "./App";
 import { applyTheme, readTheme } from "@shared/lib/theme";
 import { devAutoLogin } from "@shared/lib/devAutoLogin";
+// The app font is imported here, not with @import in index.css: inlined into index.css its
+// relative url(./files/*.woff2) no longer resolves, so the build ships no font files.
+import "@fontsource-variable/albert-sans";
 import "./index.css";
 
 // index.html applies the stored theme before first paint; this reconciles the

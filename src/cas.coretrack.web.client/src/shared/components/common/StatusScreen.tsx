@@ -32,7 +32,7 @@ export function StatusScreen({ code, icon, title, description, action, embedded 
         <div className="flex items-center gap-2">
           <CoreMark className="size-6 shrink-0 text-[#E82629]" />
           {/* The CoreTrack lockup wording (CoreTrackLockup): "CORE" in the mark's red, then "TRACK". */}
-          <span className="font-display text-sm font-semibold tracking-tight">
+          <span className="text-sm font-semibold tracking-tight">
             <span className="text-[#E82629]">CORE</span>TRACK
           </span>
         </div>

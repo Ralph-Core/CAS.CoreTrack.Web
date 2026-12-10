@@ -32,10 +32,13 @@ export function Header() {
   return (
     <>
       <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
-        <SidebarTrigger className="-ml-1" />
+        {/* Mobile only. On desktop the collapse control lives in the sidebar's own header
+            (SidebarBrand); below md the sidebar is an off-canvas Sheet with nothing on screen to
+            open it, so this trigger is the only way in. */}
+        <SidebarTrigger className="-ml-1 md:hidden" />
         {/* self-center!: the primitive stretches a vertical separator, which pinned the
             16 px line to the top of the bar instead of centring it. */}
-        <Separator orientation="vertical" className="mr-2 h-4 self-center!" />
+        <Separator orientation="vertical" className="mr-2 h-4 self-center! md:hidden" />
         <div className="min-w-0 flex-1 overflow-hidden">
           <Breadcrumbs />
         </div>

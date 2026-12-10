@@ -11,14 +11,13 @@ interface CoreTrackLockupProps {
   placement?: keyof typeof MARK_SIZES;
   /** Small-caps line under the wordmark. */
   subtitle?: string;
-  /** Applied to the wordmark block only, e.g. to hide it in the collapsed sidebar rail. */
-  wordmarkClassName?: string;
   className?: string;
 }
 
 /**
- * The CORE spiral next to "CORETRACK" (prototype §1): Playfair Display 600, no divider,
- * "CORE" in brand red and "TRACK" in the text colour, a small-caps subtitle underneath.
+ * The CORE spiral next to "CORETRACK" (prototype §1): the app's sans font at 600, "CORE" in brand
+ * red and "TRACK" in the text colour, then a hairline rule and a semibold small-caps subtitle.
+ * (The prototype had no rule; Ralph asked for one on 2026-12-11.)
  *
  * Red comes from the sidebar's primary token (the trademark red in light, a lighter red
  * in dark so it keeps its contrast), and only the mark and four letters use it.
@@ -26,18 +25,24 @@ interface CoreTrackLockupProps {
 export function CoreTrackLockup({
   placement = "sidebar",
   subtitle = "Operations portal",
-  wordmarkClassName,
   className,
 }: CoreTrackLockupProps) {
   return (
     <div className={cn("flex min-w-0 items-center gap-2.5", className)}>
-      <CoreMark decorative className={cn("shrink-0 text-sidebar-primary", MARK_SIZES[placement])} />
-      <span className={cn("flex min-w-0 flex-col", wordmarkClassName)}>
-        <span className="font-display text-xl leading-none font-semibold tracking-tight">
+      <CoreMark
+        decorative
+        className={cn("shrink-0 text-sidebar-primary", MARK_SIZES[placement])}
+      />
+      <span className="flex min-w-0 flex-col">
+        <span className="text-l leading-none font-semibold tracking-tight">
           <span className="text-sidebar-primary">CORE</span>
           <span className="text-foreground">TRACK</span>
         </span>
-        <span className="mt-1 truncate text-xs leading-none font-medium tracking-wide text-muted-foreground [font-variant-caps:all-small-caps]">
+        {/* Stretches to the wider of the two lines (the column's width), so it spans the whole lockup.
+            foreground/20 rather than --border, which is too faint to read as a rule at 1 px. my-1 keeps
+            the lockup inside the sidebar header's fixed h-14. */}
+        <span aria-hidden="true" className="my-1 h-px bg-foreground/20" />
+        <span className="truncate text-sm leading-none font-semibold tracking-wide text-muted-foreground [font-variant-caps:all-small-caps]">
           {subtitle}
         </span>
       </span>

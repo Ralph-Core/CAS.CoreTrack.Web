@@ -10,6 +10,8 @@ import {
   IconFileText,
   IconFolder,
   IconLayoutDashboard,
+  IconLayoutSidebarLeftCollapse,
+  IconLayoutSidebarLeftExpand,
   IconMessages,
   IconPackage,
   IconSettings,
@@ -20,6 +22,8 @@ import {
   type Icon,
 } from "@tabler/icons-react";
 import { useMenus, type UserSystemMenu } from "@app/providers/MenuProvider";
+import { CoreMark } from "@shared/components/common/CoreMark";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@shared/components/ui/tooltip";
 import { CoreTrackLockup } from "@shared/coretrack/components/CoreTrackLockup";
 import { hrModeMenus, useIsHrMode } from "@shared/coretrack/lib/hrMode";
 import {
@@ -269,6 +273,60 @@ function MenuItem({ menu }: { menu: UserSystemMenu }) {
   );
 }
 
+/**
+ * The header row, which also owns the collapse control, so the Header's trigger is mobile-only.
+ * (Same pattern as the IT Portal's SidebarBrand.)
+ *
+ * Expanded: the CoreTrack lockup and a muted collapse button that darkens on hover.
+ * Collapsed: the mark alone, which on hover or focus swaps for an expand icon and expands on
+ * click. The rail is too narrow for a second control, so the mark doubles as it.
+ *
+ * Which half shows is decided by `group-data-[collapsible=icon]`, not by `useSidebar().state`.
+ * `state` follows the desktop open flag even inside the mobile Sheet, so gating on it would draw
+ * the collapsed rail inside a full-width sheet; `data-collapsible` only exists on the desktop
+ * wrapper, so the CSS gate cannot.
+ */
+function SidebarBrand() {
+  const { toggleSidebar } = useSidebar();
+
+  return (
+    <div className="flex h-full items-center gap-2 pr-2 pl-4 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0">
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            onClick={toggleSidebar}
+            aria-label="Expand sidebar"
+            className="group/brand relative hidden size-8 cursor-pointer items-center justify-center rounded-md outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring group-data-[collapsible=icon]:flex"
+          >
+            <CoreMark
+              decorative
+              className="size-6 text-sidebar-primary transition-opacity group-hover/brand:opacity-0 group-focus-visible/brand:opacity-0"
+            />
+            <IconLayoutSidebarLeftExpand className="absolute size-4 text-sidebar-foreground opacity-0 transition-opacity group-hover/brand:opacity-100 group-focus-visible/brand:opacity-100" />
+          </button>
+        </TooltipTrigger>
+        <TooltipContent side="right">Expand sidebar</TooltipContent>
+      </Tooltip>
+
+      <CoreTrackLockup className="flex-1 group-data-[collapsible=icon]:hidden" />
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            onClick={toggleSidebar}
+            aria-label="Collapse sidebar"
+            className="ml-auto flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground/60 outline-none transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring group-data-[collapsible=icon]:hidden"
+          >
+            <IconLayoutSidebarLeftCollapse className="size-4" />
+          </button>
+        </TooltipTrigger>
+        <TooltipContent side="right">Collapse sidebar</TooltipContent>
+      </Tooltip>
+    </div>
+  );
+}
+
 export function Sidebar() {
   const { menus: granted } = useMenus();
   // HR view-only mode (BR-PEV-011): only Performance Evaluation → Dashboard and My Records.
@@ -288,16 +346,13 @@ export function Sidebar() {
           instead the wrapper came out a border taller. gap-2 is cleared too, so
           it cannot add space around the single child. */}
       <SidebarHeader className="h-14 shrink-0 gap-0 border-b p-0">
-        {/* The mark stays visible in the collapsed rail; only the wordmark hides. */}
-        <div className="flex h-full items-center px-4 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0">
-          <CoreTrackLockup wordmarkClassName="group-data-[collapsible=icon]:hidden" />
-        </div>
+        <SidebarBrand />
       </SidebarHeader>
       <SidebarContent className="gap-0 py-1">
         {toBlocks(menus).map((block) => (
           <SidebarGroup key={block.key} className="px-3 py-1 group-data-[collapsible=icon]:px-2">
             {block.label && (
-              <SidebarGroupLabel className="h-7 tracking-wide uppercase">{block.label}</SidebarGroupLabel>
+              <SidebarGroupLabel className="h-7 font-semibold tracking-wide uppercase">{block.label}</SidebarGroupLabel>
             )}
             <SidebarGroupContent>
               <SidebarMenu>
