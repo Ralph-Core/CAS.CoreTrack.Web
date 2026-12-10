@@ -1,0 +1,118 @@
+# Issues Register
+
+One place to see every known problem in CoreTrack that is not yet closed: defects, design gaps, places
+where CoreTrack differs from the old Ops Portal, data problems, and environment traps met during
+development and testing.
+
+This file is an **index**. Each row says what the issue is and where it is written up in detail. The
+detail stays in the doc that owns it:
+
+| Kind of detail | Owning doc |
+|---|---|
+| Business rule, or a question that needs Ralph's decision | `docs/BUSINESS-RULES.md` (rules and "Open questions for Ralph") |
+| One module's behaviour, traps, open items | `docs/modules/<module>.md` ("Known gotchas", "Open items") |
+| Security finding | `docs/SECURITY-NOTES.md` |
+| Decision once made | `docs/adr/` |
+
+## How to use this file
+
+- **Found something?** Add a row here first, with the next `ISS-` number. Numbers are never reused.
+  If it needs more than the row can hold, write it up in the owning doc and link it from the row.
+- **Test notes do not count as a record.** `.superpowers/sdd/` (plan workspaces, test guides,
+  `progress.md`) is gitignored. An issue that is written only there is lost to everyone else; copy it
+  here.
+- **Closing an issue:** set its status to Resolved or Won't fix, add the date and the commit, ADR or
+  decision that closed it, and move the row to "Closed issues" at the bottom. Do not delete it.
+
+**Type** is one of:
+
+| Type | Meaning |
+|---|---|
+| Defect | The code does not do what the rules say |
+| Design gap | The rules themselves are missing, contradictory or unsafe |
+| Old-portal difference | CoreTrack behaves differently from the old Ops Portal, deliberately or not |
+| Data | The data in the databases is wrong, missing or inconsistent |
+| Environment | Local setup, servers, configuration or tooling; not a product problem |
+| Deployment | Something that must be true on the server before go-live |
+
+**Status** is one of: Open, Needs decision, Workaround, Resolved, Won't fix.
+
+## Open issues
+
+| ID | Since | Area | Type | Issue | Status | Detail |
+|---|---|---|---|---|---|---|
+| ISS-002 | 2026-12-09 | Sign-in, local testing | Environment | **Sign-in checks passwords against .3, but CoreTrack's data is on .4.** The identity server (`system.onecoredevit.com`) validates credentials against .3's `cas.super_application`. CoreTrack reads only the `user_id` and `email` claims and looks the user up on .4. A password changed on .4 has no effect, and a test account must exist on .3 with the same login id that .4 maps to an HRIS employee. Options not yet chosen: ask the platform team for a dev identity server on .4; a Development-only sign-in; or swap the grants on your own account on .4 to test another role. | Workaround | `src/CAS.CoreTrack.Infrastructure/Identity/CurrentUser.cs`; `app.CombinedUserInformationView` |
+| ISS-003 | 2026-12-09 | Client, local testing | Environment | **Changing the test login in `.env.development.local` still shows the previous user.** `devAutoLogin.ts` skips itself while a valid `accessToken` is in localStorage, and Vite reads `.env` files only when it starts. Workaround: restart `npm run dev`, then delete `accessToken` (and any role-preview entry) in DevTools and reload, or use a private window per role. | Workaround | `src/cas.coretrack.web.client/src/shared/lib/devAutoLogin.ts` |
+| ISS-004 | 2026-12-09 | Email | Environment; Deployment | **No email goes out until `Email:From` and `Email:Smtp:Host` are set.** The sender skips the message and logs a warning. Locally, smtp4dev catches all mail (SMTP on port 25, inbox at http://localhost:5000; set up 2026-12-05). The production sender address waits on decision #9. | Workaround (local); Open (production) | Open question (q); `src/CAS.CoreTrack.Infrastructure/Documents/SmtpEmailSender.cs` |
+| ISS-005 | 2026-11-26 | Scorecard, Performance Evaluation | Defect (security) | **R21: a hostile Supervisor Comment can make its PDF render for minutes and print raw markup.** It also affects three Performance Evaluation rich fields. Real comments cannot reach it; a deliberately built one can. | Open | `docs/SECURITY-NOTES.md` "Plan 02 residuals" and M3 under "Plan 03 residuals"; `docs/modules/scorecard.md` "Open items" |
+| ISS-006 | 2026-12-04 | Policies | Defect (security) | **Add Employees skip reasons tell a Department Lead whether an employee outside their department acknowledged a multi-department document.** The `outside_department` check runs after `already_acknowledged`. Fix: check `outside_department` first for callers who do not reach all records. The fix was parked at the final review; it is on local `main` and must be fixed before a push. | Open | BR-POL-004; open question (ar). Until now recorded only in the gitignored CT-06 `progress.md` |
+| ISS-007 | 2026-11-27 | Deployment | Deployment | **IIS request limit.** Production `maxAllowedContentLength` must be at least 70,000,000 bytes (Coaching attachments). This also covers Scorecard (16 MB), PIP and File Manager (30 MB). Not yet confirmed on the server. | Open | `docs/modules/coaching.md`, `scorecard.md`, `pip.md`, `file-manager.md` preconditions |
+| ISS-008 | 2026-12-05 | Visual Studio | Environment | **Visual Studio shows about 200 errors after switching branches while `dotnet build` is clean.** Its IntelliSense cache is stale. Rebuild, or close Visual Studio, delete `.vs`, and reopen. Filter the Error List to "Build Only". The CLI build is the one to trust. | Workaround | — |
+| ISS-009 | 2026-12-09 | Deployment, access | Deployment | **Re-run the Team Roster coverage check on .3 after the go-live migration.** Once ISS-001's fix ships, nobody can pick or create a record about an employee with no active roster row. `cas.coretrack` on .3 is not in use yet, so the check was run on .4 only (C1 = 20 unrostered operations employees; C2–C7 = 0). Ralph runs `references/database/Manual/iss001_check_01_RosterCoverage.sql` on .3 after the production migration; C1, C3 and C6 must be 0 or accepted, and C2, C4, C5 and C7 reviewed, before users get the new pickers. | Open | ISS-001; `docs/modules/access.md` "ISS-001 roster coverage"; the script is on branch `fix/iss-001-roster-pickers` until merged |
+| ISS-010 | 2026-12-10 | Policies | Design gap | **Policies still uses HRIS teams** for its Business Unit picker and document targeting (`pol.DocumentPermissions.TeamId` holds HRIS team ids, migrated rows included), while every other module now uses the Team Roster (ISS-001, ADR 0011 §8). An HRIS team does not map one-to-one to a roster team, so moving it needs a data conversion: Ralph decides how existing team-level targets convert (to the roster teams whose members share the HRIS team, to employee-level targets frozen at conversion, or to a department-level target). Phase 5 of the ISS-001 plan. | Needs decision | `docs/superpowers/plans/2026-12-09-iss-001-roster-pickers.md` (Phase 5); `docs/modules/policies.md`; `src/CAS.CoreTrack.Application/Features/Scorecards/ScorecardDropdownService.cs` (now used only by Policies) |
+
+## Undecided open questions
+
+One line per open question in `docs/BUSINESS-RULES.md` that has no decision yet. Read the full text
+there, and record the decision there; then remove the line here.
+
+| Q | Area | Rule | Needs deciding |
+|---|---|---|---|
+| (a) | Access | BR-ACC-001 | Senior Team Lead sub-team and effective-lead definitions; see ISS-001 |
+| (b) | Access | BR-ACC-004 | Refuse edit and delete of a record about yourself, not only create? |
+| (c) | Access | BR-PIP-005, BR-ACC-001 | A creator stops seeing a record once its subject leaves their reach (the old portal kept it visible) |
+| (d) | Access | BR-ACC-001 | An HR-only user cannot open their own records without the AGENT access type |
+| (e) | Permissions | — | Email permissions for DL, STL and TL are missing from the matrix |
+| (f) | Trainee Attendance | — | `evr.note` / `evr.team` for OM and BPM withheld |
+| (g) | Dashboards | — | Does "Last 3 months" mean two full months plus the current month? |
+| (h) | Access | BR-ACC-003 | A demoted ex-senior stays hidden by the senior-staff overlay |
+| (i) | Home | BR-ACC-007 | Count definition; "—" for modules not built yet |
+| (l) | Home | BR-ACC-001 | Should HR-only callers see the Home tiles at all? |
+| (n) | Home | — | Wording of Recent Activity when someone other than the subject acted |
+| (o) | Scorecard | BR-SCR-002 | Keep a LATE row whose duration is empty? |
+| (p) | Scorecard | BR-SCR-003 | Hide the SFR3 cards on the acknowledgement page? |
+| (q) | Scorecard | BR-SCR-004 | Recipients of the signed-scorecard email; sender address (decision #9) |
+| (r) | Scorecard | BR-SCR-001 | 409 instead of the old 403 for an edit refused after signing |
+| (s) | Scorecard | BR-SCR-003 | The employee can see the SFR3 cards on the detail page and in the PDF while Pending |
+| (t) | Scorecard | BR-SIG-008 | Names and Business Unit read live from HRIS, not frozen |
+| (u) | Scorecard | BR-SCR-003 | Default department 19 is applied per source |
+| (v) | Performance Evaluation | BR-PEV-002 to 004 | Old scoring rules kept as they are |
+| (w) | Performance Evaluation | BR-PEV-009 | The default template is a hard-coded TemplateId 1 |
+| (x) | Performance Evaluation | BR-PEV-011 | HR scope uses the stored department, other reach uses the current one |
+| (y) | Performance Evaluation | BR-PEV-001 | Section weights need not add up to 100 (template screen must validate) |
+| (z) | Coaching | BR-CCH-003 | Files attached to migrated logs are not in the CoreTrack file store |
+| (aa) | Coaching | — | Was `05_Coaching_Migration.sql` run on dev? |
+| (ab) | Coaching | BR-CCH-003, 004, 007 | Cap of 5 PDFs; 409 refusals; other confirmations |
+| (ac) | Coaching | BR-ACC-001, 002 | HR has the My Records menu row but no coaching permission |
+| (ad) | Coaching | BR-CCH-003 | One PDF layout for every template |
+| (ae) | PIP | BR-PIP-001 | Review length counts the end date (inclusive) |
+| (ag) | PIP | BR-PIP-005 | Migrated check-ins hold login user ids, not HRIS employee ids |
+| (ah) | PIP | BR-PIP-005, 008 | New PIP edit and check-in delete (the old portal had neither) |
+| (ai) | PIP | BR-PIP-005 | Limit of 26 check-ins per PIP |
+| (aj) | PIP | BR-PIP-001 | L1 and L2 Manager must come from the managers picker |
+| (ak) | PIP | BR-SIG-002, BR-PIP-005 | An edit keeps the earlier signature and keeps no history of the change |
+| (al) | PIP | — | CSV export dropped from the dashboard? |
+| (am) | Policies | BR-POL-001, BR-ACC-001 | HR's Policies access (the register says full, decision D2 says none) |
+| (an) | File Manager | BR-FMG-002 | Accept every seeded file type, or PDF only? |
+| (ao) | Policies | BR-POL-003 | Files of migrated documents are not in the CoreTrack file store |
+| (ap) | Policies | BR-POL-005, 004 | Migrated acknowledgements may hold login user ids |
+| (aq) | Policies | BR-POL-006 | "Management" is the only required signer when no role map exists |
+| (ar) | Policies | BR-POL-001 | Department Lead on a multi-department document; see ISS-006 |
+| (as) | Policies | BR-POL-003 | Field codes in uploaded documents are not stripped |
+| (at) | File Manager | BR-FMG-004 | PDF viewer frame is not sandboxed (accepted with conditions) |
+| (au) | Policies | BR-POL-002 | Publish pickers exclude the caller and OM peers |
+| (av) | OVR | BR-OVR-001 | Refuse offense items and sanctions the cascade would not offer |
+| (aw) | OVR | BR-OVR-002 | Which fields are required |
+| (ax) | OVR | BR-OVR-002, 003 | Stricter required write-ups than the old form |
+| (ay) | OVR | BR-OVR-003 | Label of the fourth write-up |
+| (ba) | OVR | BR-OVR-006 | Settings screen maintains the cascade maps |
+| (bb) | OVR | BR-OVR-008 | Decision #26 (live sanction list) unanswered |
+
+Decided and not listed: (j), (k), (m), (af), (az).
+
+## Closed issues
+
+| ID | Closed | Issue | How it was closed |
+|---|---|---|---|
+| ISS-011 | 2026-12-11 | **The production build shipped no app font** (Client; defect; raised 2026-12-11). Fonts were pulled in with `@import "@fontsource-variable/…"` inside `src/index.css`. Inlined there, the package's relative `url(./files/*.woff2)` no longer resolves, so `npm run build` warned "didn't resolve at build time", copied no `.woff2` into `dist/`, and the deployed client fell back to the browser's default sans. Dev was unaffected, which hid it. The DM Sans and Playfair Display `@import`s in `index.css` have the same flaw; they are harmless only because nothing renders in those fonts (the `.theme` block naming them is never applied). | **Resolved** 2026-12-11 together with the switch from Inter to **Albert Sans** (the old Ops Portal's font): the app font is imported from `src/main.tsx`, so Vite emits the `.woff2` files under `/cas/coretrack/assets/`. Working tree, not yet committed. Any future font must be imported the same way. |
+| ISS-001 | 2026-12-10 | **Two sources defined teams: reach used the Team Roster, the pickers used HRIS** (Access, all modules; design gap; raised 2026-12-09). The Business Unit dropdown, dashboard Business Unit filter and the "Business Unit" on records used HRIS teams while Team Lead / Senior Team Lead reach used `app.EmployeeRosters` / `app.RosterTeams`. Roster and HRIS team ids are unrelated numbers that overlap; nothing may join them. (The old portal's four-way `TeamScope` was unpushed local work, not old-portal behaviour.) | **Resolved** for Scorecard, Performance Evaluation, Coaching, PIP and OVR: ADR 0011 (Accepted), BR-ACC-010, BR-OVR-002 amended; merged to local main at `47eafdb` (branch `fix/iss-001-roster-pickers`, from `7618c8b`; not pushed). Pickers, dashboard filter and record display read the roster; creates about unrostered employees are refused (409); dev live check passed 2026-12-10 (`docs/RUNTIME-ACCEPTANCE.md`). Ralph accepted the 20 unrostered active employees on .4 for the merge; they are to be rostered before go-live (re-count on .3: ISS-009). Policies continues as **ISS-010**. |
