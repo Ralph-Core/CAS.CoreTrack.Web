@@ -68,7 +68,7 @@ public sealed class OvrService(
 	}
 
 	/// <summary>
-	/// The dashboard's rows: available reports, the filters on the employee's CURRENT HRIS department and team (as
+	/// The dashboard's rows: available reports, the filters on the employee's CURRENT HRIS department and current active roster team (Business Unit, ADR 0011) (as
 	/// PIP), then scope. Shared by the table and the tiles so they always agree.
 	/// </summary>
 	private async Task<IQueryable<OvrViolationReport>> DashboardRowsAsync(int? departmentId, int? teamId, CancellationToken ct)

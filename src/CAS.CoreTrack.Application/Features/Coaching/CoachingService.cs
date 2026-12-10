@@ -75,7 +75,7 @@ public sealed class CoachingService(
 	}
 
 	/// <summary>
-	/// The dashboard's rows: the old filters on the employee's CURRENT HRIS department and team, then scope. Shared
+	/// The dashboard's rows: the old filters on the employee's CURRENT HRIS department and current active roster team (Business Unit, ADR 0011), then scope. Shared
 	/// by the table and the tiles so they always agree.
 	/// </summary>
 	private async Task<IQueryable<CoachingSession>> DashboardRowsAsync(int? departmentId, int? teamId, CancellationToken ct)

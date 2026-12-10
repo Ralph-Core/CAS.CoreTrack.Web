@@ -19,11 +19,11 @@ import { ovrContentDefaults, ovrEntrySchema, type OvrContentValues, type OvrEntr
 const FIELDS = Object.keys(ovrEntrySchema.fields);
 
 /**
- * The data-entry form (BR-OVR-001..003). Department, then Business Unit (the roster team), narrow the Employee Name
- * list to that team's members: changing the Department clears the Business Unit and the employee, changing the
- * Business Unit clears the employee (ISS-001). Picking the employee fills the read-only Position only (BR-OVR-002);
- * the department and business unit are never sent (the create request has no such field, and the server copies the
- * department from HRIS). The supervisor signature is optional (BR-OVR-003).
+ * The data-entry form (BR-OVR-001..003). Department and Business Unit (the roster team) are both chosen first and are
+ * required; the Employee Name list is that team's members. Changing the Department clears the Business Unit and the
+ * employee, changing the Business Unit clears the employee (ISS-001). Picking the employee fills the read-only Position
+ * only (BR-OVR-002 as amended by ADR 0011); the department and business unit are never sent (the create request has no
+ * such field, and the server copies the department from HRIS). The supervisor signature is optional (BR-OVR-003).
  */
 export function useOvrEntryForm() {
   const navigate = useNavigate();

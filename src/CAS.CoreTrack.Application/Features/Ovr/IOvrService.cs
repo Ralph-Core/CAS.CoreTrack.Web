@@ -27,8 +27,6 @@ public interface IOvrService
 	/// <summary>BR-OVR-002: the employee's position and department from HRIS (IEmployeeDirectory), for an employee in scope.</summary>
 	Task<ApiResponse<OvrEmployeePlacementDto>> GetEmployeePlacementAsync(int employeeId, CancellationToken ct = default);
 
-	/// <summary>The employee picker: operations employees in scope, optionally one department / team, never the caller.</summary>
-
 	/// <summary>BR-OVR-002: the Team Lead picker (active operations Team Leads and Managers), by name.</summary>
 	Task<ApiResponse<List<DropDownDto>>> GetTeamLeadsAsync(CancellationToken ct = default);
 

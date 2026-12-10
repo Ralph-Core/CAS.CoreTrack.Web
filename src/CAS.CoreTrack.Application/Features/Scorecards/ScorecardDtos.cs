@@ -39,7 +39,7 @@ public sealed record ScorecardDetailDto
 	public int? DepartmentId { get; init; }
 	public string? DepartmentName { get; init; }
 
-	/// <summary>The employee's current HRIS team (the old form's "Business Unit"); live, not snapshotted.</summary>
+	/// <summary>The employee's current active roster team (the "Business Unit", ADR 0011; null when none); live, not snapshotted.</summary>
 	public string? BusinessUnit { get; init; }
 
 	// Evaluator
@@ -133,7 +133,7 @@ public sealed class ScorecardTableRequest : DataTableRequest
 	/// <summary>The employee's CURRENT HRIS department.</summary>
 	public int? DepartmentId { get; set; }
 
-	/// <summary>The employee's CURRENT HRIS team ("Business Unit").</summary>
+	/// <summary>The employee's CURRENT active roster team ("Business Unit", ADR 0011; null when none).</summary>
 	public int? BusinessUnitId { get; set; }
 }
 
@@ -143,7 +143,7 @@ public sealed record ScorecardDashboardSummaryRequest
 	/// <summary>The employee's CURRENT HRIS department.</summary>
 	public int? DepartmentId { get; init; }
 
-	/// <summary>The employee's CURRENT HRIS team ("Business Unit").</summary>
+	/// <summary>The employee's CURRENT active roster team ("Business Unit", ADR 0011; null when none).</summary>
 	public int? BusinessUnitId { get; init; }
 }
 

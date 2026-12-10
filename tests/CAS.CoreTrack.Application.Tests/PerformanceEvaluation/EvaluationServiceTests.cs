@@ -1043,4 +1043,14 @@ public sealed class EvaluationServiceTests : IDisposable
 		Assert.Equal([a], byRoster.Data.Select(r => r.Id));
 		Assert.Empty((await As(Admin, s => s.GetTableAsync(new EvaluationTableRequest { Length = 50, BusinessUnitId = AlphaTeam }))).Data!.Data);
 	}
+
+	[Fact]
+	public async Task PerformanceEvaluation_detail_business_unit_is_the_roster_team_name()
+	{
+		var id = await CreateAsync(TlA, Agent10);
+
+		var detail = await DetailAsync(Admin, id);
+
+		Assert.Equal("RosterAlpha", detail.BusinessUnit); // not the HRIS team name "Team100"
+	}
 }

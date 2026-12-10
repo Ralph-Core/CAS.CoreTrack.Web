@@ -44,7 +44,7 @@ public sealed record CoachingDetailDto
 	public string? EmployeeName { get; init; }
 	public string? EmployeePosition { get; init; }
 
-	/// <summary>The employee's current HRIS team ("Business Unit"); live, not saved.</summary>
+	/// <summary>The employee's current active roster team (the "Business Unit", ADR 0011; null when none); live, not saved.</summary>
 	public string? BusinessUnit { get; init; }
 
 	/// <summary>BR-CCH-006: saved at create, never changed by an edit. Null only on a migrated log.</summary>
@@ -210,7 +210,7 @@ public sealed class CoachingTableRequest : DataTableRequest
 	/// <summary>The employee's CURRENT HRIS department.</summary>
 	public int? DepartmentId { get; set; }
 
-	/// <summary>The employee's CURRENT HRIS team ("Business Unit").</summary>
+	/// <summary>The employee's CURRENT active roster team ("Business Unit", ADR 0011; null when none).</summary>
 	public int? BusinessUnitId { get; set; }
 }
 

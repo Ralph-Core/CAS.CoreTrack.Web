@@ -80,7 +80,7 @@ public sealed class PerformanceEvaluationService(
 	}
 
 	/// <summary>
-	/// The dashboard's rows: the old filters on the employee's CURRENT HRIS department and team, then scope. The
+	/// The dashboard's rows: the old filters on the employee's CURRENT HRIS department and current active roster team (Business Unit, ADR 0011), then scope. The
 	/// scope names the STORED department, so HR's list holds SFR3 evaluations only (BR-PEV-011).
 	/// </summary>
 	private async Task<IQueryable<Evaluation>> DashboardRowsAsync(int? departmentId, int? teamId, CancellationToken ct)

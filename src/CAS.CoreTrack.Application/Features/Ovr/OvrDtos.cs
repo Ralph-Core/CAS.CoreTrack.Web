@@ -157,7 +157,7 @@ public sealed class OvrTableRequest : DataTableRequest
 {
 	public int? DepartmentId { get; set; }
 
-	/// <summary>The employee's CURRENT HRIS team ("Business Unit").</summary>
+	/// <summary>The employee's CURRENT active roster team ("Business Unit", ADR 0011; null when none).</summary>
 	public int? BusinessUnitId { get; set; }
 }
 

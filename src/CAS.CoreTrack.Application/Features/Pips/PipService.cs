@@ -62,7 +62,7 @@ public sealed class PipService(
 
 	/// <summary>
 	/// The dashboard's rows: available PIPs (the migration stamps Status on deleted ones too, so IsDeleted is filtered
-	/// here), the old filters on the employee's CURRENT HRIS department and team, then scope. Shared by the table and
+	/// here), the old filters on the employee's CURRENT HRIS department and current active roster team (Business Unit, ADR 0011), then scope. Shared by the table and
 	/// the tiles so they always agree.
 	/// </summary>
 	private async Task<IQueryable<PipSession>> DashboardRowsAsync(int? departmentId, int? teamId, CancellationToken ct)

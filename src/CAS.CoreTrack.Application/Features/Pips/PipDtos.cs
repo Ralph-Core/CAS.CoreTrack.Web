@@ -44,7 +44,7 @@ public sealed record PipDetailDto
 	public string? EmployeeName { get; init; }
 	public string? PositionTitle { get; init; }
 
-	/// <summary>The employee's current HRIS team ("Business Unit"); live, not saved.</summary>
+	/// <summary>The employee's current active roster team (the "Business Unit", ADR 0011; null when none); live, not saved.</summary>
 	public string? BusinessUnit { get; init; }
 
 	/// <summary>BR-PIP-007: saved at create from the employee's placement, never changed by an edit.</summary>
@@ -215,7 +215,7 @@ public sealed class PipTableRequest : DataTableRequest
 	/// <summary>The employee's CURRENT HRIS department.</summary>
 	public int? DepartmentId { get; set; }
 
-	/// <summary>The employee's CURRENT HRIS team ("Business Unit").</summary>
+	/// <summary>The employee's CURRENT active roster team ("Business Unit", ADR 0011; null when none).</summary>
 	public int? BusinessUnitId { get; set; }
 }
 

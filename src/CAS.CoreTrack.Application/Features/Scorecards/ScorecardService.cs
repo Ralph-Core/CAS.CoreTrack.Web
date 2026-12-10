@@ -83,7 +83,7 @@ public sealed class ScorecardService(
 
 	/// <summary>
 	/// The dashboard's rows: the old dashboard's filters (ScorecardRecordRepository.cs:69-77; the employee's
-	/// CURRENT HRIS department and team), then scope. Shared by the table and the tiles so they always agree.
+	/// CURRENT HRIS department and current active roster team (Business Unit, ADR 0011), then scope. Shared by the table and the tiles so they always agree.
 	/// </summary>
 	private async Task<IQueryable<Scorecard>> DashboardRowsAsync(int? departmentId, int? teamId, CancellationToken ct)
 	{
