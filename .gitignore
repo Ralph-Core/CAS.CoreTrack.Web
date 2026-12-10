@@ -429,3 +429,6 @@ src/*/appsettings.Production.json
 
 # Database diagram files save the connection string, including the SQL login name.
 *.dbd
+
+# Playwright MCP output (console logs, page snapshots); snapshots can hold on-screen dev data.
+/.playwright-mcp/
