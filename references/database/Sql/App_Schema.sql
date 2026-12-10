@@ -25,6 +25,7 @@
    saved_signatures               app.EmployeeSavedSignatures    app.EmployeeSavedSignatures
    roster_teams                   app.RosterTeams                app.RosterTeams
    employee_rosters               app.EmployeeRoster             app.EmployeeRosters
+   (none - HR was all records)    -                              app.HrAccessEmails        NEW (Plan 03)
 
    How the tables relate (all inside app):
 
@@ -34,6 +35,7 @@
      SystemMenus     1--* SystemMenus              (ParentMenuId: menu tree)
      RosterTeams     1--* EmployeeRosters
      EmployeeSavedSignatures                       (stands alone; keyed by EmployeeId)
+     HrAccessEmails                                (stands alone; matched by the caller's email)
 
    Relations to users / employees / departments (UserAccess.UserId,
    EmployeeId, DepartmentId, TeamLeadId, CreatedBy, ...) are left for the
@@ -46,6 +48,7 @@
      4  Signatures             EmployeeSavedSignatures
      5  Roster                 RosterTeams, EmployeeRosters
      6  Seed data              access types (8) + permission catalog (61)
+     7  HR access              HrAccessEmails (+ seed HR1@onecoredevit.com when @SeedDevHrEmail = 1)
 
    Re-runnable: every CREATE and seed INSERT is guarded.
    ============================================================================= */
@@ -114,6 +117,21 @@
       - Grants (UserAccess, UserAccessTypePermissions) get CreatedBy/At and
         UpdatedBy/At, so "who gave this user Admin, and when" is answerable.
 
+   6) app.HrAccessEmails   (NEW: the HR authorized-email list, Plan 03)
+      Before : The old portal let an HR user see every record. CoreTrack's decision D2 limits HR
+               to SFR3 Performance Evaluation, view only, and decisions #5 and #6 say HR sees
+               Pending ones and several HR emails are allowed. Nothing in the database said
+               which HR email is authorized.
+      Use    : One row per authorized email and scope. The server checks the caller's email:
+                   SELECT 1 FROM app.HrAccessEmails
+                   WHERE Email = @CallerEmail AND Scope = N'SFR3_PEV' AND IsDeleted = 0;
+               The column is Latin1_General_CI_AS, so the comparison ignores case whatever the
+               database default is. Seed: HR1@onecoredevit.com. CreatedAt has no default (ADR 0009).
+      Improves: Adding or removing an HR email is a row change, not a deploy (BR-SYS-002, Plan 10,
+               adds the Settings page); a later scope is one new CHECK value and code constant.
+      If not needed yet: leave only the seed row; with no live row for a caller the app treats
+               that HR user as having no SFR3 PEV access.
+
    Old general-purpose tables NOT in app yet (decide later if they belong
    here): permission_denial_logs (403 log written by [HasPermission]),
    application_settings, user_types, login_credentials, core_systems,
@@ -121,6 +139,12 @@
    ============================================================================= */
 
 USE [cas.coretrack];
+GO
+
+-- Setting - CHECK BEFORE RUNNING. SEC L2: 1 = seed the dev HR test email HR1@onecoredevit.com (section 7).
+DECLARE @SeedDevHrEmail BIT = 1; -- set 0 on production (172.16.254.3) unless Ralph confirms the owner
+-- A variable ends at GO; the session context carries the setting to section 7's seed batch.
+EXEC sys.sp_set_session_context @key = N'SeedDevHrEmail', @value = @SeedDevHrEmail;
 GO
 
 -- Required for the filtered unique indexes.
@@ -437,6 +461,10 @@ BEGIN
     );
 
     CREATE UNIQUE INDEX UX_EmployeeRosters_EmployeeId_Active ON app.EmployeeRosters (EmployeeId) WHERE IsActive = 1;
+    -- One active row per SFR3 system name, so the SFR3 import cannot match two employees
+    -- (added 2026-11-24; Manual/app_align_2_EmployeeSystemName.sql for existing databases).
+    CREATE UNIQUE INDEX UX_EmployeeRosters_EmployeeSystemName_Active
+        ON app.EmployeeRosters (EmployeeSystemName) WHERE IsActive = 1 AND EmployeeSystemName IS NOT NULL;
     CREATE INDEX        IX_EmployeeRosters_TeamId_Active     ON app.EmployeeRosters (TeamId)     WHERE IsActive = 1;
     CREATE INDEX        IX_EmployeeRosters_TeamLeadId        ON app.EmployeeRosters (TeamLeadId);
 END
@@ -493,7 +521,56 @@ GO
 
 
 /* =============================================================================
-   QUICK CHECK  (expect 9 tables, 8 access types, 61 permissions)
+   7. HR ACCESS  (who counts as HR for SFR3 Performance Evaluation)
+   For databases that already have the app tables, run Manual/app_align_3_HrAccessEmails.sql.
+   ============================================================================= */
+
+/* -----------------------------------------------------------------------------
+   7.1 app.HrAccessEmails  (NEW)
+   The authorized-email list behind BR-PEV-011 (decisions #2, #5, #6): an HR Personnel user
+   sees SFR3 Performance Evaluation records only while their work email is live here.
+   ----------------------------------------------------------------------------- */
+IF OBJECT_ID(N'app.HrAccessEmails', N'U') IS NULL
+BEGIN
+    CREATE TABLE app.HrAccessEmails
+    (
+        HrAccessEmailId  INT IDENTITY(1,1) NOT NULL,
+
+        -- Who and for what
+        Email            NVARCHAR(320) COLLATE Latin1_General_CI_AS NOT NULL,   -- compared case-insensitively
+        Scope            NVARCHAR(50)      NOT NULL,                            -- 'SFR3_PEV' (only value today)
+
+        -- Audit (IsDeleted = removed from the list; ADR 0002)
+        IsDeleted        BIT               NOT NULL CONSTRAINT DF_HrAccessEmails_IsDeleted DEFAULT (0),
+        CreatedBy        INT               NULL,                                -- HRIS employee id (ADR 0010)
+        CreatedAt        DATETIME          NOT NULL,                            -- no default: the app stamps it (ADR 0009)
+        UpdatedBy        INT               NULL,
+        UpdatedAt        DATETIME          NULL,
+
+        CONSTRAINT PK_HrAccessEmails PRIMARY KEY (HrAccessEmailId),
+        -- Add a new scope here in the same change that adds the constant in code.
+        CONSTRAINT CK_HrAccessEmails_Scope CHECK (Scope IN (N'SFR3_PEV'))
+    );
+
+    -- Serves "is the signed-in user's email on the live list?" and refuses a duplicate live email.
+    CREATE UNIQUE INDEX UX_HrAccessEmails_Email_Live ON app.HrAccessEmails (Email) WHERE IsDeleted = 0;
+END
+GO
+
+-- Seed: the dev HR test email (guarded; a removed row is never brought back). Only when the
+-- @SeedDevHrEmail setting at the top is 1 (SEC L2: 0 on production unless Ralph confirms the owner).
+IF CAST(SESSION_CONTEXT(N'SeedDevHrEmail') AS BIT) = 1
+    INSERT INTO app.HrAccessEmails (Email, Scope, IsDeleted, CreatedBy, CreatedAt)
+    SELECT v.Email, v.Scope, 0, NULL, CAST(SYSDATETIMEOFFSET() AT TIME ZONE N'Singapore Standard Time' AS DATETIME)
+    FROM (VALUES (N'HR1@onecoredevit.com', N'SFR3_PEV')) AS v (Email, Scope)
+    WHERE NOT EXISTS (SELECT 1 FROM app.HrAccessEmails h WHERE h.Email = v.Email);
+ELSE
+    PRINT N'@SeedDevHrEmail is not 1 - HR1@onecoredevit.com not seeded.';
+GO
+
+
+/* =============================================================================
+   QUICK CHECK  (expect 10 tables, 8 access types, 61 permissions)
    ============================================================================= */
 SELECT t.name AS TableName
 FROM sys.tables t

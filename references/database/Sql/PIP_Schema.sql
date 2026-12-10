@@ -121,9 +121,24 @@
       - Status codes unique.
       - Period/duration end not before start; ReviewLength >= 0.
 
-   Kept as is: Sessions.StatusId (the PIP status chosen on the form) and the
-   dashboard's derived Pending/Completed (from signatures) are different
-   things; no extra status column is added.
+   7) pip.Sessions.Status   (Pending / Completed)   (NEW, 2026-11-27)
+      Before : Pending / Completed was derived from signatures on every query;
+               StatusId (the "status chosen on the form") is never sent by the
+               old form.
+      Use    : Status NVARCHAR(50) NOT NULL DEFAULT 'Pending' with
+               CK_Sessions_Status. Completed = the PIP has an Employee
+               signature AND no live (IsDeleted = 0) check-in lacks an
+               'Employee' row in WeeklyCheckInSignatures (BR-PIP-004). The app
+               recomputes it after acknowledge, check-in add / acknowledge /
+               delete. UpdatedAt is the EF concurrency token (Plan 05 R2).
+      Improves: One cheap column to filter and count; BR-SIG-005 keeps the
+               state on the record. Supersedes the earlier "derived
+               Pending/Completed, no extra status column" note.
+               For a database that already has pip.Sessions, run
+               Manual/pip_align_1_SessionStatus.sql.
+
+   Kept as is: Sessions.StatusId and pip.Statuses stay in the schema, mapped
+   read-only; the app never writes or shows them.
    ============================================================================= */
 
 USE [cas.coretrack];
@@ -248,7 +263,8 @@ BEGIN
         L2PositionTitle       NVARCHAR(500)     NULL,
 
         -- Status
-        StatusId              INT               NULL,
+        StatusId              INT               NULL,       -- legacy "status chosen on the form"; read-only, never written
+        Status                NVARCHAR(50)      NOT NULL CONSTRAINT DF_Sessions_Status DEFAULT (N'Pending'),  -- NEW: Pending / Completed (pip_align_1)
 
         -- Period and duration
         PeriodStart           DATE              NULL,       -- was PipPeriodStart
@@ -272,6 +288,7 @@ BEGIN
         CONSTRAINT PK_Sessions PRIMARY KEY (SessionId),
         CONSTRAINT FK_Sessions_Statuses
             FOREIGN KEY (StatusId) REFERENCES pip.Statuses (StatusId),
+        CONSTRAINT CK_Sessions_Status       CHECK (Status = N'Completed' OR Status = N'Pending'),
         CONSTRAINT CK_Sessions_Period       CHECK (PeriodEnd   IS NULL OR PeriodStart   IS NULL OR PeriodEnd   >= PeriodStart),
         CONSTRAINT CK_Sessions_Duration     CHECK (DurationEnd IS NULL OR DurationStart IS NULL OR DurationEnd >= DurationStart),
         CONSTRAINT CK_Sessions_ReviewLength CHECK (ReviewLength IS NULL OR ReviewLength >= 0)

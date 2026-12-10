@@ -20,18 +20,24 @@
      ovr_offense_records       (selected)   cch.ItemRecords
      ovr_signatures                         cch.Signatures
      ovr_templates                          cch.Templates
+     (new, no OVR counterpart)              cch.Attachments   (supporting PDFs, design note 7)
      ovr_violation_offense_level_map        cch.CategoryItemMap
      ovr_offense_item_sanction_map          cch.DepartmentItemMap
 
    Run order (this file, top to bottom):
      1  Schema
      2  Lookup tables          Categories, Items
-     3  Transaction tables     Sessions, Signatures, ItemRecords
+     3  Transaction tables     Sessions, Signatures, ItemRecords, Attachments
      4  Mapping tables         CategoryItemMap, DepartmentItemMap
      5  Template table         Templates
      6  Seed data              categories + checkboxes (1:1 with the current form)
 
    Re-runnable: every CREATE and seed INSERT is guarded.
+
+   Existing database (tables already built): do not rely on this file for the changes of
+   2026-11-27, run Manual/cch_align_1_SessionStatus.sql, cch_align_2_SignatureRoleUnique.sql and
+   cch_align_3_Attachments.sql instead (they add Sessions.Status, UX_Signatures_CoachingId_Role
+   and cch.Attachments). Existing tables keep their column order; only a fresh build is grouped.
 
    Cross-database note: EmployeeId, DepartmentId and the *By columns point to
    employee/department data that lives outside this schema, so they have no FK.
@@ -85,6 +91,34 @@
                                      WHERE m.CoachingItemId = i.CoachingItemId
                                        AND m.DepartmentId   = @DepartmentId));
       Improves: Campaign-specific checkboxes without code changes.
+      If not needed yet: leave it empty.
+
+   5) cch.Sessions.Status   (Pending / Completed)
+      Before : Whether a log was acknowledged was worked out from its signatures on every query.
+      Use    : Pending until the coached employee acknowledges, then Completed and locked
+               (BR-SIG-005, BR-CCH-004). CK_Sessions_Status lists the two values. The column is
+               also the EF concurrency token, so a second acknowledgement or an edit after signing
+               loses (409).
+      Improves: One cheap column to filter and lock on; same shape as pev.Evaluations.Status.
+      If not needed yet: it is required by the coaching service.
+
+   6) cch.Signatures unique (CoachingId, Role)   (UX_Signatures_CoachingId_Role)
+      Before : Nothing stopped two signatures for the same role on one log.
+      Use    : One signature per role per log (BR-SIG-006); the index is not filtered because
+               cch.Signatures has no IsDeleted. Serves "does this log already have a signature
+               for this role?" and closes the double-click race.
+      Improves: The database is the last line of defence, as for scr and pev.
+      If not needed yet: required; migration 05 stops on duplicate (log, role) rows first.
+
+   7) cch.Attachments   (supporting PDF files, up to 5 live per log)
+      Before : One AttachmentFileName column on the log; the old portal zipped that single file
+               with the merged template.
+      Use    : One row per uploaded PDF: original name (display only), stored name, content type,
+               size, SHA-256 checksum, soft delete (IsDeleted; the file is kept). Names follow
+               fmg.Files. Sessions.AttachmentFileName stays for migrated logs whose old file is
+               not in the file store.
+      Improves: Several files per log, download by id after the log's scope is checked, size and
+               hash kept for integrity.
       If not needed yet: leave it empty.
 
    Also new on cch.Sessions: DepartmentId / DepartmentName. The form's
@@ -212,8 +246,11 @@ BEGIN
         DistributionSupervisor  BIT               NOT NULL CONSTRAINT DF_Sessions_DistributionSupervisor DEFAULT (0),
         DistributionDepartment  BIT               NOT NULL CONSTRAINT DF_Sessions_DistributionDepartment DEFAULT (0),
 
-        -- Attachment
+        -- Attachment (migrated logs only; new uploads are rows in cch.Attachments)
         AttachmentFileName      NVARCHAR(500)     NULL,
+
+        -- Workflow (RecordStatus in the code: Pending / Completed)
+        Status                  NVARCHAR(50)      NOT NULL CONSTRAINT DF_Sessions_Status DEFAULT (N'Pending'),  -- NEW: was derived from signatures
 
         -- Audit (CreatedBy = coaching supervisor)
         IsDeleted               BIT               NOT NULL CONSTRAINT DF_Sessions_IsDeleted DEFAULT (0),
@@ -222,7 +259,8 @@ BEGIN
         UpdatedBy               INT               NULL,
         UpdatedAt               DATETIME          NULL,
 
-        CONSTRAINT PK_Sessions PRIMARY KEY (CoachingId)
+        CONSTRAINT PK_Sessions PRIMARY KEY (CoachingId),
+        CONSTRAINT CK_Sessions_Status CHECK (Status = N'Completed' OR Status = N'Pending')
     );
 
     CREATE INDEX IX_Sessions_EmployeeId   ON cch.Sessions (EmployeeId);
@@ -255,6 +293,8 @@ BEGIN
     );
 
     CREATE INDEX IX_Signatures_CoachingId ON cch.Signatures (CoachingId);
+    -- Serves "does this log already have a signature for this role?" (BR-SIG-006). Not filtered: no IsDeleted.
+    CREATE UNIQUE INDEX UX_Signatures_CoachingId_Role ON cch.Signatures (CoachingId, Role);
 END
 GO
 
@@ -292,6 +332,44 @@ BEGIN
 
     CREATE INDEX IX_ItemRecords_CoachingCategoryId ON cch.ItemRecords (CoachingCategoryId);
     CREATE INDEX IX_ItemRecords_CoachingItemId     ON cch.ItemRecords (CoachingItemId);
+END
+GO
+
+
+/* -----------------------------------------------------------------------------
+   3.4 cch.Attachments  (supporting PDFs, up to 5 live per log; design note 7)
+   Naming as fmg.Files. CreatedAt is always set by the service (ADR 0009).
+   ----------------------------------------------------------------------------- */
+IF OBJECT_ID(N'cch.Attachments', N'U') IS NULL
+BEGIN
+    CREATE TABLE cch.Attachments
+    (
+        CoachingAttachmentId  INT IDENTITY(1,1) NOT NULL,
+        CoachingId            INT               NOT NULL,
+
+        -- File
+        FileName              NVARCHAR(255)     NOT NULL,   -- original name, display only
+        StoredFileName        NVARCHAR(100)     NOT NULL,   -- name in the file store
+        ContentType           NVARCHAR(200)     NOT NULL,
+        SizeBytes             BIGINT            NOT NULL,
+        Checksum              CHAR(64)          NULL,
+
+        -- Audit
+        IsDeleted             BIT               NOT NULL CONSTRAINT DF_Attachments_IsDeleted DEFAULT (0),
+        CreatedBy             INT               NOT NULL,
+        CreatedAt             DATETIME          NOT NULL CONSTRAINT DF_Attachments_CreatedAt DEFAULT (GETDATE()),
+        UpdatedBy             INT               NULL,
+        UpdatedAt             DATETIME          NULL,
+
+        CONSTRAINT PK_Attachments PRIMARY KEY (CoachingAttachmentId),
+        CONSTRAINT UQ_Attachments_StoredFileName UNIQUE (StoredFileName),
+        CONSTRAINT CK_Attachments_SizeBytes CHECK (SizeBytes >= 0),
+        CONSTRAINT FK_Attachments_Sessions
+            FOREIGN KEY (CoachingId) REFERENCES cch.Sessions (CoachingId)
+    );
+
+    -- Serves "the attachments of a log" (detail, download, the 5-file cap) and the FK.
+    CREATE INDEX IX_Attachments_CoachingId ON cch.Attachments (CoachingId);
 END
 GO
 

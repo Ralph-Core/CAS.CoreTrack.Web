@@ -9,11 +9,14 @@
                 prototype-reference.md section 1 (sidebar) + build design sections 8, 11 (D2), 12.
 
    What this script writes (and only this):
-     app.SystemMenus             26 rows: 5 section rows, the module rows, the 8 Trainee Attendance pages
-     app.UserAccessTypeMenus     124 grants (access type x menu)
+     app.SystemMenus             44 rows: 5 section rows, the module rows, the 8 Trainee Attendance pages,
+                                 the Scorecard, Performance Evaluation, Coaching and PIP groups with 3 pages each,
+                                 the Policies group with 2 pages, the Violation Reports group with 4 pages
+     app.UserAccessTypeMenus     249 grants (access type x menu)
      app.UserAccessTypePermissions   287 grants (access type x permission code)
    It never creates tables, never touches app.Permissions or app.UserAccessTypes, and never
-   deletes. Run App_Schema.sql first (and, if the migration is used, 01_App_Migration.sql -
+   deletes. The one revoke it makes (step 5.5, Plan 06 R18: STL / TL / Agent lose /policies) is a
+   DEACTIVATION (IsActive = 0) of exactly those three grants, never a delete. Run App_Schema.sql first (and, if the migration is used, 01_App_Migration.sql -
    see the run-order note below).
 
    How to run (Ralph)
@@ -38,18 +41,39 @@
                       path is what the client routes on, so it is the key. Section (parent) rows use
                       a non-route path starting '#' ('#performance'); the client must render a row
                       with IsParent = 1 as a section header, not a link (flagged for Task 7).
+                      A module GROUP inside a section ('#scorecard': IsParent = 0, IsSubParent = 1)
+                      also uses '#': it has no page of its own, so the sidebar renders it as an
+                      expand/collapse row over its pages.
                       If a module plan later changes a route, change it HERE in the #Menus row AND
                       accept that the old row stays behind: the drift report lists it for Ralph.
 
    Routes (menu -> client route; the module plans adopt these)
    /                                         Dashboard
-   /scorecards                               Scorecard
-   /performance-evaluations                  Performance Evaluation
-   /coaching                                 Coaching
-   /pips                                     PIP
-   /violation-reports                        Violation Reports
-   /policies                                 Policies
-   /file-manager                             File Manager
+   #scorecard                                Scorecard (group, not a route)
+   /scorecards/new                           Scorecard > Data Entry (types with scorecard.create)
+   /scorecards                               Scorecard > Dashboard
+   /scorecards/my-records                    Scorecard > My Records (every access type, HR included)
+   #performance-evaluation                   Performance Evaluation (group, not a route)
+   /performance-evaluations/new              Performance Evaluation > Data Entry (types with performanceevaluation.create)
+   /performance-evaluations                  Performance Evaluation > Dashboard
+   /performance-evaluations/my-records       Performance Evaluation > My Records (every access type, HR included)
+   #coaching                                 Coaching (group, not a route)
+   /coaching/new                             Coaching > Data Entry (types with coaching.create)
+   /coaching                                 Coaching > Dashboard
+   /coaching/my-records                      Coaching > My Records (every access type, HR included)
+   #pip                                      PIP (group, not a route)
+   /pips/new                                 PIP > Data Entry (types with pip.create)
+   /pips                                     PIP > Dashboard
+   /pips/my-records                          PIP > My Records (every access type, HR included)
+   #violation-reports                        Violation Reports (group, not a route)
+   /violation-reports/new                    Violation Reports > Data Entry (types with ovr.create)
+   /violation-reports                        Violation Reports > Dashboard (types with ovr.view)
+   /violation-reports/my-records             Violation Reports > My Records (every access type, HR included)
+   /violation-reports/settings               Violation Reports > Settings (ADMIN only, BR-OVR-006)
+   #policies                                 Policies (group, not a route)
+   /policies                                 Policies > Dashboard (types with policy.create: Admin, OM, BPM, DL)
+   /policies/my-records                      Policies > My Records (every access type, HR included)
+   /file-manager                            File Manager
    /sfr3-analytics                           SFR3 Analytic Dashboard
    /trainee-attendance                       Trainee Attendance
    /trainee-attendance/tracker               Attendance Tracker
@@ -73,9 +97,10 @@
                  keep the sidebar the same in every environment).
      - Grants  : a grant is inserted only if NO row exists for (type, menu) / (type, permission),
                  whatever its IsActive. A grant that was deactivated by hand stays deactivated; a
-                 re-run never widens access. Existing grants are never updated.
+                 re-run never widens access. Existing grants are never updated, EXCEPT the step 5.5
+                 revoke (Plan 06 R18), which deactivates exactly three /policies grants.
      - Strict sync is NOT done. Grants (or menus) in the database that are not listed here are
-                 not removed or deactivated; they are printed by the DRIFT REPORT so Ralph sees
+                 not removed or deactivated (again except the step 5.5 revoke); they are printed by the DRIFT REPORT so Ralph sees
                  them. Reason: a silent revoke on a re-run is the dangerous direction, and
                  access was also set up by hand (migration 01 decision, 2026-11-18). To remove a
                  grant, deactivate it by hand (or in a separate reviewed script).
@@ -167,13 +192,56 @@ VALUES
     (N'#overview', NULL, N'Overview', NULL, 1, 0, 1),
     (N'/', N'#overview', N'Dashboard', NULL, 0, 0, 1),
     (N'#performance', NULL, N'Performance', NULL, 1, 0, 2),
-    (N'/scorecards', N'#performance', N'Scorecard', NULL, 0, 0, 1),
-    (N'/performance-evaluations', N'#performance', N'Performance Evaluation', NULL, 0, 0, 2),
-    (N'/coaching', N'#performance', N'Coaching', NULL, 0, 0, 3),
-    (N'/pips', N'#performance', N'PIP', NULL, 0, 0, 4),
+    -- Scorecard is a group, not a page: '#scorecard' is not a route; the sidebar renders it as an
+    -- expand/collapse row (old portal: /scorecard/data-entry + /scorecard/dashboard). Its own path is not
+    -- /scorecards because the Dashboard child needs that path and MenuPath is the key. HR is granted the
+    -- group and My Records only (a child needs its parent granted, check in section 4).
+    (N'#scorecard', N'#performance', N'Scorecard', NULL, 0, 1, 1),
+    (N'/scorecards/new', N'#scorecard', N'Data Entry', NULL, 0, 0, 1),
+    (N'/scorecards', N'#scorecard', N'Dashboard', NULL, 0, 0, 2),
+    -- Home's module row links here (docs/ADDING-A-MODULE.md, My records page).
+    (N'/scorecards/my-records', N'#scorecard', N'My Records', NULL, 0, 0, 3),
+    -- Performance Evaluation is a group like Scorecard: '#performance-evaluation' is not a route. The old single
+    -- row /performance-evaluations becomes its Dashboard child (same path, new parent; re-run step 5.2 moves it).
+    -- HR is granted the group, Dashboard and My Records, never Data Entry (no performanceevaluation.create).
+    (N'#performance-evaluation', N'#performance', N'Performance Evaluation', NULL, 0, 1, 2),
+    (N'/performance-evaluations/new', N'#performance-evaluation', N'Data Entry', NULL, 0, 0, 1),
+    (N'/performance-evaluations', N'#performance-evaluation', N'Dashboard', NULL, 0, 0, 2),
+    -- Home's module row links here (DashboardModules.cs; docs/ADDING-A-MODULE.md, My records page).
+    (N'/performance-evaluations/my-records', N'#performance-evaluation', N'My Records', NULL, 0, 0, 3),
+    -- Coaching is a group like Scorecard and Performance Evaluation: '#coaching' is not a route. The old single row
+    -- /coaching becomes its Dashboard child (same path, new parent; re-run step 5.2 moves it).
+    -- HR is granted the group and My Records only (no coaching.view or coaching.create, decision D2).
+    (N'#coaching', N'#performance', N'Coaching', NULL, 0, 1, 3),
+    (N'/coaching/new', N'#coaching', N'Data Entry', NULL, 0, 0, 1),
+    (N'/coaching', N'#coaching', N'Dashboard', NULL, 0, 0, 2),
+    -- Home's module row links here (DashboardModules.cs; docs/ADDING-A-MODULE.md, My records page).
+    (N'/coaching/my-records', N'#coaching', N'My Records', NULL, 0, 0, 3),
+    -- PIP is a group like Scorecard, Performance Evaluation and Coaching: '#pip' is not a route. The old single row
+    -- /pips becomes its Dashboard child (same path, new parent; re-run step 5.2 moves it).
+    -- HR is granted the group and My Records only (no pip.view or pip.create, decision D2).
+    (N'#pip', N'#performance', N'PIP', NULL, 0, 1, 4),
+    (N'/pips/new', N'#pip', N'Data Entry', NULL, 0, 0, 1),
+    (N'/pips', N'#pip', N'Dashboard', NULL, 0, 0, 2),
+    -- Home's module row links here (DashboardModules.cs; docs/ADDING-A-MODULE.md, My records page).
+    (N'/pips/my-records', N'#pip', N'My Records', NULL, 0, 0, 3),
     (N'#compliance', NULL, N'Compliance', NULL, 1, 0, 3),
-    (N'/violation-reports', N'#compliance', N'Violation Reports', NULL, 0, 0, 1),
-    (N'/policies', N'#compliance', N'Policies', NULL, 0, 0, 2),
+    -- Violation Reports (OVR, Plan 07) is a group like PIP: '#violation-reports' is not a route. The old single
+    -- row /violation-reports becomes its Dashboard child (same path, new parent; re-run step 5.2 moves it).
+    -- Settings (OVR setup lists) is ADMIN only (BR-OVR-006).
+    (N'#violation-reports', N'#compliance', N'Violation Reports', NULL, 0, 1, 1),
+    (N'/violation-reports/new', N'#violation-reports', N'Data Entry', NULL, 0, 0, 1),
+    (N'/violation-reports', N'#violation-reports', N'Dashboard', NULL, 0, 0, 2),
+    (N'/violation-reports/my-records', N'#violation-reports', N'My Records', NULL, 0, 0, 3),
+    (N'/violation-reports/settings', N'#violation-reports', N'Settings', NULL, 0, 0, 4),
+    -- Policies is a group like the PIP one: '#policies' is not a route. The old single row /policies becomes its
+    -- Dashboard child (same path, new parent; re-run step 5.2 moves it). Plan 06 R18. Dashboard: types holding
+    -- policy.create (Admin, OM, BPM, DL); STL, TL and Agent reach their documents through My Records only.
+    -- HR is granted the group and My Records (BR-ACC-002; HR-only edge: open question (d)); that needs '#compliance'.
+    (N'#policies', N'#compliance', N'Policies', NULL, 0, 1, 2),
+    (N'/policies', N'#policies', N'Dashboard', NULL, 0, 0, 1),
+    -- Home's module row links here (DashboardModules.cs; docs/ADDING-A-MODULE.md, My records page).
+    (N'/policies/my-records', N'#policies', N'My Records', NULL, 0, 0, 2),
     (N'/file-manager', N'#compliance', N'File Manager', NULL, 0, 0, 3),
     (N'#analytics-training', NULL, N'Analytics & training', NULL, 1, 0, 4),
     (N'/sfr3-analytics', N'#analytics-training', N'SFR3 Analytic Dashboard', NULL, 0, 0, 1),
@@ -210,13 +278,31 @@ VALUES
     (N'ADMIN', N'#overview'),   -- Overview
     (N'ADMIN', N'/'),   -- Dashboard
     (N'ADMIN', N'#performance'),   -- Performance
-    (N'ADMIN', N'/scorecards'),   -- Scorecard
-    (N'ADMIN', N'/performance-evaluations'),   -- Performance Evaluation
-    (N'ADMIN', N'/coaching'),   -- Coaching
-    (N'ADMIN', N'/pips'),   -- PIP
+    (N'ADMIN', N'#scorecard'),   -- Scorecard (group)
+    (N'ADMIN', N'/scorecards/new'),   -- Scorecard > Data Entry (scorecard.create)
+    (N'ADMIN', N'/scorecards'),   -- Scorecard > Dashboard
+    (N'ADMIN', N'/scorecards/my-records'),   -- Scorecard > My Records
+    (N'ADMIN', N'#performance-evaluation'),   -- Performance Evaluation (group)
+    (N'ADMIN', N'/performance-evaluations/new'),   -- Performance Evaluation > Data Entry (performanceevaluation.create)
+    (N'ADMIN', N'/performance-evaluations'),   -- Performance Evaluation > Dashboard
+    (N'ADMIN', N'/performance-evaluations/my-records'),   -- Performance Evaluation > My Records
+    (N'ADMIN', N'#coaching'),   -- Coaching (group)
+    (N'ADMIN', N'/coaching/new'),   -- Coaching > Data Entry (coaching.create)
+    (N'ADMIN', N'/coaching'),   -- Coaching > Dashboard
+    (N'ADMIN', N'/coaching/my-records'),   -- Coaching > My Records
+    (N'ADMIN', N'#pip'),   -- PIP (group)
+    (N'ADMIN', N'/pips/new'),   -- PIP > Data Entry (pip.create)
+    (N'ADMIN', N'/pips'),   -- PIP > Dashboard
+    (N'ADMIN', N'/pips/my-records'),   -- PIP > My Records
     (N'ADMIN', N'#compliance'),   -- Compliance
-    (N'ADMIN', N'/violation-reports'),   -- Violation Reports
-    (N'ADMIN', N'/policies'),   -- Policies
+    (N'ADMIN', N'#violation-reports'),   -- Violation Reports (group)
+    (N'ADMIN', N'/violation-reports/new'),   -- Violation Reports > Data Entry (ovr.create)
+    (N'ADMIN', N'/violation-reports'),   -- Violation Reports > Dashboard
+    (N'ADMIN', N'/violation-reports/my-records'),   -- Violation Reports > My Records
+    (N'ADMIN', N'/violation-reports/settings'),   -- Violation Reports > Settings (ADMIN only, BR-OVR-006)
+    (N'ADMIN', N'#policies'),   -- Policies (group)
+    (N'ADMIN', N'/policies'),   -- Policies > Dashboard (policy.create)
+    (N'ADMIN', N'/policies/my-records'),   -- Policies > My Records
     (N'ADMIN', N'/file-manager'),   -- File Manager
     (N'ADMIN', N'#analytics-training'),   -- Analytics & training
     (N'ADMIN', N'/sfr3-analytics'),   -- SFR3 Analytic Dashboard
@@ -237,13 +323,30 @@ VALUES
     (N'OPERATIONS_MANAGER', N'#overview'),   -- Overview
     (N'OPERATIONS_MANAGER', N'/'),   -- Dashboard
     (N'OPERATIONS_MANAGER', N'#performance'),   -- Performance
-    (N'OPERATIONS_MANAGER', N'/scorecards'),   -- Scorecard
-    (N'OPERATIONS_MANAGER', N'/performance-evaluations'),   -- Performance Evaluation
-    (N'OPERATIONS_MANAGER', N'/coaching'),   -- Coaching
-    (N'OPERATIONS_MANAGER', N'/pips'),   -- PIP
+    (N'OPERATIONS_MANAGER', N'#scorecard'),   -- Scorecard (group)
+    (N'OPERATIONS_MANAGER', N'/scorecards/new'),   -- Scorecard > Data Entry (scorecard.create)
+    (N'OPERATIONS_MANAGER', N'/scorecards'),   -- Scorecard > Dashboard
+    (N'OPERATIONS_MANAGER', N'/scorecards/my-records'),   -- Scorecard > My Records
+    (N'OPERATIONS_MANAGER', N'#performance-evaluation'),   -- Performance Evaluation (group)
+    (N'OPERATIONS_MANAGER', N'/performance-evaluations/new'),   -- Performance Evaluation > Data Entry (performanceevaluation.create)
+    (N'OPERATIONS_MANAGER', N'/performance-evaluations'),   -- Performance Evaluation > Dashboard
+    (N'OPERATIONS_MANAGER', N'/performance-evaluations/my-records'),   -- Performance Evaluation > My Records
+    (N'OPERATIONS_MANAGER', N'#coaching'),   -- Coaching (group)
+    (N'OPERATIONS_MANAGER', N'/coaching/new'),   -- Coaching > Data Entry (coaching.create)
+    (N'OPERATIONS_MANAGER', N'/coaching'),   -- Coaching > Dashboard
+    (N'OPERATIONS_MANAGER', N'/coaching/my-records'),   -- Coaching > My Records
+    (N'OPERATIONS_MANAGER', N'#pip'),   -- PIP (group)
+    (N'OPERATIONS_MANAGER', N'/pips/new'),   -- PIP > Data Entry (pip.create)
+    (N'OPERATIONS_MANAGER', N'/pips'),   -- PIP > Dashboard
+    (N'OPERATIONS_MANAGER', N'/pips/my-records'),   -- PIP > My Records
     (N'OPERATIONS_MANAGER', N'#compliance'),   -- Compliance
-    (N'OPERATIONS_MANAGER', N'/violation-reports'),   -- Violation Reports
-    (N'OPERATIONS_MANAGER', N'/policies'),   -- Policies
+    (N'OPERATIONS_MANAGER', N'#violation-reports'),   -- Violation Reports (group)
+    (N'OPERATIONS_MANAGER', N'/violation-reports/new'),   -- Violation Reports > Data Entry (ovr.create)
+    (N'OPERATIONS_MANAGER', N'/violation-reports'),   -- Violation Reports > Dashboard
+    (N'OPERATIONS_MANAGER', N'/violation-reports/my-records'),   -- Violation Reports > My Records
+    (N'OPERATIONS_MANAGER', N'#policies'),   -- Policies (group)
+    (N'OPERATIONS_MANAGER', N'/policies'),   -- Policies > Dashboard (policy.create)
+    (N'OPERATIONS_MANAGER', N'/policies/my-records'),   -- Policies > My Records
     (N'OPERATIONS_MANAGER', N'#analytics-training'),   -- Analytics & training
     (N'OPERATIONS_MANAGER', N'/sfr3-analytics'),   -- SFR3 Analytic Dashboard
     (N'OPERATIONS_MANAGER', N'/trainee-attendance'),   -- Trainee Attendance
@@ -257,13 +360,30 @@ VALUES
     (N'BUSINESS_PROCESS_MANAGER', N'#overview'),   -- Overview
     (N'BUSINESS_PROCESS_MANAGER', N'/'),   -- Dashboard
     (N'BUSINESS_PROCESS_MANAGER', N'#performance'),   -- Performance
-    (N'BUSINESS_PROCESS_MANAGER', N'/scorecards'),   -- Scorecard
-    (N'BUSINESS_PROCESS_MANAGER', N'/performance-evaluations'),   -- Performance Evaluation
-    (N'BUSINESS_PROCESS_MANAGER', N'/coaching'),   -- Coaching
-    (N'BUSINESS_PROCESS_MANAGER', N'/pips'),   -- PIP
+    (N'BUSINESS_PROCESS_MANAGER', N'#scorecard'),   -- Scorecard (group)
+    (N'BUSINESS_PROCESS_MANAGER', N'/scorecards/new'),   -- Scorecard > Data Entry (scorecard.create)
+    (N'BUSINESS_PROCESS_MANAGER', N'/scorecards'),   -- Scorecard > Dashboard
+    (N'BUSINESS_PROCESS_MANAGER', N'/scorecards/my-records'),   -- Scorecard > My Records
+    (N'BUSINESS_PROCESS_MANAGER', N'#performance-evaluation'),   -- Performance Evaluation (group)
+    (N'BUSINESS_PROCESS_MANAGER', N'/performance-evaluations/new'),   -- Performance Evaluation > Data Entry (performanceevaluation.create)
+    (N'BUSINESS_PROCESS_MANAGER', N'/performance-evaluations'),   -- Performance Evaluation > Dashboard
+    (N'BUSINESS_PROCESS_MANAGER', N'/performance-evaluations/my-records'),   -- Performance Evaluation > My Records
+    (N'BUSINESS_PROCESS_MANAGER', N'#coaching'),   -- Coaching (group)
+    (N'BUSINESS_PROCESS_MANAGER', N'/coaching/new'),   -- Coaching > Data Entry (coaching.create)
+    (N'BUSINESS_PROCESS_MANAGER', N'/coaching'),   -- Coaching > Dashboard
+    (N'BUSINESS_PROCESS_MANAGER', N'/coaching/my-records'),   -- Coaching > My Records
+    (N'BUSINESS_PROCESS_MANAGER', N'#pip'),   -- PIP (group)
+    (N'BUSINESS_PROCESS_MANAGER', N'/pips/new'),   -- PIP > Data Entry (pip.create)
+    (N'BUSINESS_PROCESS_MANAGER', N'/pips'),   -- PIP > Dashboard
+    (N'BUSINESS_PROCESS_MANAGER', N'/pips/my-records'),   -- PIP > My Records
     (N'BUSINESS_PROCESS_MANAGER', N'#compliance'),   -- Compliance
-    (N'BUSINESS_PROCESS_MANAGER', N'/violation-reports'),   -- Violation Reports
-    (N'BUSINESS_PROCESS_MANAGER', N'/policies'),   -- Policies
+    (N'BUSINESS_PROCESS_MANAGER', N'#violation-reports'),   -- Violation Reports (group)
+    (N'BUSINESS_PROCESS_MANAGER', N'/violation-reports/new'),   -- Violation Reports > Data Entry (ovr.create)
+    (N'BUSINESS_PROCESS_MANAGER', N'/violation-reports'),   -- Violation Reports > Dashboard
+    (N'BUSINESS_PROCESS_MANAGER', N'/violation-reports/my-records'),   -- Violation Reports > My Records
+    (N'BUSINESS_PROCESS_MANAGER', N'#policies'),   -- Policies (group)
+    (N'BUSINESS_PROCESS_MANAGER', N'/policies'),   -- Policies > Dashboard (policy.create)
+    (N'BUSINESS_PROCESS_MANAGER', N'/policies/my-records'),   -- Policies > My Records
     (N'BUSINESS_PROCESS_MANAGER', N'#analytics-training'),   -- Analytics & training
     (N'BUSINESS_PROCESS_MANAGER', N'/sfr3-analytics'),   -- SFR3 Analytic Dashboard
     (N'BUSINESS_PROCESS_MANAGER', N'/trainee-attendance'),   -- Trainee Attendance
@@ -275,18 +395,48 @@ VALUES
     (N'BUSINESS_PROCESS_MANAGER', N'/trainee-attendance/my-evrs'),   -- My EVRs
     -- HR_PERSONNEL
     (N'HR_PERSONNEL', N'#performance'),   -- Performance
-    (N'HR_PERSONNEL', N'/performance-evaluations'),   -- Performance Evaluation
+    (N'HR_PERSONNEL', N'#performance-evaluation'),   -- Performance Evaluation (group)
+    (N'HR_PERSONNEL', N'/performance-evaluations'),   -- Performance Evaluation > Dashboard
+    (N'HR_PERSONNEL', N'/performance-evaluations/my-records'),   -- Performance Evaluation > My Records
+    (N'HR_PERSONNEL', N'#scorecard'),   -- Scorecard (group; My Records only)
+    (N'HR_PERSONNEL', N'/scorecards/my-records'),   -- My Records (own scorecards only, BR-ACC-002)
+    (N'HR_PERSONNEL', N'#coaching'),   -- Coaching (group; My Records only)
+    (N'HR_PERSONNEL', N'/coaching/my-records'),   -- My Records (own coaching logs only, BR-ACC-002; HR-only edge: open question (d))
+    (N'HR_PERSONNEL', N'#pip'),   -- PIP (group; My Records only)
+    (N'HR_PERSONNEL', N'/pips/my-records'),   -- My Records (own PIPs only, BR-ACC-002; HR-only edge: open question (d))
+    (N'HR_PERSONNEL', N'#compliance'),   -- Compliance (section; only Policies > My Records under it for HR; parent of #policies)
+    (N'HR_PERSONNEL', N'#policies'),   -- Policies (group; My Records only, no policy.* grant, decision D2)
+    (N'HR_PERSONNEL', N'/policies/my-records'),   -- My Records (own documents only, BR-ACC-002; HR-only edge: open question (d))
+    (N'HR_PERSONNEL', N'#violation-reports'),   -- Violation Reports (group; My Records only, no ovr.* grant, decision D2)
+    (N'HR_PERSONNEL', N'/violation-reports/my-records'),   -- My Records (own OVRs only, BR-ACC-002; HR-only edge: open question (d))
     -- DEPARTMENT_LEAD
     (N'DEPARTMENT_LEAD', N'#overview'),   -- Overview
     (N'DEPARTMENT_LEAD', N'/'),   -- Dashboard
     (N'DEPARTMENT_LEAD', N'#performance'),   -- Performance
-    (N'DEPARTMENT_LEAD', N'/scorecards'),   -- Scorecard
-    (N'DEPARTMENT_LEAD', N'/performance-evaluations'),   -- Performance Evaluation
-    (N'DEPARTMENT_LEAD', N'/coaching'),   -- Coaching
-    (N'DEPARTMENT_LEAD', N'/pips'),   -- PIP
+    (N'DEPARTMENT_LEAD', N'#scorecard'),   -- Scorecard (group)
+    (N'DEPARTMENT_LEAD', N'/scorecards/new'),   -- Scorecard > Data Entry (scorecard.create)
+    (N'DEPARTMENT_LEAD', N'/scorecards'),   -- Scorecard > Dashboard
+    (N'DEPARTMENT_LEAD', N'/scorecards/my-records'),   -- Scorecard > My Records
+    (N'DEPARTMENT_LEAD', N'#performance-evaluation'),   -- Performance Evaluation (group)
+    (N'DEPARTMENT_LEAD', N'/performance-evaluations/new'),   -- Performance Evaluation > Data Entry (performanceevaluation.create)
+    (N'DEPARTMENT_LEAD', N'/performance-evaluations'),   -- Performance Evaluation > Dashboard
+    (N'DEPARTMENT_LEAD', N'/performance-evaluations/my-records'),   -- Performance Evaluation > My Records
+    (N'DEPARTMENT_LEAD', N'#coaching'),   -- Coaching (group)
+    (N'DEPARTMENT_LEAD', N'/coaching/new'),   -- Coaching > Data Entry (coaching.create)
+    (N'DEPARTMENT_LEAD', N'/coaching'),   -- Coaching > Dashboard
+    (N'DEPARTMENT_LEAD', N'/coaching/my-records'),   -- Coaching > My Records
+    (N'DEPARTMENT_LEAD', N'#pip'),   -- PIP (group)
+    (N'DEPARTMENT_LEAD', N'/pips/new'),   -- PIP > Data Entry (pip.create)
+    (N'DEPARTMENT_LEAD', N'/pips'),   -- PIP > Dashboard
+    (N'DEPARTMENT_LEAD', N'/pips/my-records'),   -- PIP > My Records
     (N'DEPARTMENT_LEAD', N'#compliance'),   -- Compliance
-    (N'DEPARTMENT_LEAD', N'/violation-reports'),   -- Violation Reports
-    (N'DEPARTMENT_LEAD', N'/policies'),   -- Policies
+    (N'DEPARTMENT_LEAD', N'#violation-reports'),   -- Violation Reports (group)
+    (N'DEPARTMENT_LEAD', N'/violation-reports/new'),   -- Violation Reports > Data Entry (ovr.create)
+    (N'DEPARTMENT_LEAD', N'/violation-reports'),   -- Violation Reports > Dashboard
+    (N'DEPARTMENT_LEAD', N'/violation-reports/my-records'),   -- Violation Reports > My Records
+    (N'DEPARTMENT_LEAD', N'#policies'),   -- Policies (group)
+    (N'DEPARTMENT_LEAD', N'/policies'),   -- Policies > Dashboard (policy.create)
+    (N'DEPARTMENT_LEAD', N'/policies/my-records'),   -- Policies > My Records
     (N'DEPARTMENT_LEAD', N'#analytics-training'),   -- Analytics & training
     (N'DEPARTMENT_LEAD', N'/trainee-attendance'),   -- Trainee Attendance
     (N'DEPARTMENT_LEAD', N'/trainee-attendance/tracker'),   -- Attendance Tracker
@@ -296,13 +446,29 @@ VALUES
     (N'SENIOR_TEAM_LEAD', N'#overview'),   -- Overview
     (N'SENIOR_TEAM_LEAD', N'/'),   -- Dashboard
     (N'SENIOR_TEAM_LEAD', N'#performance'),   -- Performance
-    (N'SENIOR_TEAM_LEAD', N'/scorecards'),   -- Scorecard
-    (N'SENIOR_TEAM_LEAD', N'/performance-evaluations'),   -- Performance Evaluation
-    (N'SENIOR_TEAM_LEAD', N'/coaching'),   -- Coaching
-    (N'SENIOR_TEAM_LEAD', N'/pips'),   -- PIP
+    (N'SENIOR_TEAM_LEAD', N'#scorecard'),   -- Scorecard (group)
+    (N'SENIOR_TEAM_LEAD', N'/scorecards/new'),   -- Scorecard > Data Entry (scorecard.create)
+    (N'SENIOR_TEAM_LEAD', N'/scorecards'),   -- Scorecard > Dashboard
+    (N'SENIOR_TEAM_LEAD', N'/scorecards/my-records'),   -- Scorecard > My Records
+    (N'SENIOR_TEAM_LEAD', N'#performance-evaluation'),   -- Performance Evaluation (group)
+    (N'SENIOR_TEAM_LEAD', N'/performance-evaluations/new'),   -- Performance Evaluation > Data Entry (performanceevaluation.create)
+    (N'SENIOR_TEAM_LEAD', N'/performance-evaluations'),   -- Performance Evaluation > Dashboard
+    (N'SENIOR_TEAM_LEAD', N'/performance-evaluations/my-records'),   -- Performance Evaluation > My Records
+    (N'SENIOR_TEAM_LEAD', N'#coaching'),   -- Coaching (group)
+    (N'SENIOR_TEAM_LEAD', N'/coaching/new'),   -- Coaching > Data Entry (coaching.create)
+    (N'SENIOR_TEAM_LEAD', N'/coaching'),   -- Coaching > Dashboard
+    (N'SENIOR_TEAM_LEAD', N'/coaching/my-records'),   -- Coaching > My Records
+    (N'SENIOR_TEAM_LEAD', N'#pip'),   -- PIP (group)
+    (N'SENIOR_TEAM_LEAD', N'/pips/new'),   -- PIP > Data Entry (pip.create)
+    (N'SENIOR_TEAM_LEAD', N'/pips'),   -- PIP > Dashboard
+    (N'SENIOR_TEAM_LEAD', N'/pips/my-records'),   -- PIP > My Records
     (N'SENIOR_TEAM_LEAD', N'#compliance'),   -- Compliance
-    (N'SENIOR_TEAM_LEAD', N'/violation-reports'),   -- Violation Reports
-    (N'SENIOR_TEAM_LEAD', N'/policies'),   -- Policies
+    (N'SENIOR_TEAM_LEAD', N'#violation-reports'),   -- Violation Reports (group)
+    (N'SENIOR_TEAM_LEAD', N'/violation-reports/new'),   -- Violation Reports > Data Entry (ovr.create)
+    (N'SENIOR_TEAM_LEAD', N'/violation-reports'),   -- Violation Reports > Dashboard
+    (N'SENIOR_TEAM_LEAD', N'/violation-reports/my-records'),   -- Violation Reports > My Records
+    (N'SENIOR_TEAM_LEAD', N'#policies'),   -- Policies (group; My Records only, no policy.create)
+    (N'SENIOR_TEAM_LEAD', N'/policies/my-records'),   -- Policies > My Records
     (N'SENIOR_TEAM_LEAD', N'#analytics-training'),   -- Analytics & training
     (N'SENIOR_TEAM_LEAD', N'/trainee-attendance'),   -- Trainee Attendance
     (N'SENIOR_TEAM_LEAD', N'/trainee-attendance/tracker'),   -- Attendance Tracker
@@ -312,13 +478,29 @@ VALUES
     (N'TEAM_LEAD', N'#overview'),   -- Overview
     (N'TEAM_LEAD', N'/'),   -- Dashboard
     (N'TEAM_LEAD', N'#performance'),   -- Performance
-    (N'TEAM_LEAD', N'/scorecards'),   -- Scorecard
-    (N'TEAM_LEAD', N'/performance-evaluations'),   -- Performance Evaluation
-    (N'TEAM_LEAD', N'/coaching'),   -- Coaching
-    (N'TEAM_LEAD', N'/pips'),   -- PIP
+    (N'TEAM_LEAD', N'#scorecard'),   -- Scorecard (group)
+    (N'TEAM_LEAD', N'/scorecards/new'),   -- Scorecard > Data Entry (scorecard.create)
+    (N'TEAM_LEAD', N'/scorecards'),   -- Scorecard > Dashboard
+    (N'TEAM_LEAD', N'/scorecards/my-records'),   -- Scorecard > My Records
+    (N'TEAM_LEAD', N'#performance-evaluation'),   -- Performance Evaluation (group)
+    (N'TEAM_LEAD', N'/performance-evaluations/new'),   -- Performance Evaluation > Data Entry (performanceevaluation.create)
+    (N'TEAM_LEAD', N'/performance-evaluations'),   -- Performance Evaluation > Dashboard
+    (N'TEAM_LEAD', N'/performance-evaluations/my-records'),   -- Performance Evaluation > My Records
+    (N'TEAM_LEAD', N'#coaching'),   -- Coaching (group)
+    (N'TEAM_LEAD', N'/coaching/new'),   -- Coaching > Data Entry (coaching.create)
+    (N'TEAM_LEAD', N'/coaching'),   -- Coaching > Dashboard
+    (N'TEAM_LEAD', N'/coaching/my-records'),   -- Coaching > My Records
+    (N'TEAM_LEAD', N'#pip'),   -- PIP (group)
+    (N'TEAM_LEAD', N'/pips/new'),   -- PIP > Data Entry (pip.create)
+    (N'TEAM_LEAD', N'/pips'),   -- PIP > Dashboard
+    (N'TEAM_LEAD', N'/pips/my-records'),   -- PIP > My Records
     (N'TEAM_LEAD', N'#compliance'),   -- Compliance
-    (N'TEAM_LEAD', N'/violation-reports'),   -- Violation Reports
-    (N'TEAM_LEAD', N'/policies'),   -- Policies
+    (N'TEAM_LEAD', N'#violation-reports'),   -- Violation Reports (group)
+    (N'TEAM_LEAD', N'/violation-reports/new'),   -- Violation Reports > Data Entry (ovr.create)
+    (N'TEAM_LEAD', N'/violation-reports'),   -- Violation Reports > Dashboard
+    (N'TEAM_LEAD', N'/violation-reports/my-records'),   -- Violation Reports > My Records
+    (N'TEAM_LEAD', N'#policies'),   -- Policies (group; My Records only, no policy.create)
+    (N'TEAM_LEAD', N'/policies/my-records'),   -- Policies > My Records
     (N'TEAM_LEAD', N'#analytics-training'),   -- Analytics & training
     (N'TEAM_LEAD', N'/trainee-attendance'),   -- Trainee Attendance
     (N'TEAM_LEAD', N'/trainee-attendance/tracker'),   -- Attendance Tracker
@@ -328,13 +510,24 @@ VALUES
     (N'AGENT', N'#overview'),   -- Overview
     (N'AGENT', N'/'),   -- Dashboard
     (N'AGENT', N'#performance'),   -- Performance
-    (N'AGENT', N'/scorecards'),   -- Scorecard
-    (N'AGENT', N'/performance-evaluations'),   -- Performance Evaluation
-    (N'AGENT', N'/coaching'),   -- Coaching
-    (N'AGENT', N'/pips'),   -- PIP
+    (N'AGENT', N'#scorecard'),   -- Scorecard (group)
+    (N'AGENT', N'/scorecards'),   -- Scorecard > Dashboard (no Data Entry: no scorecard.create)
+    (N'AGENT', N'/scorecards/my-records'),   -- Scorecard > My Records
+    (N'AGENT', N'#performance-evaluation'),   -- Performance Evaluation (group)
+    (N'AGENT', N'/performance-evaluations'),   -- Performance Evaluation > Dashboard (no Data Entry: no performanceevaluation.create)
+    (N'AGENT', N'/performance-evaluations/my-records'),   -- Performance Evaluation > My Records
+    (N'AGENT', N'#coaching'),   -- Coaching (group)
+    (N'AGENT', N'/coaching'),   -- Coaching > Dashboard (no Data Entry: no coaching.create)
+    (N'AGENT', N'/coaching/my-records'),   -- Coaching > My Records
+    (N'AGENT', N'#pip'),   -- PIP (group)
+    (N'AGENT', N'/pips'),   -- PIP > Dashboard (no Data Entry: no pip.create)
+    (N'AGENT', N'/pips/my-records'),   -- PIP > My Records
     (N'AGENT', N'#compliance'),   -- Compliance
-    (N'AGENT', N'/violation-reports'),   -- Violation Reports
-    (N'AGENT', N'/policies'),   -- Policies
+    (N'AGENT', N'#violation-reports'),   -- Violation Reports (group)
+    (N'AGENT', N'/violation-reports'),   -- Violation Reports > Dashboard (own records via ovr.view; no Data Entry)
+    (N'AGENT', N'/violation-reports/my-records'),   -- Violation Reports > My Records
+    (N'AGENT', N'#policies'),   -- Policies (group; My Records only, no policy.create)
+    (N'AGENT', N'/policies/my-records'),   -- Policies > My Records
     (N'AGENT', N'#analytics-training'),   -- Analytics & training
     (N'AGENT', N'/trainee-attendance'),   -- Trainee Attendance
     (N'AGENT', N'/trainee-attendance/my-evrs');   -- My EVRs
@@ -715,7 +908,8 @@ END
 /* =============================================================================
    5. WRITE  (one transaction; parents are inserted with the rest, then linked)
    ============================================================================= */
-DECLARE @MenusInserted INT = 0, @MenusUpdated INT = 0, @MenuGrantsInserted INT = 0, @PermGrantsInserted INT = 0;
+DECLARE @MenusInserted INT = 0, @MenusUpdated INT = 0, @MenuGrantsInserted INT = 0, @PermGrantsInserted INT = 0,
+        @MenuGrantsRevoked INT = 0;
 
 BEGIN TRANSACTION;
 
@@ -736,7 +930,7 @@ SET    s.ParentMenuId = p.MenuId,
        s.IsSubParent  = v.IsSubParent,
        s.DisplayOrder = v.DisplayOrder,
        s.UpdatedBy    = @SystemUserId,
-       s.UpdatedAt    = GETDATE()
+       s.UpdatedAt    = CAST(SYSDATETIMEOFFSET() AT TIME ZONE N'Singapore Standard Time' AS DATETIME)
 FROM app.SystemMenus s
 JOIN #Menus v            ON v.MenuPath = s.MenuPath
 LEFT JOIN app.SystemMenus p ON p.MenuPath = v.ParentPath
@@ -765,6 +959,19 @@ WHERE NOT EXISTS (SELECT 1 FROM app.UserAccessTypePermissions x
                   WHERE x.UserAccessTypeId = t.UserAccessTypeId AND x.PermissionId = p.PermissionId);
 SET @PermGrantsInserted = @@ROWCOUNT;
 
+-- 5.5 Revokes (Plan 06 R18): Policies Dashboard (/policies) is for the types holding policy.create. STL, TL and Agent
+-- used to see it; they reach their documents through My Records now. Deactivates (never deletes) exactly these three
+-- grants, and only while active, so a second run changes 0 rows. Roll back: SET IsActive = 1 for the same rows.
+UPDATE x
+SET    x.IsActive = 0
+FROM app.UserAccessTypeMenus x
+JOIN app.UserAccessTypes t ON t.UserAccessTypeId = x.UserAccessTypeId
+JOIN app.SystemMenus s     ON s.MenuId = x.MenuId
+WHERE s.MenuPath = N'/policies'
+  AND t.AccessTypeCode IN (N'SENIOR_TEAM_LEAD', N'TEAM_LEAD', N'AGENT')
+  AND x.IsActive = 1;
+SET @MenuGrantsRevoked = @@ROWCOUNT;
+
 COMMIT TRANSACTION;
 
 /* =============================================================================
@@ -774,6 +981,7 @@ SELECT @MenusInserted        AS MenusInserted,
        @MenusUpdated         AS MenusUpdated,
        @MenuGrantsInserted   AS MenuGrantsInserted,
        @PermGrantsInserted   AS PermGrantsInserted,
+       @MenuGrantsRevoked    AS MenuGrantsRevoked,
        (SELECT COUNT(*) FROM #Menus)       AS MenusInScript,
        (SELECT COUNT(*) FROM #MenuGrants)  AS MenuGrantsInScript,
        (SELECT COUNT(*) FROM #PermGrants)  AS PermGrantsInScript;
@@ -827,7 +1035,8 @@ GO
 
 /* =============================================================================
    QUICK CHECK  (expected counts when nothing was edited by hand:
-                 menus 26 rows; menu grants 124; permission grants 287)
+                 menus 44 rows; menu grants 249 in the script (245 active after the 5.5 revokes of the
+                 three old /policies grants); permission grants 287)
    ============================================================================= */
 -- Menus and permissions granted per access type (active grants only).
 SELECT t.AccessTypeCode,

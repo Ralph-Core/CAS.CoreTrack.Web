@@ -79,6 +79,26 @@
       Improves: Turning SFR3-style metrics on for another campaign is data, not
                a code change. Also used by Performance Evaluation (pev).
 
+   4) scr.Scorecards.HasSfr3MetricsCard + HasSfr3AggregateCard   (frozen card flags)
+      Before : Which SFR3 cards a scorecard shows was worked out on every read from the
+               live DepartmentScoreSourceMap setting (and, before it, from `departmentId == 19`).
+      Use    : On submit the app stores which of the two SFR3 cards applied (same rule as the
+               map lookup above). Reads use the stored flags; a stored report never asks the
+               setting again. Not refreshed once the employee signs, like the snapshot tables.
+      Improves: Changing the setting later cannot add or remove a card on a signed scorecard
+               (BR-SCR-005, design 6.5); an empty card and "not applicable" are told apart.
+      If not needed yet: nothing to do. Existing databases: Manual/scr_align_1_Sfr3CardFlags.sql.
+
+   5) scr.Signatures  UX_Signatures_ScorecardId_Role_Live   (one live signature per role)
+      Before : Only a non-unique index on ScorecardId; two live rows for the same scorecard
+               and role were possible.
+      Use    : Filtered unique index on (ScorecardId, Role) WHERE IsDeleted = 0.
+      Improves: BR-SIG-006 / design 6.4 are enforced by the database, not only by app code.
+               Case follows the Role column collation (case-insensitive = 'Employee' and
+               'employee' collide); the align script prints the collation.
+      If not needed yet: nothing to do. Existing databases: Manual/scr_align_2_SignatureRoleUnique.sql.
+               Needs QUOTED_IDENTIFIER and ANSI_NULLS ON (sqlcmd -I).
+
    Also new on scr.Scorecards: DepartmentId (drives the map above), SnapshotAt,
    CreatedBy and UpdatedBy (UpdateScorecardDto already sent UpdatedBy but the
    old table could not store it).
@@ -189,6 +209,8 @@ BEGIN
         -- Workflow
         Status               NVARCHAR(50)      NOT NULL CONSTRAINT DF_Scorecards_Status DEFAULT (N'Pending'),
         SnapshotAt           DATETIME          NULL,     -- NEW: when scores/attendance were last frozen
+        HasSfr3MetricsCard   BIT               NOT NULL,   -- NEW: SFR3 Performance Metrics card applies; frozen at submit (note 4), no default: the app sets it
+        HasSfr3AggregateCard BIT               NOT NULL,   -- NEW: SFR3 Scorecard Aggregate card applies; frozen at submit (note 4)
 
         -- Audit (IsDeleted replaces is_active, same as cch.Sessions)
         IsDeleted            BIT               NOT NULL CONSTRAINT DF_Scorecards_IsDeleted DEFAULT (0),
@@ -233,6 +255,11 @@ BEGIN
     );
 
     CREATE INDEX IX_Signatures_ScorecardId ON scr.Signatures (ScorecardId);
+
+    -- One live signature per role per scorecard (BR-SIG-006). Serves the "already signed
+    -- for this role?" check on sign. Needs QUOTED_IDENTIFIER / ANSI_NULLS ON (sqlcmd -I).
+    CREATE UNIQUE INDEX UX_Signatures_ScorecardId_Role_Live
+        ON scr.Signatures (ScorecardId, Role) WHERE IsDeleted = 0;
 END
 GO
 

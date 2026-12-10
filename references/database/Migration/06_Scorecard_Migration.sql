@@ -17,8 +17,13 @@
    Old (cas.ops_portal.dbo)            ->  New (cas.coretrack.scr)
    ----------------------------------      ------------------------------------------
    scorecards (scorecard_id)           ->  Scorecards (ScorecardId = old id)
-       employee_department             ->  DepartmentName (DepartmentId stays NULL)
-       is_active                       ->  IsDeleted = NOT is_active
+       employee_department             ->  DepartmentName (as is)
+       vw_operation_employees (current)->  DepartmentId (highest DepartmentId of the employee; NULL
+                                            when the employee is not in the view - reported)
+       (department 19 rule)            ->  HasSfr3MetricsCard / HasSfr3AggregateCard = 1 when the
+                                            employee's current department is 19, or when the
+                                            scorecard got score rows of that source (5.5)
+       is_active                      ->  IsDeleted = NOT is_active
        (no created_by)                 ->  CreatedBy = evaluator_id (the evaluator
                                             creates the scorecard; old edit rights
                                             were checked against evaluator_id)
@@ -42,6 +47,12 @@
                   metrics with start_of_period >= period start AND < period end
                   (end day NOT included, as before); aggregates with month
                   between period start and end (both included).
+
+   2026-11-27: runs against the CURRENT schema: DepartmentId is filled (the current department, same
+   source as Manual/scr_align_1 and scr_align_3), the two SFR3 card flags are filled (NOT NULL, no
+   default), and duplicate live (scorecard, role) signatures stop the script (unique index
+   UX_Signatures_ScorecardId_Role_Live, Manual/scr_align_2). Databases already migrated before this
+   change are fixed by scr_align_1 / scr_align_2 / scr_align_3 - do not re-run this file on them.
 
    Steps: 1 pre-flight  2 stage  3 transform  4 data checks  5 load  6 report
    Run the whole file in ONE query window/session. If it stops at step 1 or 4,
@@ -217,6 +228,16 @@ INSERT INTO #Issues SELECT N'scorecard_signatures: role, signer or signature mis
 FROM #OldSignatures WHERE NULLIF(LTRIM(RTRIM(role)), N'') IS NULL OR signed_by_employee_id IS NULL OR signature IS NULL;
 INSERT INTO #Issues SELECT N'scorecard_signatures: signed_at missing (a signing time is not invented)', CONCAT(N'id ', scorecard_signature_id)
 FROM #OldSignatures WHERE signed_at IS NULL;
+-- scr.Signatures has a filtered unique index on (ScorecardId, Role) WHERE IsDeleted = 0; roles compared
+-- case-insensitively ('employee' and 'Employee' collide), like Manual/scr_align_2. Only live rows count
+-- (is_deleted = 1 rows are not in the index). Resolve by hand in the old data (or agree a narrow skip
+-- rule with Ralph); nothing is deleted here.
+INSERT INTO #Issues SELECT N'scorecard_signatures: same role signed twice on a scorecard',
+       CONCAT(N'scorecard_id ', scorecard_id, N', role ', MIN(role), N' (ids ', STRING_AGG(CAST(scorecard_signature_id AS NVARCHAR(20)), N', '), N')')
+FROM #OldSignatures
+WHERE role IS NOT NULL AND ISNULL(is_deleted, 0) = 0
+GROUP BY scorecard_id, role COLLATE Latin1_General_CI_AS
+HAVING COUNT(*) > 1;
 
 INSERT INTO #Issues SELECT N'snapshot: SFR3 cadence > 100 or color > 50 characters', CONCAT(N'scorecard_id ', scorecard_id, N', SFR3 id ', SourceRecordId)
 FROM #Scores WHERE LEN(Cadence) > 100 OR LEN(Color) > 50;
@@ -237,15 +258,18 @@ SET XACT_ABORT ON;
 BEGIN TRY
     BEGIN TRAN;
 
-    DECLARE @Now DATETIME = GETDATE();
+    DECLARE @Now DATETIME = CAST(SYSDATETIMEOFFSET() AT TIME ZONE N'Singapore Standard Time' AS DATETIME);
 
     SET IDENTITY_INSERT scr.Scorecards ON;
     INSERT INTO scr.Scorecards (ScorecardId, EmployeeId, EmployeePosition, DepartmentId, DepartmentName, EvaluatorId,
                                 PeriodStartDate, PeriodEndDate, EvaluationDate, SupervisorComments, AgentComments,
-                                Status, SnapshotAt, IsDeleted, CreatedBy, CreatedAt, UpdatedBy, UpdatedAt)
-    SELECT scorecard_id, employee_id, employee_position, NULL, employee_department, evaluator_id,
+                                Status, SnapshotAt, IsDeleted, CreatedBy, CreatedAt, UpdatedBy, UpdatedAt,
+                                HasSfr3MetricsCard, HasSfr3AggregateCard)
+    SELECT scorecard_id, employee_id, employee_position, CurrentDepartmentId, employee_department, evaluator_id,
            PeriodStart, PeriodEnd, CAST(evaluation_date AS DATE), supervisor_comments, agent_comments,
-           NewStatus, @Now, CASE WHEN is_active = 0 THEN 1 ELSE 0 END, evaluator_id, ISNULL(created_at, @Now), NULL, updated_at
+           NewStatus, @Now, CASE WHEN is_active = 0 THEN 1 ELSE 0 END, evaluator_id, ISNULL(created_at, @Now), NULL, updated_at,
+           CASE WHEN CurrentDepartmentId = 19 THEN 1 ELSE 0 END,      -- department-19 rule; 5.5 adds the score-row rule
+           CASE WHEN CurrentDepartmentId = 19 THEN 1 ELSE 0 END
     FROM #Scorecards;
     SET IDENTITY_INSERT scr.Scorecards OFF;
 
@@ -266,6 +290,24 @@ BEGIN TRY
     SELECT scorecard_id, ScoreSourceId, SourceRecordId, PeriodStartDate, Cadence, PerformanceScore, Color, Notes, @Now
     FROM #Scores
     ORDER BY scorecard_id, ScoreSourceId, PeriodStartDate, SourceRecordId;
+
+    -- 5.5 Card flags: a scorecard that has score rows of a source was shown that card (same rule as
+    --     Manual/scr_align_1 step 2). The department-19 rule was applied in the Scorecards insert.
+    UPDATE s
+    SET    s.HasSfr3MetricsCard = 1
+    FROM   scr.Scorecards s
+    WHERE  s.HasSfr3MetricsCard = 0
+      AND  EXISTS (SELECT 1 FROM scr.ScoreRecords r
+                   JOIN scr.ScoreSources x ON x.ScoreSourceId = r.ScoreSourceId
+                   WHERE r.ScorecardId = s.ScorecardId AND x.SourceCode = N'SFR3_PERFORMANCE_METRIC');
+
+    UPDATE s
+    SET    s.HasSfr3AggregateCard = 1
+    FROM   scr.Scorecards s
+    WHERE  s.HasSfr3AggregateCard = 0
+      AND  EXISTS (SELECT 1 FROM scr.ScoreRecords r
+                   JOIN scr.ScoreSources x ON x.ScoreSourceId = r.ScoreSourceId
+                   WHERE r.ScorecardId = s.ScorecardId AND x.SourceCode = N'SFR3_SCORECARD_AGGREGATE');
 
     COMMIT;
     PRINT N'Scorecard data loaded (snapshots taken now from the old data).';
@@ -293,10 +335,10 @@ SELECT N'Stored status differs from what the old screens showed (signatures) - t
        CONCAT(N'scorecard_id ', scorecard_id, N': stored ''', ISNULL(status, N'NULL'), N''', shown ''', NewStatus, N'''') AS Detail
 FROM #Scorecards WHERE ISNULL(UPPER(LTRIM(RTRIM(status))), N'') <> UPPER(NewStatus)
 UNION ALL
-SELECT N'Employee not found in vw_operation_employees - no SFR3 snapshot (same as the old portal)', CONCAT(N'scorecard_id ', scorecard_id, N', employee ', employee_id)
+SELECT N'Employee not found in vw_operation_employees - DepartmentId left NULL (an edit would drop the SFR3 cards) and no SFR3 snapshot (same as the old portal)', CONCAT(N'scorecard_id ', scorecard_id, N', employee ', employee_id)
 FROM #Scorecards WHERE CurrentDepartmentId IS NULL
 UNION ALL
-SELECT N'Employee has more than one department in vw_operation_employees - the highest DepartmentId was used for the SFR3 rule', CONCAT(N'scorecard_id ', scorecard_id, N', employee ', employee_id)
+SELECT N'Employee has more than one department in vw_operation_employees - the highest DepartmentId was used for DepartmentId and the SFR3 rule', CONCAT(N'scorecard_id ', scorecard_id, N', employee ', employee_id)
 FROM #Scorecards WHERE DepartmentRows > 1
 UNION ALL
 SELECT N'Created date was missing - migration time used', CONCAT(COUNT(*), N' scorecard(s)')

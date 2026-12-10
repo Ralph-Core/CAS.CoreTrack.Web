@@ -52,7 +52,7 @@ INSERT INTO @Objects (ObjectName) VALUES
     -- app (general)
     (N'user_access_types'), (N'permissions'), (N'user_access_type_permissions'), (N'user_access'),
     (N'system_menus'), (N'saved_signatures'), (N'roster_teams'), (N'employee_rosters'),
-    (N'permission_denial_logs'),
+    -- (permission_denial_logs is not carried over - see 01_App_Migration.sql)
     -- coaching
     (N'coaching_sessions'), (N'coaching_signatures'), (N'coaching_templates'),
     -- scorecard

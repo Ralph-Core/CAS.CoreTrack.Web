@@ -29,6 +29,10 @@
    everything attached to them; the old-vs-new counts compare AFTER that, and
    the report lists every row left out.
 
+   Sessions.Status (Pending / Completed, Manual/pip_align_1_SessionStatus.sql) is set after the
+   check-in signatures are loaded: Completed when the PIP has an Employee signature and no live
+   check-in lacks an Employee signature (BR-PIP-004), otherwise Pending.
+
    Steps: 1 pre-flight  2 stage  2b known test data  3 transform  4 data checks  5 load  6 report
    Run the whole file in ONE SSMS session. If it stops at step 1 or 4, nothing
    was written - fix the cause and run the whole file again.
@@ -49,6 +53,13 @@ GO
 IF OBJECT_ID(N'old.pip_sessions', N'SN') IS NULL
 BEGIN
     RAISERROR (N'Synonyms in schema [old] not found. Run 00_Migration_Setup.sql first.', 16, 1);
+    SET NOEXEC ON;
+END
+GO
+
+IF OBJECT_ID(N'pip.Sessions', N'U') IS NULL OR COL_LENGTH(N'pip.Sessions', N'Status') IS NULL   -- pip_align_1
+BEGIN
+    RAISERROR (N'pip.Sessions.Status is missing. Run Database/Sql/PIP_Schema.sql, or Manual/pip_align_1_SessionStatus.sql on an existing database, first.', 16, 1);
     SET NOEXEC ON;
 END
 GO
@@ -306,20 +317,20 @@ BEGIN TRY
     -- 5.1 Setup
     SET IDENTITY_INSERT pip.Statuses ON;
     INSERT INTO pip.Statuses (StatusId, StatusCode, StatusName, Description, IsActive, CreatedBy, CreatedAt)
-    SELECT status_id, StatusCode, StatusName, description, 1, created_by, ISNULL(created_date, GETDATE())
+    SELECT status_id, StatusCode, StatusName, description, 1, created_by, ISNULL(created_date, CAST(SYSDATETIMEOFFSET() AT TIME ZONE N'Singapore Standard Time' AS DATETIME))
     FROM #Statuses;
     SET IDENTITY_INSERT pip.Statuses OFF;
 
     SET IDENTITY_INSERT pip.ReviewObjectives ON;
     INSERT INTO pip.ReviewObjectives (ObjectiveId, ObjectiveName, Description, DisplayOrder, IsActive, CreatedBy, CreatedAt)
     SELECT objective_id, LTRIM(RTRIM(objective_name)), CONVERT(NVARCHAR(MAX), description), order_by,
-           ISNULL(is_active, 1), created_by, ISNULL(created_date, GETDATE())
+           ISNULL(is_active, 1), created_by, ISNULL(created_date, CAST(SYSDATETIMEOFFSET() AT TIME ZONE N'Singapore Standard Time' AS DATETIME))
     FROM #OldObjectives;
     SET IDENTITY_INSERT pip.ReviewObjectives OFF;
 
     SET IDENTITY_INSERT pip.Templates ON;
     INSERT INTO pip.Templates (TemplateId, TemplateName, IsActive, CreatedBy, CreatedAt)
-    SELECT template_id, LTRIM(RTRIM(template_name)), ISNULL(is_active, 1), created_by, ISNULL(created_at, GETDATE())
+    SELECT template_id, LTRIM(RTRIM(template_name)), ISNULL(is_active, 1), created_by, ISNULL(created_at, CAST(SYSDATETIMEOFFSET() AT TIME ZONE N'Singapore Standard Time' AS DATETIME))
     FROM #OldTemplates;
     SET IDENTITY_INSERT pip.Templates OFF;
 
@@ -334,13 +345,13 @@ BEGIN TRY
            l1_manager_id, l1_position_title, l2_manager_id, l2_position_title, status_id,
            pip_period_start, pip_period_end, CAST(pip_review_length AS DECIMAL(5,2)), pip_duration_start, pip_duration_end,
            first_month_end_review, second_month_end_review,
-           ISNULL(is_deleted, 0), created_by, ISNULL(created_date, GETDATE())
+           ISNULL(is_deleted, 0), created_by, ISNULL(created_date, CAST(SYSDATETIMEOFFSET() AT TIME ZONE N'Singapore Standard Time' AS DATETIME))
     FROM #OldSessions;
     SET IDENTITY_INSERT pip.Sessions OFF;
 
     SET IDENTITY_INSERT pip.Issues ON;
     INSERT INTO pip.Issues (IssueId, SessionId, Issue, IssueDetails, CreatedAt)
-    SELECT pip_issue_id, pip_session_id, pip_issue, pip_issue_details, ISNULL(created_date, GETDATE())
+    SELECT pip_issue_id, pip_session_id, pip_issue, pip_issue_details, ISNULL(created_date, CAST(SYSDATETIMEOFFSET() AT TIME ZONE N'Singapore Standard Time' AS DATETIME))
     FROM #OldIssues;
     SET IDENTITY_INSERT pip.Issues OFF;
 
@@ -357,7 +368,7 @@ BEGIN TRY
                                        IsDeleted, CreatedBy, CreatedAt)
     SELECT id, pip_session_id, employee_id, manager_id,
            evaluation_start, evaluation_end, check_in_date, weekly_checkout_date,
-           ISNULL(is_deleted, 0), created_by, ISNULL(created_date, GETDATE())
+           ISNULL(is_deleted, 0), created_by, ISNULL(created_date, CAST(SYSDATETIMEOFFSET() AT TIME ZONE N'Singapore Standard Time' AS DATETIME))
     FROM #OldCheckIns;
     SET IDENTITY_INSERT pip.WeeklyCheckInLogs OFF;
 
@@ -371,10 +382,22 @@ BEGIN TRY
     INSERT INTO pip.ReviewObjectiveRecords (ObjectiveRecordId, SessionId, WeeklyCheckInId, ObjectiveId, ObjectiveName,
                                             Notes, CreatedBy, CreatedAt)
     SELECT r.record_id, r.pip_session_id, r.weekly_check_in_id, r.objective_id, LTRIM(RTRIM(o.objective_name)),
-           r.notes, r.created_by, ISNULL(r.created_date, GETDATE())
+           r.notes, r.created_by, ISNULL(r.created_date, CAST(SYSDATETIMEOFFSET() AT TIME ZONE N'Singapore Standard Time' AS DATETIME))
     FROM #OldObjectiveRecords r
     JOIN #OldObjectives o ON o.objective_id = r.objective_id;
     SET IDENTITY_INSERT pip.ReviewObjectiveRecords OFF;
+
+    -- 5.4 Status (BR-PIP-004): needs the check-in signatures loaded above
+    UPDATE s
+    SET    s.Status = CASE WHEN EXISTS (SELECT 1 FROM pip.Signatures g
+                                        WHERE g.SessionId = s.SessionId AND g.Role = N'Employee')
+                            AND NOT EXISTS (SELECT 1 FROM pip.WeeklyCheckInLogs c
+                                            WHERE c.SessionId = s.SessionId AND c.IsDeleted = 0
+                                              AND NOT EXISTS (SELECT 1 FROM pip.WeeklyCheckInSignatures cs
+                                                              WHERE cs.WeeklyCheckInId = c.WeeklyCheckInId
+                                                                AND cs.Role = N'Employee'))
+                           THEN N'Completed' ELSE N'Pending' END
+    FROM   pip.Sessions s;
 
     COMMIT;
     PRINT N'PIP data loaded.';

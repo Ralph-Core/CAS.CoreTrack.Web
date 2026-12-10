@@ -369,14 +369,14 @@ BEGIN TRY
     INSERT INTO ovr.ViolationTypes (ViolationTypeId, ViolationTypeCode, ViolationName, Description, RequiresExplanation,
                                     DisplayOrder, IsActive, CreatedBy, CreatedAt)
     SELECT violation_type_id, LTRIM(RTRIM(violation_type_code)), LTRIM(RTRIM(violation_name)), description,
-           ISNULL(requires_explanation, 0), display_order, ISNULL(is_active, 1), created_by, ISNULL(created_date, GETDATE())
+           ISNULL(requires_explanation, 0), display_order, ISNULL(is_active, 1), created_by, ISNULL(created_date, CAST(SYSDATETIMEOFFSET() AT TIME ZONE N'Singapore Standard Time' AS DATETIME))
     FROM #OldViolationTypes;
     SET IDENTITY_INSERT ovr.ViolationTypes OFF;
 
     SET IDENTITY_INSERT ovr.OffenseLevels ON;
     INSERT INTO ovr.OffenseLevels (OffenseLevelId, OffenseLevelCode, OffenseLevelName, DisplayOrder, IsActive, CreatedBy, CreatedAt)
     SELECT offense_level_id, LTRIM(RTRIM(offense_level_code)), LTRIM(RTRIM(offense_level_name)), display_order,
-           ISNULL(is_active, 1), created_by, ISNULL(created_date, GETDATE())
+           ISNULL(is_active, 1), created_by, ISNULL(created_date, CAST(SYSDATETIMEOFFSET() AT TIME ZONE N'Singapore Standard Time' AS DATETIME))
     FROM #OldOffenseLevels;
     SET IDENTITY_INSERT ovr.OffenseLevels OFF;
 
@@ -389,14 +389,14 @@ BEGIN TRY
     INSERT INTO ovr.OffenseItems (OffenseItemId, ViolationTypeId, OffenseLevelId, OffenseCode, OffenseName, Description,
                                   RequiresExplanation, DisplayOrder, IsActive, CreatedBy, CreatedAt)
     SELECT offense_item_id, violation_type_id, offense_level_id, LTRIM(RTRIM(offense_code)), LTRIM(RTRIM(offense_name)), description,
-           ISNULL(requires_explanation, 0), display_order, ISNULL(is_active, 1), created_by, ISNULL(created_date, GETDATE())
+           ISNULL(requires_explanation, 0), display_order, ISNULL(is_active, 1), created_by, ISNULL(created_date, CAST(SYSDATETIMEOFFSET() AT TIME ZONE N'Singapore Standard Time' AS DATETIME))
     FROM #OldOffenseItems;
     SET IDENTITY_INSERT ovr.OffenseItems OFF;
 
     SET IDENTITY_INSERT ovr.SanctionTypes ON;
     INSERT INTO ovr.SanctionTypes (SanctionTypeId, SanctionCode, SanctionName, Description, DisplayOrder, IsActive, CreatedBy, CreatedAt)
     SELECT sanction_type_id, LTRIM(RTRIM(sanction_code)), LTRIM(RTRIM(sanction_name)), description, display_order,
-           ISNULL(is_active, 1), created_by, ISNULL(created_date, GETDATE())
+           ISNULL(is_active, 1), created_by, ISNULL(created_date, CAST(SYSDATETIMEOFFSET() AT TIME ZONE N'Singapore Standard Time' AS DATETIME))
     FROM #OldSanctionTypes;
     SET IDENTITY_INSERT ovr.SanctionTypes OFF;
 
@@ -407,7 +407,7 @@ BEGIN TRY
 
     SET IDENTITY_INSERT ovr.Templates ON;
     INSERT INTO ovr.Templates (TemplateId, TemplateName, IsActive, CreatedBy, CreatedAt)
-    SELECT template_id, LTRIM(RTRIM(template_name)), ISNULL(is_active, 1), created_by, ISNULL(created_at, GETDATE())
+    SELECT template_id, LTRIM(RTRIM(template_name)), ISNULL(is_active, 1), created_by, ISNULL(created_at, CAST(SYSDATETIMEOFFSET() AT TIME ZONE N'Singapore Standard Time' AS DATETIME))
     FROM #OldTemplates;
     SET IDENTITY_INSERT ovr.Templates OFF;
 
@@ -420,7 +420,7 @@ BEGIN TRY
     SELECT r.ovr_id, r.employee_id, r.employee_fullname, r.positon_title, r.department_name,
            r.team_lead1_id, r.team_lead2_id, r.discussion_summary, r.violation_summary,
            r.employee_comments_commitments, r.supervisor_comments_commitments, r.additional_notes,
-           st.Status, ISNULL(r.is_deleted, 0), r.created_by, ISNULL(r.created_date, GETDATE())
+           st.Status, ISNULL(r.is_deleted, 0), r.created_by, ISNULL(r.created_date, CAST(SYSDATETIMEOFFSET() AT TIME ZONE N'Singapore Standard Time' AS DATETIME))
     FROM #OldReports r
     JOIN #ReportStatus st ON st.ovr_id = r.ovr_id;
     SET IDENTITY_INSERT ovr.ViolationReports OFF;
@@ -429,7 +429,7 @@ BEGIN TRY
     SET IDENTITY_INSERT ovr.ViolationRecords ON;
     INSERT INTO ovr.ViolationRecords (ViolationRecordId, ReportId, ViolationTypeId, ViolationName, Specifics, CreatedBy, CreatedAt)
     SELECT r.violation_id, r.ovr_id, r.violation_type_id, LTRIM(RTRIM(v.violation_name)), r.specifics,
-           r.created_by, ISNULL(r.created_date, GETDATE())
+           r.created_by, ISNULL(r.created_date, CAST(SYSDATETIMEOFFSET() AT TIME ZONE N'Singapore Standard Time' AS DATETIME))
     FROM #OldViolationRecords r
     JOIN #OldViolationTypes v ON v.violation_type_id = r.violation_type_id;
     SET IDENTITY_INSERT ovr.ViolationRecords OFF;
@@ -438,7 +438,7 @@ BEGIN TRY
     INSERT INTO ovr.OffenseRecords (OffenseRecordId, ReportId, OffenseItemId, OffenseName, OffenseLevelId, OffenseLevelName,
                                     Specifics, CreatedBy, CreatedAt)
     SELECT r.offense_record_id, r.ovr_id, r.offense_item_id, LTRIM(RTRIM(i.offense_name)), i.offense_level_id,
-           LTRIM(RTRIM(l.offense_level_name)), r.specifics, r.created_by, ISNULL(r.created_date, GETDATE())
+           LTRIM(RTRIM(l.offense_level_name)), r.specifics, r.created_by, ISNULL(r.created_date, CAST(SYSDATETIMEOFFSET() AT TIME ZONE N'Singapore Standard Time' AS DATETIME))
     FROM #OldOffenseRecords r
     JOIN #OldOffenseItems i ON i.offense_item_id = r.offense_item_id
     LEFT JOIN #OldOffenseLevels l ON l.offense_level_id = i.offense_level_id;
@@ -446,7 +446,7 @@ BEGIN TRY
 
     SET IDENTITY_INSERT ovr.SanctionRecords ON;
     INSERT INTO ovr.SanctionRecords (SanctionRecordId, ReportId, SanctionTypeId, SanctionName, CreatedBy, CreatedAt)
-    SELECT r.sanction_record_id, r.ovr_id, r.sanction_type_id, LTRIM(RTRIM(s.sanction_name)), r.created_by, ISNULL(r.created_date, GETDATE())
+    SELECT r.sanction_record_id, r.ovr_id, r.sanction_type_id, LTRIM(RTRIM(s.sanction_name)), r.created_by, ISNULL(r.created_date, CAST(SYSDATETIMEOFFSET() AT TIME ZONE N'Singapore Standard Time' AS DATETIME))
     FROM #OldSanctionRecords r
     JOIN #OldSanctionTypes s ON s.sanction_type_id = r.sanction_type_id;
     SET IDENTITY_INSERT ovr.SanctionRecords OFF;

@@ -5,7 +5,10 @@
    Source     : old.<table> synonyms -> [cas.ops_portal].dbo on the old server
                 (run 00_Migration_Setup.sql first)
    Needs      : Sql/Coaching_Schema.sql run on cas.coretrack (tables + the seeded
-                4 categories / 19 checkbox items). The script stops otherwise.
+                4 categories / 19 checkbox items) and, on a database built before 2026-11-27,
+                Manual/cch_align_1..3 (Sessions.Status, UX_Signatures_CoachingId_Role, cch.Attachments).
+                The script stops otherwise. Attachment files are NOT migrated (ruling R4):
+                Sessions.AttachmentFileName is filled, cch.Attachments stays empty.
    Prepared   : 2026-11-18
 
    Decisions (Ralph): old IDs kept (IDENTITY_INSERT); target tables empty before
@@ -13,7 +16,8 @@
 
    Old (cas.ops_portal.dbo)            ->  New (cas.coretrack.cch)
    ----------------------------------      ------------------------------------------
-   coaching_sessions (coaching_id)     ->  Sessions (CoachingId = old id)
+   coaching_sessions (coaching_id)     ->  Sessions (CoachingId = old id; Status = Completed when the
+                                            session has an employee signature, else Pending)
        15 checkbox bit columns          ->  ItemRecords: one row per ticked box (new ids),
        4 *_others_text columns          ->  ItemRecords: the section's "Others" item,
                                             text in Specifics (only when text is filled)
@@ -60,13 +64,17 @@ END
 GO
 
 IF OBJECT_ID(N'cch.Sessions', N'U') IS NULL OR OBJECT_ID(N'cch.Items', N'U') IS NULL
+   OR COL_LENGTH(N'cch.Sessions', N'Status') IS NULL                                   -- cch_align_1
+   OR NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'cch.Signatures')
+                     AND name = N'UX_Signatures_CoachingId_Role')                          -- cch_align_2
+   OR OBJECT_ID(N'cch.Attachments', N'U') IS NULL                                    -- cch_align_3
    OR (SELECT COUNT(*) FROM cch.Items WHERE ItemCode IN (
           N'FTC_QUALITY_ASSURANCE', N'FTC_PEER_COACHING', N'FTC_SIDE_BY_SIDE_COACHING', N'FTC_CLIENT_REQUEST_COACHING', N'FTC_OTHERS',
           N'OPC_MONTHLY_SCORECARD', N'OPC_MISHANDLED_CASES', N'OPC_AUDIT_ERROR', N'OPC_CLIENT_ESCALATIONS', N'OPC_OTHERS',
           N'HRV_OPS_HOUSE_RULES', N'HRV_PROGRAM_SPECIFIC_RULES', N'HRV_TRAINING_COC', N'HRV_CORE_COC_ATTENDANCE', N'HRV_OTHERS',
           N'PIP_QUALITY_ASSURANCE', N'PIP_MONTHLY_SCORECARD', N'PIP_OVERALL_PERFORMANCE', N'PIP_OTHERS')) <> 19
 BEGIN
-    RAISERROR (N'The cch tables or their 19 seeded checkbox items are missing. Run Database/Sql/Coaching_Schema.sql first.', 16, 1);
+    RAISERROR (N'The cch tables (with Sessions.Status, cch.Attachments and the UX_Signatures_CoachingId_Role index) or their 19 seeded checkbox items are missing. Run Database/Sql/Coaching_Schema.sql, or Manual/cch_align_1..3 on an existing database, first.', 16, 1);
     SET NOEXEC ON;
 END
 GO
@@ -77,6 +85,7 @@ FROM (VALUES
         (N'cch.Sessions',    (SELECT COUNT(*) FROM cch.Sessions)),
         (N'cch.Signatures',  (SELECT COUNT(*) FROM cch.Signatures)),
         (N'cch.ItemRecords', (SELECT COUNT(*) FROM cch.ItemRecords)),
+        (N'cch.Attachments', (SELECT COUNT(*) FROM cch.Attachments)),
         (N'cch.Templates',   (SELECT COUNT(*) FROM cch.Templates))
      ) AS t (TableName, RowCnt)
 WHERE t.RowCnt > 0;
@@ -172,6 +181,16 @@ INSERT INTO #Issues SELECT N'coaching_signatures: signed_at missing or not a dat
        CONCAT(N'id ', coaching_signature_id, N': ', ISNULL(signed_at_text, N'NULL'))
 FROM #OldSignatures WHERE SignedAt IS NULL;
 
+-- cch.Signatures has a unique index on (CoachingId, Role); roles compared case-insensitively
+-- ('employee' and 'Employee' collide), like Manual/cch_align_2. Resolve by hand in the old data
+-- (or agree a narrow skip rule with Ralph); nothing is deleted here.
+INSERT INTO #Issues SELECT N'coaching_signatures: same role signed twice on a session',
+       CONCAT(N'coaching_id ', coaching_id, N', role ', MIN(role), N' (ids ', STRING_AGG(CAST(coaching_signature_id AS NVARCHAR(20)), N', '), N')')
+FROM #OldSignatures
+WHERE role IS NOT NULL
+GROUP BY coaching_id, role COLLATE Latin1_General_CI_AS
+HAVING COUNT(*) > 1;
+
 INSERT INTO #Issues SELECT N'coaching_templates: file_name missing', CONCAT(N'id ', id)
 FROM #OldTemplates WHERE NULLIF(LTRIM(RTRIM(file_name)), N'') IS NULL;
 
@@ -201,12 +220,17 @@ BEGIN TRY
                               PerfConcerns, StartDoing, StopDoing, ContinueDoing, SupervisorNotes,
                               EmployeeResponse, EmployeeCommitment,
                               DistributionEmployee, DistributionSupervisor, DistributionDepartment,
-                              AttachmentFileName, IsDeleted, CreatedBy, CreatedAt, UpdatedBy, UpdatedAt)
+                              AttachmentFileName, Status, IsDeleted, CreatedBy, CreatedAt, UpdatedBy, UpdatedAt)
     SELECT coaching_id, employee_id, NULL, NULL,
            perf_concerns, start_doing, stop_doing, continue_doing, supervisor_notes,
            employee_response, employee_commitment,
            ISNULL(distribution_employee, 0), ISNULL(distribution_supervisor, 0), ISNULL(distribution_department, 0),
-           attachment_file_name, ISNULL(is_deleted, 0), created_by, created_at, updated_by, updated_at
+           attachment_file_name,
+           CASE WHEN EXISTS (SELECT 1 FROM #OldSignatures g
+                             WHERE g.coaching_id = #OldSessions.coaching_id
+                               AND g.role COLLATE Latin1_General_CI_AS = N'employee')
+                THEN N'Completed' ELSE N'Pending' END,
+           ISNULL(is_deleted, 0), created_by, created_at, updated_by, updated_at
     FROM #OldSessions;
     SET IDENTITY_INSERT cch.Sessions OFF;
 
@@ -273,6 +297,7 @@ GO
 BEGIN TRAN;
     DELETE FROM cch.ItemRecords;
     DELETE FROM cch.Signatures;
+    DELETE FROM cch.Attachments;
     DELETE FROM cch.Sessions;
     DELETE FROM cch.Templates;
 COMMIT;

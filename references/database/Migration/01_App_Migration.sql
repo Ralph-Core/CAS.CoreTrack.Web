@@ -29,7 +29,11 @@
    user_access_type_permissions    ->  UserAccessTypePermissions   seeded by App_Menus_And_Grants.sql
    system_menus                    ->  SystemMenus + UserAccessTypeMenus   seeded by App_Menus_And_Grants.sql
    user_access                     ->  UserAccess                  granted in CoreTrack (System Configuration)
-   permission_denial_logs          ->  (no app table for it yet)
+   permission_denial_logs          ->  NOT CARRIED OVER (decided 2026-11-24). It was the old portal's
+                                       log of 403s written by [HasPermission]. CoreTrack answers an
+                                       out-of-scope record with 404 (ADR 0006), so a 403-only table
+                                       would show part of the picture; denials go to the application
+                                       log instead. The old rows stay in [cas.ops_portal] if needed.
    App_Menus_And_Grants.sql joins by AccessTypeCode, PermissionCode and MenuPath, never by id,
    so the ids kept here do not matter to it. The old grants remain a reference for review
    (SELECT * FROM old.user_access_type_permissions); its drift report lists rows it does not know.
@@ -229,7 +233,7 @@ BEGIN TRY
     INSERT INTO app.EmployeeSavedSignatures (SavedSignatureId, EmployeeId, Signature, IsDeleted, CreatedAt)
     SELECT id, employeeId, signature,
            CASE WHEN LOWER(LTRIM(RTRIM(isDeleted))) IN (N'true', N'1') THEN 1 ELSE 0 END,
-           ISNULL(createdDate, GETDATE())
+           ISNULL(createdDate, CAST(SYSDATETIMEOFFSET() AT TIME ZONE N'Singapore Standard Time' AS DATETIME))
     FROM #OldSignatures;
     SET IDENTITY_INSERT app.EmployeeSavedSignatures OFF;
 

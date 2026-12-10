@@ -25,7 +25,12 @@
                                                             DisplayOrder = by MinScoreInclusive)
    (hard-coded TemplateId == 1)            ->  DepartmentTemplateMap stays EMPTY (= default template)
    performance_evaluations                 ->  Evaluations (EvaluationId = old id)
-       employee_department                 ->  DepartmentName (DepartmentId stays NULL)
+       employee_department                 ->  DepartmentName (as is)
+       vw_operation_employees (current)    ->  DepartmentId (highest DepartmentId of the employee; NULL
+                                                when the employee is not in the view - reported)
+       (department 19 rule)                ->  HasSfr3MetricsCard / HasSfr3AggregateCard = 1 when the
+                                                employee's current department is 19, or when the
+                                                evaluation got score rows of that source (5.3)
        (no status column)                  ->  Status as the old screens showed it: Completed
                                                 when an employee signature exists, else Pending
        (no rating stored)                  ->  RatingId / RatingLabel = the band the old screens
@@ -37,6 +42,12 @@
                                                 + SectionId / SectionPercentage from the template)
    performance_evaluation_signature        ->  Signatures (old ids; role copied as is)
    vw_staffings / sfr3_* (read live before)->  AttendanceRecords / ScoreRecords (snapshots, new ids)
+
+   2026-11-27: runs against the CURRENT schema: DepartmentId is filled (the current department, same
+   source as Manual/pev_align_1 and pev_align_3), the two SFR3 card flags are filled (NOT NULL, no
+   default), and duplicate (evaluation, role) signatures stop the script (unique index
+   UX_Signatures_EvaluationId_Role, Manual/pev_align_2). Databases already migrated before this
+   change are fixed by pev_align_1 / pev_align_2 / pev_align_3 - do not re-run this file on them.
 
    Steps: 1 pre-flight  2 stage  3 transform  4 data checks  5 load  6 report
    Run the whole file in ONE query window/session. If it stops at step 1 or 4,
@@ -291,6 +302,15 @@ INSERT INTO #Issues SELECT N'performance_evaluation_signature: role, signer or s
 FROM #OldSignatures WHERE NULLIF(LTRIM(RTRIM(role)), N'') IS NULL OR signed_by_employee_id IS NULL OR signature IS NULL;
 INSERT INTO #Issues SELECT N'performance_evaluation_signature: signed_at missing (a signing time is not invented)', CONCAT(N'id ', evaluation_signature_id)
 FROM #OldSignatures WHERE signed_at IS NULL;
+-- pev.Signatures has a unique index on (EvaluationId, Role); roles compared case-insensitively
+-- ('employee' and 'Employee' collide), like Manual/pev_align_2. Resolve by hand in the old data
+-- (or agree a narrow skip rule with Ralph); nothing is deleted here.
+INSERT INTO #Issues SELECT N'performance_evaluation_signature: same role signed twice on an evaluation',
+       CONCAT(N'evaluation ', evaluation_id, N', role ', MIN(role), N' (ids ', STRING_AGG(CAST(evaluation_signature_id AS NVARCHAR(20)), N', '), N')')
+FROM #OldSignatures
+WHERE role IS NOT NULL
+GROUP BY evaluation_id, role COLLATE Latin1_General_CI_AS
+HAVING COUNT(*) > 1;
 
 -- 4.5 Snapshot sizes
 INSERT INTO #Issues SELECT N'snapshot: SFR3 cadence > 100 or color > 50 characters', CONCAT(N'evaluation_id ', evaluation_id, N', SFR3 id ', SourceRecordId)
@@ -312,7 +332,7 @@ SET XACT_ABORT ON;
 BEGIN TRY
     BEGIN TRAN;
 
-    DECLARE @Now DATETIME = GETDATE();
+    DECLARE @Now DATETIME = CAST(SYSDATETIMEOFFSET() AT TIME ZONE N'Singapore Standard Time' AS DATETIME);
 
     -- 5.1 Form setup
     SET IDENTITY_INSERT pev.Templates ON;
@@ -340,11 +360,14 @@ BEGIN TRY
     INSERT INTO pev.Evaluations (EvaluationId, TemplateId, EmployeeId, EmployeePosition, DepartmentId, DepartmentName, EvaluatorId,
                                  PeriodStartDate, PeriodEndDate, EvaluationDate, OverallScore, RatingId, RatingLabel,
                                  Strengths, AreasForImprovement, AdditionalRemarks, Status, SnapshotAt,
-                                 IsDeleted, CreatedBy, CreatedAt, UpdatedBy, UpdatedAt)
-    SELECT evaluation_id, template_id, employee_id, employee_position, NULL, employee_department, evaluator_id,
+                                 IsDeleted, CreatedBy, CreatedAt, UpdatedBy, UpdatedAt,
+                                 HasSfr3MetricsCard, HasSfr3AggregateCard)
+    SELECT evaluation_id, template_id, employee_id, employee_position, CurrentDepartmentId, employee_department, evaluator_id,
            PeriodStart, PeriodEnd, CAST(evaluation_date AS DATE), overall_score, RatingId, RatingLabel,
            strengths, areas_for_improvement, additional_remarks, NewStatus, @Now,
-           ISNULL(is_deleted, 0), evaluator_id, @Now, NULL, NULL
+           ISNULL(is_deleted, 0), evaluator_id, @Now, NULL, NULL,
+           CASE WHEN CurrentDepartmentId = 19 THEN 1 ELSE 0 END,      -- department-19 rule; 5.3 adds the score-row rule
+           CASE WHEN CurrentDepartmentId = 19 THEN 1 ELSE 0 END
     FROM #Evaluations;
     SET IDENTITY_INSERT pev.Evaluations OFF;
 
@@ -370,6 +393,24 @@ BEGIN TRY
     SELECT evaluation_id, ScoreSourceId, SourceRecordId, PeriodStartDate, Cadence, PerformanceScore, Color, Notes, @Now
     FROM #Scores
     ORDER BY evaluation_id, ScoreSourceId, PeriodStartDate, SourceRecordId;
+
+    -- 5.4 Card flags: an evaluation that has score rows of a source was shown that card (same rule as
+    --     Manual/pev_align_1 step 2). The department-19 rule was applied in 5.2.
+    UPDATE v
+    SET    v.HasSfr3MetricsCard = 1
+    FROM   pev.Evaluations v
+    WHERE  v.HasSfr3MetricsCard = 0
+      AND  EXISTS (SELECT 1 FROM pev.ScoreRecords r
+                   JOIN scr.ScoreSources x ON x.ScoreSourceId = r.ScoreSourceId
+                   WHERE r.EvaluationId = v.EvaluationId AND x.SourceCode = N'SFR3_PERFORMANCE_METRIC');
+
+    UPDATE v
+    SET    v.HasSfr3AggregateCard = 1
+    FROM   pev.Evaluations v
+    WHERE  v.HasSfr3AggregateCard = 0
+      AND  EXISTS (SELECT 1 FROM pev.ScoreRecords r
+                   JOIN scr.ScoreSources x ON x.ScoreSourceId = r.ScoreSourceId
+                   WHERE r.EvaluationId = v.EvaluationId AND x.SourceCode = N'SFR3_SCORECARD_AGGREGATE');
 
     COMMIT;
     PRINT N'Performance evaluation data loaded (snapshots taken now from the old data).';
@@ -403,10 +444,10 @@ SELECT N'Evaluation has a score but no rating band reaches it (RatingLabel left 
        CONCAT(N'evaluation_id ', evaluation_id, N': ', overall_score) AS Detail
 FROM #Evaluations WHERE overall_score IS NOT NULL AND RatingId IS NULL
 UNION ALL
-SELECT N'Employee not found in vw_operation_employees - no SFR3 snapshot (same as the old portal)', CONCAT(N'evaluation_id ', evaluation_id, N', employee ', employee_id)
+SELECT N'Employee not found in vw_operation_employees - DepartmentId left NULL (HR cannot see it) and no SFR3 snapshot (same as the old portal)', CONCAT(N'evaluation_id ', evaluation_id, N', employee ', employee_id)
 FROM #Evaluations WHERE CurrentDepartmentId IS NULL
 UNION ALL
-SELECT N'Employee has more than one department in vw_operation_employees - the highest DepartmentId was used for the SFR3 rule', CONCAT(N'evaluation_id ', evaluation_id, N', employee ', employee_id)
+SELECT N'Employee has more than one department in vw_operation_employees - the highest DepartmentId was used for DepartmentId and the SFR3 rule', CONCAT(N'evaluation_id ', evaluation_id, N', employee ', employee_id)
 FROM #Evaluations WHERE DepartmentRows > 1
 UNION ALL
 SELECT N'Evaluations had no created date in the old table - CreatedAt = migration time, CreatedBy = evaluator', CONCAT(COUNT(*), N' evaluation(s)')

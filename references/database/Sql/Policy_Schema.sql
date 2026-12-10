@@ -59,7 +59,7 @@
    2) pol.DocumentManagementRoleMap   ("just in case": who must sign each document)
       Before : Every document showed every role.
       Use    : When a policy is uploaded, the admin picks its required signers.
-               No rows for a document = all active roles (today's behaviour).
+               No ACTIVE mapped rows for a document = the Management role (RoleCode 'Management'), as today (R6).
                Signatures panel:
                    SELECT r.RoleLabel, s.SignedByName, s.SignedAt
                    FROM pol.DocumentManagementRoleMap m
@@ -89,6 +89,22 @@
       - One active management signature per role per document.
       - One active admin countersignature per employee per document.
       Before, these depended on the code alone.
+
+   5) pol.Documents.StoredFileName   (added 2026-12-02, Plan 06 R7; Manual/pol_align_1_StoredFileName.sql)
+      Before : One FileName column held the name the old portal used on disk
+               (ops_portal/policies/{DocumentId}/{FileName}).
+      Use    : FileName = original upload name (display, download base);
+               StoredFileName = the GUID name the file store gave the file
+               (<Files:Root>/policy-documents/<32 hex>.docx). NULL = a migrated
+               document whose file has not been copied yet (08_Policy_Files_Copy.ps1).
+      Improves:
+               - Two uploads with the same name can no longer collide on disk.
+               - The original name is never used to build a path.
+               - A filtered unique index keeps one stored file per document.
+      If not needed yet: n/a - the new upload flow needs it.
+      Note   : with NO DocumentManagementRoleMap rows the app uses only the
+               'Management' role (Plan 06 R6), which is "all active roles" with
+               today's single seeded role.
 
    Possible later: an AllowsEmployeeOverride flag on pol.ManagementRoles, to
    move the hard-coded rule "a per-employee admin countersignature replaces the
@@ -168,7 +184,8 @@ BEGIN
 
         -- Document
         DocumentName    NVARCHAR(550)     NOT NULL,      -- was document_template_name
-        FileName        NVARCHAR(500)     NOT NULL,      -- was document_template_file
+        FileName        NVARCHAR(500)     NOT NULL,      -- was document_template_file; original upload name
+        StoredFileName  NVARCHAR(100)     NULL,          -- NEW: GUID name in the file store; NULL = migrated, not copied yet
 
         -- Audit
         IsDeleted       BIT               NOT NULL CONSTRAINT DF_Documents_IsDeleted DEFAULT (0),
@@ -180,6 +197,15 @@ BEGIN
         CONSTRAINT PK_Documents PRIMARY KEY (DocumentId)
     );
 END
+GO
+
+-- Serves: one stored file per document / lookup by stored name (Plan 06 R7). Filtered: migrated rows are NULL.
+-- Dynamic SQL so a database that has the table without the column (before Manual/pol_align_1) does not fail here.
+IF COL_LENGTH(N'pol.Documents', N'StoredFileName') IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'pol.Documents')
+                                              AND name = N'UX_Documents_StoredFileName')
+    EXEC sp_executesql N'CREATE UNIQUE INDEX UX_Documents_StoredFileName
+                             ON pol.Documents (StoredFileName) WHERE StoredFileName IS NOT NULL;';
 GO
 
 /* -----------------------------------------------------------------------------

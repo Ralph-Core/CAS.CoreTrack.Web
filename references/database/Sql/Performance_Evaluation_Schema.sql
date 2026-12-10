@@ -93,6 +93,28 @@
       - pev.Sections.DisplayOrder: the old table had no section order.
       - DepartmentId, SnapshotAt, CreatedBy, UpdatedBy on pev.Evaluations,
         matching scr.Scorecards.
+
+   7) pev.Evaluations.HasSfr3MetricsCard + HasSfr3AggregateCard   (frozen SFR3 card flags)
+      Before : The detail worked out which SFR3 cards to show on every read from the live
+               scr.DepartmentScoreSourceMap setting, so changing the setting could change a
+               signed evaluation.
+      Use    : The service sets both flags when the evaluation is submitted (and while it is
+               still Pending); every read uses the stored flags. BIT NOT NULL, no default.
+               Existing databases: Manual/pev_align_1_Sfr3CardFlags.sql.
+      Improves: A signed evaluation (and its PDF) never changes after an SFR3 setting or
+               upload changes (BR-PEV-010).
+      If not needed yet: n/a - the column is required by the code.
+
+   8) pev.Signatures: one signature per role per evaluation
+      Before : Only IX_Signatures_EvaluationId; the DB allowed two signatures for the same
+               role (BR-SIG-006 promises a DB unique).
+      Use    : UX_Signatures_EvaluationId_Role ON (EvaluationId, Role). Not filtered: this table
+               has no IsDeleted, every row is live. Role is compared case-insensitively (column
+               collation); the app stores lower-case 'supervisor' / 'employee'.
+               Existing databases: Manual/pev_align_2_SignatureRoleUnique.sql (stops and lists
+               duplicates first).
+      Improves: A double-click or race cannot save two employee signatures.
+      If not needed yet: n/a - the code relies on it as the last line of defence.
    ============================================================================= */
 
 USE [cas.coretrack];
@@ -335,6 +357,8 @@ BEGIN
         -- Workflow
         Status                NVARCHAR(50)      NOT NULL CONSTRAINT DF_Evaluations_Status DEFAULT (N'Pending'),  -- NEW: was derived from signatures
         SnapshotAt            DATETIME          NULL,    -- NEW: when attendance/scores were last frozen
+        HasSfr3MetricsCard    BIT               NOT NULL,  -- NEW: SFR3 Performance Metrics card applies; frozen at submit, the app sets it (no default)
+        HasSfr3AggregateCard  BIT               NOT NULL,  -- NEW: SFR3 Scorecard Aggregate card applies; frozen at submit, the app sets it (no default)
 
         -- Audit
         IsDeleted             BIT               NOT NULL CONSTRAINT DF_Evaluations_IsDeleted DEFAULT (0),
@@ -381,6 +405,9 @@ BEGIN
     );
 
     CREATE INDEX IX_Signatures_EvaluationId ON pev.Signatures (EvaluationId);
+    -- One signature per role per evaluation (BR-SIG-006). Serves "has this role already signed?" on sign.
+    -- Not filtered: pev.Signatures has no IsDeleted. Role compares case-insensitively (column collation).
+    CREATE UNIQUE INDEX UX_Signatures_EvaluationId_Role ON pev.Signatures (EvaluationId, Role);
 END
 GO
 
