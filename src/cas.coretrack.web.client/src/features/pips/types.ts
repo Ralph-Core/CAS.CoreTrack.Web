@@ -82,7 +82,7 @@ export interface PipDetailDto {
   employeeLastName?: string | null;
   employeeName?: string | null;
   positionTitle?: string | null;
-  /** The employee's current HRIS team (live). */
+  /** The employee's current active roster team (live; ADR 0011); null when not rostered. */
   businessUnit?: string | null;
   /** Saved at create, never changed by an edit. */
   departmentId?: number | null;

@@ -81,7 +81,7 @@ export interface ScorecardDetailDto {
   employeePosition?: string | null;
   departmentId?: number | null;
   departmentName?: string | null;
-  /** The employee's current HRIS team; live, not snapshotted. */
+  /** The employee's current active roster team (ADR 0011); live, not snapshotted; null when not rostered. */
   businessUnit?: string | null;
   evaluatorId: number;
   evaluatorName?: string | null;
@@ -124,7 +124,7 @@ export interface ScorecardDashboardSummaryDto {
 export interface ScorecardTableRequest extends DataTableRequest {
   /** The employee's CURRENT HRIS department. */
   departmentId?: number;
-  /** The employee's CURRENT HRIS team ("Business Unit"). */
+  /** The employee's CURRENT active roster team ("Business Unit", ADR 0011). */
   businessUnitId?: number;
 }
 

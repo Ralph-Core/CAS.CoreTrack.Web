@@ -72,7 +72,7 @@ export interface CoachingDetailDto {
   employeeLastName?: string | null;
   employeeName?: string | null;
   employeePosition?: string | null;
-  /** The employee's current HRIS team (live). */
+  /** The employee's current active roster team (live; ADR 0011); null when not rostered. */
   businessUnit?: string | null;
   /** BR-CCH-006: saved at create, never changed by an edit. Absent only on a migrated log. */
   departmentId?: number | null;

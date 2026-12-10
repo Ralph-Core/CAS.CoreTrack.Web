@@ -20,7 +20,9 @@ public static class OperationsEmployees
 }
 
 /// <summary>
-/// Departments, business units (HRIS teams) and employees for the scorecard pickers and table filters,
+/// Departments, business units (HRIS teams) and employees for the Policies pickers only (PoliciesController);
+/// the five record modules use the Team Roster pickers instead (IRosterPickerService, ADR 0011). Policies moves
+/// to the roster in its own phase (ISS-001 Phase 5), after which this service goes. Lists come
 /// from <c>app.OperationEmployeeView</c> (the old portal's source). Each list is limited to the employees
 /// the caller's record scope reaches (ADR 0006), which also gives the old clamp of a Department Lead to
 /// their own department (GlobalServices.cs:31-34).
