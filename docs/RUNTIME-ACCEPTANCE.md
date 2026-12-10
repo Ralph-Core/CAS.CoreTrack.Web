@@ -649,3 +649,40 @@ menu row costs discoverability, not access.
 
 Confirm the browser console shows no errors and no React warnings while doing all of the
 above.
+
+## ISS-001 — Team Roster pickers (ADR 0011)
+
+Run by Ralph on 2026-12-10 against dev (.4, `cas.coretrack`), branch `fix/iss-001-roster-pickers` at
+5c48080: API (`dotnet run --project src/CAS.CoreTrack.Web.Server --launch-profile https`) and client
+(`npm run dev`), both from the branch. Roles switched as ISS-003 describes. **Result: every check
+below behaved as expected.**
+
+Before running it again in a fresh worktree, copy the three git-ignored files from the main checkout:
+`src/CAS.CoreTrack.Web.Server/appsettings.Development.json`, `src/cas.coretrack.web.client/.env` (without
+it every page redirects to sign-in) and `src/cas.coretrack.web.client/.env.development.local`.
+
+**Scorecard → Data Entry**
+
+- [x] Team Lead with one roster team: Department and Business Unit are selected already; Employee lists
+  only that team's roster members.
+- [x] Department Lead: their department is selected; Business Unit is selected only when the department
+  has one team.
+- [x] Admin: nothing is selected; Business Unit waits for Department, Employee waits for Business Unit.
+- [x] Changing Department clears Business Unit and Employee; changing Business Unit clears Employee.
+- [x] Submitting with no Business Unit shows "Business Unit is required."; picking one clears it at once.
+- [x] `dropdowns/employees` is only called with both `departmentId` and `businessUnitId`; no 400s.
+- [x] A saved scorecard's detail shows the roster team name as Business Unit.
+- [x] The dashboard Business Unit filter lists roster teams and filters by them.
+
+**The other entry forms (Team Lead, plus one Admin submit each)**
+
+- [x] Performance Evaluation: as Scorecard; the template loads after the employee is picked.
+- [x] Coaching: as Scorecard; the checklist loads.
+- [x] PIP: as Scorecard; the message reads "Business Unit is required" (PIP's style, no period).
+- [x] OVR: as Scorecard; picking an employee fills Position only, never Department; an empty Department
+  or Business Unit shows "Department is required" / "Business Unit is required".
+- [x] OVR: the Team Lead picker is unchanged and a report saves.
+- [x] Home → Violations tile: the team hints are roster team names.
+
+Expected and not a defect: the active employees with no roster row (20 on .4 at the Phase 0 count)
+appear in no Employee picker, and a record about one is refused with 409 (BR-ACC-010).
